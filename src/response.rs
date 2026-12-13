@@ -1,6 +1,7 @@
 use bytes::Bytes;
 use http::{HeaderMap, HeaderValue, StatusCode};
 
+use crate::element::IntoHtml;
 use crate::error::Error;
 
 /// An owned HTTP response: status, headers, body.
@@ -96,11 +97,12 @@ impl Response {
         self
     }
 
-    /// Set an HTML body. Content-Type defaults to
-    /// `text/html; charset=utf-8` unless one was already set.
-    pub fn html(mut self, body: impl Into<String>) -> Self {
+    /// Set an HTML body from a string or a rendered component.
+    /// Content-Type defaults to `text/html; charset=utf-8` unless
+    /// one was already set.
+    pub fn html(mut self, body: impl IntoHtml) -> Self {
         self.set_default_content_type("text/html; charset=utf-8");
-        self.body = Bytes::from(body.into());
+        self.body = Bytes::from(body.into_html());
         self
     }
 
@@ -245,7 +247,7 @@ impl StatusBuilder {
     }
 
     /// Set an HTML body with the preset status.
-    pub fn html(self, body: impl Into<String>) -> crate::error::Result<Response> {
+    pub fn html(self, body: impl IntoHtml) -> crate::error::Result<Response> {
         self.base.html(body).resolve()
     }
 

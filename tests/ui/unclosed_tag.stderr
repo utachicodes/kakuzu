@@ -1,0 +1,7 @@
+error: mismatched closing tag: expected </span>, found </div>
+ --> tests/ui/unclosed_tag.rs:4:14
+  |
+4 |     let el = html! { <div><span>hi</div> };
+  |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: this error originates in the macro `html` (in Nightly builds, run with -Z macro-backtrace for more info)
