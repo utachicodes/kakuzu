@@ -33,6 +33,8 @@ pub struct Context {
     res_headers: HeaderMap,
     state: Option<Arc<dyn Any + Send + Sync>>,
     route_pattern: String,
+    #[allow(dead_code)] // read only by the ws feature
+    pub(crate) upgrade: std::sync::Mutex<Option<hyper::upgrade::OnUpgrade>>,
 }
 
 /// Wire-level request data before routing fills in params and state.
@@ -43,6 +45,7 @@ pub(crate) struct RequestData {
     pub headers: HeaderMap,
     pub query_string: String,
     pub body: Bytes,
+    pub upgrade: Option<hyper::upgrade::OnUpgrade>,
 }
 
 impl Context {
@@ -59,6 +62,7 @@ impl Context {
             headers,
             query_string,
             body,
+            upgrade,
         } = data;
         let query_params = parse_pairs(&query_string, true);
         let is_form = headers
@@ -88,6 +92,7 @@ impl Context {
             res_headers: HeaderMap::new(),
             state,
             route_pattern,
+            upgrade: std::sync::Mutex::new(upgrade),
         }
     }
 
@@ -283,7 +288,7 @@ impl Context {
             })
     }
 
-    fn base_response(&self) -> Response {
+    pub(crate) fn base_response(&self) -> Response {
         Response::with_headers(self.res_headers.clone())
     }
 
@@ -409,6 +414,7 @@ mod tests {
                 headers: HeaderMap::new(),
                 query_string: query.to_string(),
                 body,
+                upgrade: None,
             },
             params,
             None,

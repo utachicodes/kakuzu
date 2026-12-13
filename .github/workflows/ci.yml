@@ -30,6 +30,9 @@ jobs:
         env:
           # trybuild snapshots are compiler-version specific: stable only
           KAKUZU_SKIP_TRYBUILD: ${{ matrix.rust == 'stable' && '' || '1' }}
+      - name: Tower compat feature
+        if: matrix.rust == 'stable'
+        run: cargo test -p kakuzu --features tower-compat --test tower
       - name: Docs
         env:
           RUSTDOCFLAGS: "-D warnings"

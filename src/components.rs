@@ -661,6 +661,61 @@ pub fn Dialog(props: DialogProps) -> Element {
     Element::tag("dialog", attrs, vec![props.children])
 }
 
+// ---------- Islands (Phase 5, JS-first narrow scope) ----------
+
+/// Props for [`Counter`].
+#[derive(Debug, Clone, Default)]
+pub struct CounterProps {
+    pub initial: i64,
+    pub label: Option<String>,
+    #[allow(dead_code)]
+    pub children: Element,
+}
+
+/// An interactive counter island. Renders fully on the server (works
+/// with JavaScript disabled, buttons inert). Include
+/// [`islands_script`](crate::islands_script) on pages that use it
+/// and the buttons wire up in the browser. See docs/islands-spike.md.
+pub fn Counter(props: CounterProps) -> Element {
+    let mut children = Vec::new();
+    if let Some(label) = &props.label {
+        children.push(Element::text(label.clone()));
+        children.push(Element::text(" "));
+    }
+    children.push(Element::tag(
+        "button",
+        vec![
+            attr("type", "button"),
+            attr("data-counter-delta", "-1"),
+            attr("aria-label", "Decrease"),
+        ],
+        vec![Element::text("-")],
+    ));
+    children.push(Element::tag(
+        "span",
+        vec![attr("data-counter-value", "")],
+        vec![Element::text(props.initial.to_string())],
+    ));
+    children.push(Element::tag(
+        "button",
+        vec![
+            attr("type", "button"),
+            attr("data-counter-delta", "1"),
+            attr("aria-label", "Increase"),
+        ],
+        vec![Element::text("+")],
+    ));
+    Element::tag(
+        "div",
+        vec![
+            attr("class", "kk-counter"),
+            attr("data-kakuzu-island", "counter"),
+            attr("data-initial", props.initial.to_string()),
+        ],
+        children,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -716,6 +771,18 @@ mod tests {
         })
         .to_string();
         assert!(out.contains("aria-current=\"page\""), "{out}");
+    }
+
+    #[test]
+    fn counter_island_markup() {
+        let out = Counter(CounterProps {
+            initial: 2,
+            ..Default::default()
+        })
+        .to_string();
+        assert!(out.contains(r#"data-kakuzu-island="counter""#), "{out}");
+        assert!(out.contains(r#"data-initial="2""#), "{out}");
+        assert!(out.contains(">2</span>"), "{out}");
     }
 
     #[test]
