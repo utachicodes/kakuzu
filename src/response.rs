@@ -22,8 +22,17 @@ use crate::error::Error;
 pub struct Response {
     status: StatusCode,
     headers: HeaderMap,
-    body: Bytes,
+    body: ResponseBody,
     deferred_error: Option<Error>,
+}
+
+/// Response payload: buffered bytes, or a streamed channel of chunks
+/// (server-sent events).
+#[derive(Debug)]
+pub(crate) enum ResponseBody {
+    Bytes(Bytes),
+    #[cfg(feature = "sse")]
+    Stream(tokio_stream::wrappers::ReceiverStream<std::result::Result<Bytes, Error>>),
 }
 
 impl Response {
@@ -32,7 +41,7 @@ impl Response {
         Self {
             status: StatusCode::OK,
             headers: HeaderMap::new(),
-            body: Bytes::new(),
+            body: ResponseBody::Bytes(Bytes::new()),
             deferred_error: None,
         }
     }
@@ -41,7 +50,7 @@ impl Response {
         Self {
             status: StatusCode::OK,
             headers,
-            body: Bytes::new(),
+            body: ResponseBody::Bytes(Bytes::new()),
             deferred_error: None,
         }
     }
@@ -93,7 +102,7 @@ impl Response {
     /// unless one was already set.
     pub fn text(mut self, body: impl Into<String>) -> Self {
         self.set_default_content_type("text/plain; charset=utf-8");
-        self.body = Bytes::from(body.into());
+        self.body = ResponseBody::Bytes(Bytes::from(body.into()));
         self
     }
 
@@ -102,7 +111,7 @@ impl Response {
     /// one was already set.
     pub fn html(mut self, body: impl IntoHtml) -> Self {
         self.set_default_content_type("text/html; charset=utf-8");
-        self.body = Bytes::from(body.into_html());
+        self.body = ResponseBody::Bytes(Bytes::from(body.into_html()));
         self
     }
 
@@ -117,7 +126,7 @@ impl Response {
                     http::header::CONTENT_TYPE,
                     HeaderValue::from_static("application/json"),
                 );
-                self.body = Bytes::from(bytes);
+                self.body = ResponseBody::Bytes(Bytes::from(bytes));
             }
             Err(e) => {
                 return self.fail(Error::with_source(
@@ -145,7 +154,7 @@ impl Response {
 
     /// Set a raw byte body.
     pub fn body_bytes(mut self, body: impl Into<Bytes>) -> Self {
-        self.body = body.into();
+        self.body = ResponseBody::Bytes(body.into());
         self
     }
 
@@ -159,9 +168,23 @@ impl Response {
         &mut self.headers
     }
 
-    /// The body bytes.
-    pub fn body(&self) -> &Bytes {
-        &self.body
+    /// The buffered body bytes, if this is not a streamed response.
+    pub fn body(&self) -> Option<&Bytes> {
+        match &self.body {
+            ResponseBody::Bytes(b) => Some(b),
+            #[cfg(feature = "sse")]
+            ResponseBody::Stream(_) => None,
+        }
+    }
+
+    /// Turn this response into a streamed response (server-sent events).
+    #[cfg(feature = "sse")]
+    pub(crate) fn stream(
+        mut self,
+        rx: tokio_stream::wrappers::ReceiverStream<std::result::Result<Bytes, Error>>,
+    ) -> Self {
+        self.body = ResponseBody::Stream(rx);
+        self
     }
 
     /// A redirect response. Defaults to 302 Found.
@@ -199,9 +222,10 @@ impl Response {
 
     /// Resolve into wire parts, turning any deferred error into the
     /// standard error response.
-    pub(crate) fn into_parts(self) -> (StatusCode, HeaderMap, Bytes) {
+    pub(crate) fn into_parts(self) -> (StatusCode, HeaderMap, ResponseBody) {
         if let Some(err) = self.deferred_error {
-            return err.into_response_parts();
+            let (status, headers, bytes) = err.into_response_parts();
+            return (status, headers, ResponseBody::Bytes(bytes));
         }
         (self.status, self.headers, self.body)
     }
@@ -323,7 +347,11 @@ mod tests {
         let (status, headers, body) = res.into_parts();
         assert_eq!(status.as_u16(), 201);
         assert_eq!(headers[http::header::CONTENT_TYPE], "application/json");
-        assert_eq!(body, r#"{"a":1}"#);
+        match body {
+            ResponseBody::Bytes(b) => assert_eq!(b, r#"{"a":1}"#),
+            #[cfg(feature = "sse")]
+            ResponseBody::Stream(_) => panic!("expected buffered body"),
+        }
     }
 
     #[test]

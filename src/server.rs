@@ -3,7 +3,9 @@ use std::sync::Arc;
 
 use bytes::Bytes;
 use http::{Method, Request, Response as HttpResponse, StatusCode};
-use http_body_util::{BodyExt, Full};
+#[cfg(feature = "sse")]
+use http_body_util::StreamBody;
+use http_body_util::{BodyExt, Full, combinators::BoxBody};
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
@@ -13,7 +15,7 @@ use crate::app::{App, Built};
 use crate::context::{Context, RequestData, decode_component};
 use crate::error::{Error, Result};
 use crate::next::{Endpoint, run_at};
-use crate::response::Response;
+use crate::response::{Response, ResponseBody};
 
 impl App {
     /// Bind `0.0.0.0` on `port` and serve until ctrl-c.
@@ -107,48 +109,89 @@ async fn serve_connection(
     } else {
         hyper::server::conn::http1::Builder::new()
             .serve_connection(io, svc)
+            .with_upgrades()
             .await?;
     }
     Ok(())
 }
 
 impl ServerState {
-    async fn handle(&self, req: Request<hyper::body::Incoming>) -> HttpResponse<Full<Bytes>> {
+    async fn handle(
+        &self,
+        req: Request<hyper::body::Incoming>,
+    ) -> HttpResponse<BoxBody<Bytes, Infallible>> {
         let is_head = req.method() == Method::HEAD;
         let (status, headers, body) = match collect_body(req, self.built.body_limit).await {
             Ok(parts) => match dispatch(&self.built, parts).await {
                 Ok(res) => res.into_parts(),
-                Err(e) => e.into_response_parts(),
+                Err(e) => error_parts(e),
             },
-            Err(e) => e.into_response_parts(),
+            Err(e) => error_parts(e),
         };
-        let mut builder = HttpResponse::builder().status(status);
-        for (name, value) in headers.iter() {
-            builder = builder.header(name, value);
-        }
-        let body = if is_head {
-            // HEAD carries the headers a GET would, with no body.
-            if !headers.contains_key(http::header::CONTENT_LENGTH) {
-                builder = builder.header(
-                    http::header::CONTENT_LENGTH,
-                    http::HeaderValue::from(body.len()),
-                );
-            }
-            Bytes::new()
-        } else {
-            body
-        };
-        match builder.body(Full::new(body)) {
-            Ok(r) => r,
-            Err(_) => HttpResponse::new(Full::new(Bytes::from(
-                r#"{"error":"internal server error"}"#,
-            ))),
-        }
+        to_http_response(status, headers, body, is_head)
     }
 }
 
-async fn collect_body(req: Request<hyper::body::Incoming>, limit: usize) -> Result<RequestData> {
-    let (parts, mut body) = req.into_parts();
+pub(crate) fn error_parts(err: Error) -> (StatusCode, http::HeaderMap, ResponseBody) {
+    let (status, headers, bytes) = err.into_response_parts();
+    (status, headers, ResponseBody::Bytes(bytes))
+}
+
+/// Convert a Kakuzu response into a hyper response. Shared by the
+/// network server and the Tower compatibility layer.
+pub(crate) fn to_http_response(
+    status: StatusCode,
+    headers: http::HeaderMap,
+    body: ResponseBody,
+    is_head: bool,
+) -> HttpResponse<BoxBody<Bytes, Infallible>> {
+    let mut builder = HttpResponse::builder().status(status);
+    for (name, value) in headers.iter() {
+        builder = builder.header(name, value);
+    }
+    let boxed: BoxBody<Bytes, Infallible> = match body {
+        ResponseBody::Bytes(bytes) => {
+            if is_head {
+                // HEAD carries the headers a GET would, with no body.
+                if !headers.contains_key(http::header::CONTENT_LENGTH) {
+                    builder = builder.header(
+                        http::header::CONTENT_LENGTH,
+                        http::HeaderValue::from(bytes.len()),
+                    );
+                }
+                Full::new(Bytes::new()).boxed()
+            } else {
+                Full::new(bytes).boxed()
+            }
+        }
+        #[cfg(feature = "sse")]
+        ResponseBody::Stream(rx) => {
+            if is_head {
+                Full::new(Bytes::new()).boxed()
+            } else {
+                use futures_util::StreamExt;
+                let mapped = rx
+                    .filter_map(|res| futures_util::future::ready(res.ok()))
+                    .map(|b| Ok::<_, Infallible>(http_body::Frame::data(b)));
+                BodyExt::boxed(StreamBody::new(mapped))
+            }
+        }
+    };
+    match builder.body(boxed) {
+        Ok(r) => r,
+        Err(_) => HttpResponse::new(
+            Full::new(Bytes::from(r#"{"error":"internal server error"}"#)).boxed(),
+        ),
+    }
+}
+
+pub(crate) async fn collect_body<B>(req: Request<B>, limit: usize) -> Result<RequestData>
+where
+    B: http_body::Body<Data = Bytes> + Unpin + Send + 'static,
+    B::Error: std::error::Error + Send + Sync + 'static,
+{
+    let (mut parts, mut body) = req.into_parts();
+    let upgrade = parts.extensions.remove::<hyper::upgrade::OnUpgrade>();
     if let Some(len) = parts.headers.get(http::header::CONTENT_LENGTH)
         && let Ok(n) = len.to_str().unwrap_or("").parse::<usize>()
         && n > limit
@@ -190,6 +233,7 @@ async fn collect_body(req: Request<hyper::body::Incoming>, limit: usize) -> Resu
         headers: parts.headers,
         query_string: uri.query().unwrap_or("").to_string(),
         body: Bytes::from(buf),
+        upgrade,
     })
 }
 

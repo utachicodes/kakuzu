@@ -23,14 +23,22 @@ mod next;
 mod response;
 mod routing;
 mod server;
+#[cfg(feature = "sse")]
+mod sse;
+mod test_client;
+#[cfg(feature = "tower-compat")]
+mod tower_compat;
+pub mod validation;
+#[cfg(feature = "ws")]
+mod ws;
 
 pub use app::{App, Router};
-pub use assets::default_stylesheet;
+pub use assets::{default_stylesheet, islands_script};
 pub use components::{
     Alert, AlertKind, AlertProps, Badge, BadgeProps, Button, ButtonKind, ButtonProps, Card,
-    CardProps, Checkbox, CheckboxProps, Container, ContainerProps, Dialog, DialogProps, Input,
-    InputProps, Layout, LayoutProps, Nav, NavLink, NavLinkProps, NavProps, Radio, RadioProps,
-    Select, SelectProps, Table, TableProps, Textarea, TextareaProps,
+    CardProps, Checkbox, CheckboxProps, Container, ContainerProps, Counter, CounterProps, Dialog,
+    DialogProps, Input, InputProps, Layout, LayoutProps, Nav, NavLink, NavLinkProps, NavProps,
+    Radio, RadioProps, Select, SelectProps, Table, TableProps, Textarea, TextareaProps,
 };
 pub use context::Context;
 pub use cookie::{Cookie, SameSite};
@@ -40,6 +48,14 @@ pub use handler::{Handler, HandlerOutput, Middleware};
 pub use middleware::{Cors, Logger, StaticFiles, cors, logger, static_files};
 pub use next::Next;
 pub use response::{Response, ResponseResultExt, StatusBuilder};
+#[cfg(feature = "sse")]
+pub use sse::SseEvent;
+pub use test_client::{TestRequestBuilder, TestResponse};
+#[cfg(feature = "tower-compat")]
+pub use tower_compat::TowerService;
+pub use validation::Validate;
+#[cfg(feature = "ws")]
+pub use ws::{WebSocket, WsMessage};
 
 /// Build an `Element` tree from JSX-like markup.
 ///
@@ -54,15 +70,20 @@ pub use kakuzu_macros::html;
 pub use serde_json::json;
 
 pub mod prelude {
+    #[cfg(feature = "sse")]
+    pub use super::SseEvent;
     pub use super::html;
     pub use super::json;
     pub use super::{
         Alert, AlertKind, AlertProps, App, Badge, BadgeProps, Button, ButtonKind, ButtonProps,
         Card, CardProps, Checkbox, CheckboxProps, Container, ContainerProps, Context, Cookie, Cors,
-        Dialog, DialogProps, Element, Error, Handler, HandlerOutput, Input, InputProps,
-        IntoAttrValue, IntoElement, IntoHtml, IntoProp, Layout, LayoutProps, Logger, Middleware,
-        Nav, NavLink, NavLinkProps, NavProps, Next, Radio, RadioProps, Response, ResponseResultExt,
-        Result, Router, SameSite, Select, SelectProps, StaticFiles, StatusBuilder, Table,
-        TableProps, Textarea, TextareaProps, cors, default_stylesheet, logger, static_files,
+        Counter, CounterProps, Dialog, DialogProps, Element, Error, Handler, HandlerOutput, Input,
+        InputProps, IntoAttrValue, IntoElement, IntoHtml, IntoProp, Layout, LayoutProps, Logger,
+        Middleware, Nav, NavLink, NavLinkProps, NavProps, Next, Radio, RadioProps, Response,
+        ResponseResultExt, Result, Router, SameSite, Select, SelectProps, StaticFiles,
+        StatusBuilder, Table, TableProps, TestRequestBuilder, TestResponse, Textarea,
+        TextareaProps, Validate, cors, default_stylesheet, islands_script, logger, static_files,
     };
+    #[cfg(feature = "ws")]
+    pub use super::{WebSocket, WsMessage};
 }
