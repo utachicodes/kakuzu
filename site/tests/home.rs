@@ -100,6 +100,25 @@ async fn components_gallery_renders_live() {
 }
 
 #[tokio::test]
+async fn getting_started_page_renders() {
+    let addr = spawn().await;
+    let (status, _h, body) = get(&addr, "/getting-started").await;
+    assert_eq!(status, 200);
+    assert!(
+        body.contains("<title>Getting started - Kakuzu</title>"),
+        "{}",
+        &body[..200]
+    );
+    assert!(body.contains("cargo run --example hello"), "steps missing");
+    assert!(body.contains("kakuzu dev"), "dev loop step missing");
+    assert!(
+        body.contains("app.listen(3000)"),
+        "first route snippet missing"
+    );
+    assert!(body.contains("&lt;Layout"), "page snippet not escaped");
+}
+
+#[tokio::test]
 async fn combined_stylesheet_served() {
     let addr = spawn().await;
     let (status, headers, body) = get(&addr, "/assets/kakuzu.css").await;
