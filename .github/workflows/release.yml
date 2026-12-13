@@ -1,0 +1,137 @@
+name: Release
+
+# crates.io publishing workflow (issue #44 prep).
+#
+# Triggers:
+#   - Push of a `v*` tag: verifies the tag matches the workspace
+#     version, runs the same gates as ci.yml, then REALLY publishes
+#     (effective dry_run=false) — kakuzu-macros first, then kakuzu.
+#     kakuzu-cli and kakuzu-site are `publish = false` and excluded.
+#   - Manual workflow_dispatch: rehearsal only. `dry_run` defaults to
+#     true and runs `cargo publish --dry-run`; setting dry_run=false
+#     on a dispatch never publishes (see the guard step below) —
+#     push a `v*` tag to publish for real.
+#
+# Secret (maintainer-owned, never commit it):
+#   Real publishing needs a crates.io API token with publish
+#   permission, stored as the repository Actions secret
+#   CARGO_REGISTRY_TOKEN (Settings > Secrets and variables >
+#   Actions). This workflow only references the secret by name in
+#   the publish steps; it does not create or embed any token.
+#   Dry runs do not use it. See docs/release.md.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry run only (cargo publish --dry-run). Real publishing runs only on a v* tag push."
+        type: boolean
+        default: true
+        required: true
+
+permissions:
+  contents: read
+  # No id-token: crates.io publishing uses CARGO_REGISTRY_TOKEN, not OIDC.
+
+jobs:
+  # Same gates and MSRV matrix as ci.yml (stable + 1.88). The publish
+  # job needs every leg of this job, so nothing publishes unless the
+  # tagged commit passes fmt/clippy/test/docs on both toolchains.
+  check:
+    name: fmt, clippy, test, docs
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: [stable, "1.88"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify tag matches workspace version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          tag_version="${GITHUB_REF_NAME#v}"
+          # [package] version from each manifest (portable awk, no python dependency)
+          root_version="$(awk '/^\[package\]/{p=1; next} /^\[/{p=0} p && /^version/{gsub(/"/, "", $3); print $3; exit}' Cargo.toml)"
+          macros_version="$(awk '/^\[package\]/{p=1; next} /^\[/{p=0} p && /^version/{gsub(/"/, "", $3); print $3; exit}' crates/kakuzu-macros/Cargo.toml)"
+          echo "tag=$GITHUB_REF_NAME (version $tag_version)"
+          echo "kakuzu (Cargo.toml) version: $root_version"
+          echo "kakuzu-macros version:       $macros_version"
+          if [ "$tag_version" != "$root_version" ] || [ "$tag_version" != "$macros_version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match the workspace version (kakuzu=$root_version, kakuzu-macros=$macros_version). Bump both Cargo.toml files in lockstep, then re-tag."
+            exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: rustfmt, clippy
+      - name: Format
+        if: matrix.rust == 'stable'
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        if: matrix.rust == 'stable'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --workspace
+        env:
+          # trybuild snapshots are compiler-version specific: stable only
+          KAKUZU_SKIP_TRYBUILD: ${{ matrix.rust == 'stable' && '' || '1' }}
+      - name: Tower compat feature
+        if: matrix.rust == 'stable'
+        run: cargo test -p kakuzu --features tower-compat --test tower
+      - name: Docs
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+        run: cargo doc --workspace --no-deps
+
+  publish:
+    name: publish to crates.io (dry-run or real)
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve dry-run mode
+        id: mode
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "dry_run=${{ inputs.dry_run }}" >> "$GITHUB_OUTPUT"
+          else
+            # Tag push: the only event that may really publish.
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Refuse real publish outside a tag push
+        if: steps.mode.outputs.dry_run == 'false' && !(github.event_name == 'push' && github.ref_type == 'tag')
+        run: |
+          echo "::error::dry_run=false via workflow_dispatch never publishes. Re-run with dry_run=true for a rehearsal, or push a v* tag (matching the workspace version) to publish for real."
+          exit 1
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+      # First-release caveat: the kakuzu dry-run stops with
+      # "no matching package named kakuzu-macros found" until
+      # kakuzu-macros (same version) is really on crates.io; the
+      # macros dry-run passing is the meaningful pre-tag signal.
+      - name: Dry-run publish kakuzu-macros
+        if: steps.mode.outputs.dry_run == 'true'
+        run: cargo publish --dry-run -p kakuzu-macros
+      - name: Dry-run publish kakuzu
+        if: steps.mode.outputs.dry_run == 'true'
+        run: cargo publish --dry-run -p kakuzu
+      # Real publish: tag push only (effective dry_run=false above),
+      # in dependency order — kakuzu-macros first because the kakuzu
+      # crate depends on it by crates.io version. Requires the
+      # maintainer-managed CARGO_REGISTRY_TOKEN secret (see header).
+      - name: Publish kakuzu-macros to crates.io
+        if: steps.mode.outputs.dry_run == 'false' && github.event_name == 'push' && github.ref_type == 'tag'
+        run: cargo publish -p kakuzu-macros
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+      - name: Publish kakuzu to crates.io
+        if: steps.mode.outputs.dry_run == 'false' && github.event_name == 'push' && github.ref_type == 'tag'
+        run: cargo publish -p kakuzu
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

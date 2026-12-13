@@ -66,3 +66,12 @@ Outstanding:
 - `kakuzu-site` workspace app: home (PR #49), components gallery
   (PR #53), getting-started (PR #54), and docs landing (PR #55)
   pages built with Kakuzu itself.
+
+### Release automation (unpublished)
+
+- `.github/workflows/release.yml`: `v*` tag pushes verify the tag
+  against the Cargo.toml versions, re-run the CI gates (stable +
+  MSRV 1.88), and publish `kakuzu-macros` then `kakuzu` to crates.io;
+  manual dispatches default to `cargo publish --dry-run`. Real
+  publishing needs the maintainer-managed `CARGO_REGISTRY_TOKEN`
+  secret — see `docs/release.md`.
