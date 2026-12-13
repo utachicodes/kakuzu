@@ -43,6 +43,8 @@ tower = { version = "0.5", features = ["util"], optional = true }
 
 [dev-dependencies]
 trybuild = "1"
+criterion = { version = "0.8", features = ["async_tokio"] }
+axum = "0.8"
 tokio-tungstenite = "0.30"
 tower = { version = "0.5", features = ["util", "timeout"] }
 futures-util = "0.3"
@@ -53,3 +55,7 @@ bytes = "1"
 [[example]]
 name = "hello"
 path = "examples/hello.rs"
+
+[[bench]]
+name = "perf"
+harness = false
