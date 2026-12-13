@@ -126,6 +126,16 @@ Differences from Hono, and why:
 
 Each phase is tracked as GitHub issues and milestones in this repository. Work stops at the end of each phase for review.
 
+## Guides
+
+- [Design doc](docs/design.md) - API decisions and rationale
+- [Benchmarks](docs/benchmarks.md) - method and measured numbers vs Axum
+- [Coming from Next.js](docs/migrations/nextjs.md)
+- [Coming from Hono](docs/migrations/hono.md)
+- [Coming from Express](docs/migrations/express.md)
+- [Rust concepts you will actually meet](docs/rust-concepts.md)
+- [Changelog](CHANGELOG.md) and [release checklist](docs/release.md)
+
 ## License
 
 MIT, see [LICENSE](LICENSE). Confirming the license before the first release is tracked in the issues.
