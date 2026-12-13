@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/kakuzu-macros", "site"]
+members = [".", "crates/kakuzu-macros", "crates/kakuzu-cli", "site"]
 resolver = "2"
 
 [package]

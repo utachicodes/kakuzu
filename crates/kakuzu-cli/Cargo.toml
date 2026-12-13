@@ -1,0 +1,14 @@
+[package]
+name = "kakuzu-cli"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+description = "The kakuzu CLI: new, dev, and build for Kakuzu apps"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "kakuzu"
+path = "src/main.rs"
+
+[dependencies]
