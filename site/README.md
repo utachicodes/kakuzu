@@ -13,8 +13,10 @@ Listens on `0.0.0.0:$PORT` (default 3000).
 
 ## Pages
 
-- `/` home (this page, first PR)
+- `/` home
+- `/components` live gallery of every built-in component
 - `/assets/kakuzu.css` combined default + site stylesheet
+- `/assets/kakuzu-islands.js` islands runtime (Counter)
 
 Next pages (separate PRs, tracked in issue #45): components
 gallery, getting started, docs landing.

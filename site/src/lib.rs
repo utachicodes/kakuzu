@@ -76,6 +76,7 @@ pub fn home_page() -> Element {
             <Container>
                 <Nav brand="Kakuzu" brand_href="/">
                     <NavLink href="/" label="Home" current_path={Some("/".to_string())} />
+                    <NavLink href="/components" label="Components" />
                     <NavLink href="#features" label="Features" />
                     <NavLink href="#getting-started" label="Get started" />
                     <NavLink href="https://github.com/utachicodes/kakuzu" label="GitHub" />
@@ -115,6 +116,117 @@ pub fn home_page() -> Element {
     }
 }
 
+fn gallery_section(title: &str, demo: Element, source: &str) -> Element {
+    html! {
+        <section class="kk-section">
+            <h2>{ title.to_string() }</h2>
+            { demo }
+            <pre>{ source.to_string() }</pre>
+        </section>
+    }
+}
+
+pub fn components_page() -> Element {
+    let sections = vec![
+        gallery_section(
+            "Badge",
+            html! {
+                <p>
+                    <Badge label="new" />
+                    <Badge label="stable" variant="success" />
+                    <Badge label="beta" variant="warning" />
+                </p>
+            },
+            r#"<Badge label="new" />
+<Badge label="stable" variant="success" />"#,
+        ),
+        gallery_section(
+            "Button",
+            html! {
+                <p>
+                    <Button label="Primary" />
+                    <Button label="Secondary" kind={ButtonKind::Secondary} />
+                    <Button label="Danger" kind={ButtonKind::Danger} />
+                    <Button label="Docs" href="/components" kind={ButtonKind::Ghost} />
+                </p>
+            },
+            r#"<Button label="Primary" />
+<Button label="Danger" kind={ButtonKind::Danger} />"#,
+        ),
+        gallery_section(
+            "Input and Textarea",
+            html! {
+                <div>
+                    <Input name="email" label="Email" value="ada@example.com" error="Looks invalid" required=true />
+                    <Textarea name="bio" label="Bio" value="Hello from Rust" rows={Some(3)} />
+                </div>
+            },
+            r#"<Input name="email" label="Email" error="Looks invalid" required=true />"#,
+        ),
+        gallery_section(
+            "Select, Checkbox, Radio",
+            html! {
+                <div>
+                    <Select name="role" label="Role" options={vec![("admin".to_string(), "Admin".to_string()), ("user".to_string(), "User".to_string())]} selected="user" />
+                    <Checkbox name="agree" label="I agree" checked=true />
+                    <Radio name="plan" label="Pro" value="pro" checked=true />
+                </div>
+            },
+            r#"<Select name="role" options={options} selected="user" />"#,
+        ),
+        gallery_section(
+            "Card and Alert",
+            html! {
+                <div>
+                    <Alert kind={AlertKind::Success} title="Done">{"Saved successfully."}</Alert>
+                    <Card><p>{"Card content goes here."}</p></Card>
+                </div>
+            },
+            r#"<Alert kind={AlertKind::Success} title="Done">Saved</Alert>"#,
+        ),
+        gallery_section(
+            "Table",
+            html! {
+                <Table caption="People" headers={vec!["Name".to_string(), "Role".to_string()]} rows={vec![vec!["Ada".to_string(), "Engineer".to_string()]]} />
+            },
+            r#"<Table caption="People" headers={headers} rows={rows} />"#,
+        ),
+        gallery_section(
+            "Counter island (live)",
+            html! { <Counter initial={2} label="Count" /> },
+            "Works with JavaScript disabled (buttons inert). This page includes the islands script, so here it responds to clicks.",
+        ),
+        gallery_section(
+            "Dialog",
+            html! {
+                <Dialog id="demo-dialog">
+                    <p>{"Native dialog content. Open it with showModal()."}</p>
+                </Dialog>
+            },
+            "<Dialog id=\"demo-dialog\">...</Dialog> (native element, closed by default)",
+        ),
+    ];
+
+    html! {
+        <Layout title="Components - Kakuzu" description="Every built-in Kakuzu component, rendered live.">
+            <Container>
+                <Nav brand="Kakuzu" brand_href="/">
+                    <NavLink href="/" label="Home" />
+                    <NavLink href="/components" label="Components" current_path={Some("/components".to_string())} />
+                    <NavLink href="https://github.com/utachicodes/kakuzu" label="GitHub" />
+                </Nav>
+                <h1>{ "Components" }</h1>
+                <p>{ "The built-in UI components of Kakuzu, rendered live on this page with the source that produced them. All of them are server-rendered Rust functions on semantic HTML." }</p>
+                { sections }
+                <footer class="kk-footer">
+                    <p>{ "Kakuzu is built with Kakuzu." }</p>
+                </footer>
+            </Container>
+            <script src="/assets/kakuzu-islands.js" defer></script>
+        </Layout>
+    }
+}
+
 /// The marketing site app. One route per page as pages land.
 pub fn app() -> App {
     let mut app = App::new();
@@ -126,7 +238,14 @@ pub fn app() -> App {
         c.bytes(css, "text/css; charset=utf-8")
     });
 
+    app.get("/assets/kakuzu-islands.js", |c: Context| async move {
+        c.bytes(islands_script(), "text/javascript; charset=utf-8")
+    });
+
     app.get("/", |c: Context| async move { c.html(home_page()) });
+    app.get("/components", |c: Context| async move {
+        c.html(components_page())
+    });
 
     app
 }

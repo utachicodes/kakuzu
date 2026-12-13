@@ -70,6 +70,36 @@ async fn home_page_renders() {
 }
 
 #[tokio::test]
+async fn components_gallery_renders_live() {
+    let addr = spawn().await;
+    let (status, _headers, body) = get(&addr, "/components").await;
+    assert_eq!(status, 200);
+    assert!(
+        body.contains("<title>Components - Kakuzu</title>"),
+        "{}",
+        &body[..200]
+    );
+    for needle in [
+        "kk-badge",
+        "kk-btn-primary",
+        "kk-btn-danger",
+        "kk-field-email",
+        "aria-invalid",
+        "kk-table",
+        "kk-alert-success",
+        r#"data-kakuzu-island="counter""#,
+        "/assets/kakuzu-islands.js",
+        "&lt;Badge label=", // source shown escaped next to the live demo
+    ] {
+        assert!(body.contains(needle), "missing {needle} in gallery page");
+    }
+
+    let (js_status, _h, js) = get(&addr, "/assets/kakuzu-islands.js").await;
+    assert_eq!(js_status, 200);
+    assert!(js.contains("data-counter-delta"));
+}
+
+#[tokio::test]
 async fn combined_stylesheet_served() {
     let addr = spawn().await;
     let (status, headers, body) = get(&addr, "/assets/kakuzu.css").await;
