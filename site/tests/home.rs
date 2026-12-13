@@ -1,0 +1,85 @@
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+
+async fn spawn() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = kakuzu_site::app();
+    tokio::spawn(async move {
+        let _ = app.serve(listener).await;
+    });
+    format!("127.0.0.1:{}", addr.port())
+}
+
+async fn get(addr: &str, path: &str) -> (u16, Vec<(String, String)>, String) {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut buf = Vec::new();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        stream.read_to_end(&mut buf),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let text = String::from_utf8_lossy(&buf).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((text.as_str(), ""));
+    let status: u16 = head
+        .lines()
+        .next()
+        .unwrap_or("")
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    let headers = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| {
+            l.split_once(':')
+                .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        })
+        .collect();
+    (status, headers, body.to_string())
+}
+
+#[tokio::test]
+async fn home_page_renders() {
+    let addr = spawn().await;
+    let (status, headers, body) = get(&addr, "/").await;
+    assert_eq!(status, 200);
+    let ct = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    assert!(ct.contains("text/html"), "{ct}");
+    assert!(body.starts_with("<!DOCTYPE html>"), "{}", &body[..80]);
+    assert!(
+        body.contains("Write Rust like you write Hono."),
+        "hero missing"
+    );
+    assert!(body.contains("kakuzu.css"), "stylesheet link missing");
+    assert!(body.contains("app.listen(3000)"), "code block missing");
+    assert!(
+        body.contains("github.com/utachicodes/kakuzu"),
+        "repo link missing"
+    );
+    assert!(!body.contains("<script"), "home page should ship no JS");
+}
+
+#[tokio::test]
+async fn combined_stylesheet_served() {
+    let addr = spawn().await;
+    let (status, headers, body) = get(&addr, "/assets/kakuzu.css").await;
+    assert_eq!(status, 200);
+    let ct = headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    assert!(ct.contains("text/css"), "{ct}");
+    assert!(body.contains(".kk-btn"), "default stylesheet missing");
+    assert!(body.contains(".kk-hero"), "site stylesheet missing");
+}

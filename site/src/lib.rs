@@ -1,0 +1,132 @@
+//! The Kakuzu marketing site, built with Kakuzu itself.
+//! Pages land one PR at a time (home first).
+
+#![allow(non_snake_case)]
+
+use kakuzu::prelude::*;
+
+const SITE_CSS: &str = r#"
+.kk-hero { text-align: center; padding: 4rem 0 2.5rem; }
+.kk-hero h1 { font-size: clamp(2rem, 5vw, 3.4rem); line-height: 1.08; margin: 1rem 0; }
+.kk-hero .kk-hero-sub { font-size: 1.2rem; color: var(--kk-muted); max-width: 44rem; margin: 0 auto 1.75rem; }
+.kk-hero-actions { display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; }
+.kk-section { padding: 2.5rem 0; }
+.kk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+.kk-footer { border-top: 1px solid var(--kk-border); padding: 2rem 0; color: var(--kk-muted); font-size: 0.9rem; }
+.kk-codeblock { text-align: left; }
+"#;
+
+const HELLO_CODE: &str = r##"use kakuzu::prelude::*;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let mut app = App::new();
+    app.middleware(logger());
+    app.middleware(cors());
+
+    app.get("/", |c: Context| async move { c.text("Hello!") });
+
+    app.get("/users/:id", |c: Context| async move {
+        let id: u32 = c.param("id")?;
+        c.json(json!({ "id": id }))
+    });
+
+    app.listen(3000).await
+}"##;
+
+fn feature_card(title: &str, body: &str) -> Element {
+    html! {
+        <Card>
+            <h3>{ title.to_string() }</h3>
+            <p>{ body.to_string() }</p>
+        </Card>
+    }
+}
+
+pub fn home_page() -> Element {
+    let features = vec![
+        feature_card(
+            "Familiar first",
+            "Routes, middleware, and Context helpers mirror Hono and Express. app.middleware() replaces app.use() only because `use` is a Rust keyword.",
+        ),
+        feature_card(
+            "Pages and components",
+            "Rust components rendered on the server with html!. Layouts, metadata, forms, and API routes live in one project and one binary.",
+        ),
+        feature_card(
+            "One Context object",
+            "Params, query, headers, body, and shared state hang off a single Context. No extractor alphabet to learn before your first route.",
+        ),
+        feature_card(
+            "Errors you can read",
+            "Handlers return Result<Response, Error> and ? works everywhere. Ordinary mistakes produce short, specific compiler messages.",
+        ),
+        feature_card(
+            "Zero JavaScript by default",
+            "Pages are server-rendered HTML. Forms work with JS disabled. Browser code only ships for components that opt in later.",
+        ),
+        feature_card(
+            "One static binary",
+            "hyper and tokio under the hood, HTTP/1.1 and HTTP/2, graceful shutdown. Deploy a file, not a runtime.",
+        ),
+    ];
+
+    html! {
+        <Layout title="Kakuzu - Write Rust like you write Hono" description="A fullstack Rust web framework for developers coming from Hono, Express, or Next.js.">
+            <Container>
+                <Nav brand="Kakuzu" brand_href="/">
+                    <NavLink href="/" label="Home" current_path={Some("/".to_string())} />
+                    <NavLink href="#features" label="Features" />
+                    <NavLink href="#getting-started" label="Get started" />
+                    <NavLink href="https://github.com/utachicodes/kakuzu" label="GitHub" />
+                </Nav>
+
+                <section class="kk-hero">
+                    <Badge label="Fullstack Rust framework" />
+                    <h1>{ "Write Rust like you write Hono." }</h1>
+                    <p class="kk-hero-sub">{ "Ship pages and components like Next.js, as one Rust binary. A JavaScript developer reads a Kakuzu app and understands it in minutes." }</p>
+                    <div class="kk-hero-actions">
+                        <Button label="Get started" href="#getting-started" />
+                        <Button label="View on GitHub" href="https://github.com/utachicodes/kakuzu" kind={ButtonKind::Secondary} />
+                    </div>
+                </section>
+
+                <section class="kk-section">
+                    <pre class="kk-codeblock">{ HELLO_CODE.to_string() }</pre>
+                </section>
+
+                <section class="kk-section" id="features">
+                    <h2>{ "Built for the first five minutes" }</h2>
+                    <div class="kk-grid">{ features }</div>
+                </section>
+
+                <section class="kk-section" id="getting-started">
+                    <h2>{ "Get started from a clone" }</h2>
+                    <p>{ "Kakuzu is not on crates.io yet. Clone the repo and run an example:" }</p>
+                    <pre>{ "git clone https://github.com/utachicodes/kakuzu\ncd kakuzu\ncargo run --example hello\ncargo run --example fullstack" }</pre>
+                    <p>{ "The hello example serves a JSON API. The fullstack example serves pages, components, a working form, and the same API from one binary." }</p>
+                </section>
+
+                <footer class="kk-footer">
+                    <p>{ "Kakuzu is built with Kakuzu. This page is server-rendered Rust components, no JavaScript." }</p>
+                </footer>
+            </Container>
+        </Layout>
+    }
+}
+
+/// The marketing site app. One route per page as pages land.
+pub fn app() -> App {
+    let mut app = App::new();
+    app.middleware(logger());
+
+    // Default stylesheet plus site-specific rules, one file.
+    app.get("/assets/kakuzu.css", |c: Context| async move {
+        let css = format!("{}\n{}", default_stylesheet(), SITE_CSS);
+        c.bytes(css, "text/css; charset=utf-8")
+    });
+
+    app.get("/", |c: Context| async move { c.html(home_page()) });
+
+    app
+}
