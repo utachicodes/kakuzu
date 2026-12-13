@@ -122,7 +122,7 @@ Differences from Hono, and why:
 | 3 | Fullstack: SSR pages, components, built-in UI components, styling and theming, forms | Done |
 | 4 | `kakuzu new`, `kakuzu dev`, and `kakuzu build` CLI | Done |
 | 5 | Validation, WebSockets, SSE, test client, client islands, Tower compatibility | Done |
-| 6 | Benchmarks, docs site with component gallery, migration guides (Next.js, Hono, Express), marketing site coded with Kakuzu itself | Not started |
+| 6 | Benchmarks, docs site with component gallery, migration guides (Next.js, Hono, Express), marketing site coded with Kakuzu itself | Done (crates.io publishing pending maintainer decision, see docs/release.md) |
 
 Each phase is tracked as GitHub issues and milestones in this repository. Work stops at the end of each phase for review.
 
