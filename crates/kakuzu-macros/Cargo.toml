@@ -2,7 +2,7 @@
 name = "kakuzu-macros"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.88"
 description = "Proc macros for the Kakuzu web framework (html! lands in Phase 3)"
 license = "MIT"
 

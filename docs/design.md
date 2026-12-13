@@ -282,7 +282,7 @@ Other risks worth tracking: Hyper HTTP/2 setup is more configuration than HTTP/1
 
 ## Decisions recorded (Phase 1 started)
 
-1. MSRV: 1.85, the first stable release with edition 2024. Tested in CI.
+1. MSRV: 1.88. Edition 2024 needs 1.85, but the trybuild dev-dependency requires rustc 1.88 (found via CI). Tested in CI.
 2. License: MIT (single license file for now; revisit before the first crates.io release, see the release issue).
 3. `listen()` prints nothing. The logger middleware prints per request.
 4. Error JSON shape: `{"error": "..."}`.
