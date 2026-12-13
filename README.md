@@ -2,7 +2,7 @@
 
 Kakuzu is a fullstack Rust web framework for developers coming from Hono, Express, Deno, Bun, or Next.js. Write Rust like you write Hono. Ship pages and components like Next.js, as one Rust binary.
 
-Status: Phases 1 to 5 are done, and Phase 6 is partially done. Phase 6 shipped: benchmarks vs Axum, migration guides, rust-concepts guide, and the release checklist (PR #52), plus the marketing home page (PR #49), the live components gallery (PR #53, closing #41), the getting-started page (PR #54), and the docs landing page (PR #55, closing #45). Outstanding: the #44 release itself (including crates.io publishing) and the Actix-web benchmark (#56; Axum only so far). There is no published crate yet, so run it from a clone: `cargo run --example hello`, `cargo run --example fullstack`, or `cargo run --example realtime`.
+Status: Phases 1 to 5 are done, and Phase 6 is partially done. Phase 6 shipped: benchmarks vs Axum and Actix-web, migration guides, rust-concepts guide, and the release checklist (PR #52, #56), plus the marketing home page (PR #49), the live components gallery (PR #53, closing #41), the getting-started page (PR #54), and the docs landing page (PR #55, closing #45). Outstanding: the #44 release itself (including crates.io publishing). There is no published crate yet, so run it from a clone: `cargo run --example hello`, `cargo run --example fullstack`, or `cargo run --example realtime`.
 
 ## Quick start
 
@@ -82,7 +82,7 @@ Being explicit about routes is a deliberate difference from Next.js file routing
 | Middleware | Onion model, like Hono | Tower layers | Middleware traits and wraps |
 | State | `c.state::<T>()?` returns `Arc<T>` | `State<T>` extractor | `web::Data<T>` |
 
-Measured 2026-12-13 on an Apple M3 Pro (1 sequential keep-alive connection, loopback): Kakuzu 24.431µs vs Axum 24.250µs on the JSON route, and 24.812µs vs 24.736µs on the page route, with overlapping confidence intervals. Method, CIs, and caveats (single connection; no connection churn, concurrency, TLS, or other hardware) are in [docs/benchmarks.md](docs/benchmarks.md). Actix-web has not been measured yet.
+Measured 2026-12-13 on an Apple M3 Pro (1 sequential keep-alive connection, loopback; shared dev machine under background load, wide confidence intervals — rerun before quoting): JSON Kakuzu 44.381µs vs Axum 37.568µs vs Actix-web 42.016µs; page Kakuzu 55.849µs vs Axum 43.346µs vs Actix-web 37.049µs. Method, CIs, and caveats (single connection; no connection churn, concurrency, TLS, or other hardware) are in [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Coming from Hono or Express?
 
@@ -122,14 +122,14 @@ Differences from Hono, and why:
 | 3 | Fullstack: SSR pages, components, built-in UI components, styling and theming, forms | Done |
 | 4 | `kakuzu new`, `kakuzu dev`, and `kakuzu build` CLI | Done |
 | 5 | Validation, WebSockets, SSE, test client, client island (Counter-only, inert without JS — see [docs/islands-spike.md](docs/islands-spike.md)), Tower compatibility | Done |
-| 6 | Benchmarks, docs site with component gallery, migration guides (Next.js, Hono, Express), marketing site coded with Kakuzu itself | Partially done — shipped: benchmarks vs Axum, migration guides, rust-concepts, release checklist (PR #52), marketing home (PR #49), components gallery (PR #53, closes #41), getting started (PR #54), docs landing page (PR #55, closes #45). Outstanding: #44 release (incl. crates.io publishing), Actix-web benchmark (#56) |
+| 6 | Benchmarks, docs site with component gallery, migration guides (Next.js, Hono, Express), marketing site coded with Kakuzu itself | Partially done — shipped: benchmarks vs Axum and Actix-web, migration guides, rust-concepts, release checklist (PR #52), marketing home (PR #49), components gallery (PR #53, closes #41), getting started (PR #54), docs landing page (PR #55, closes #45). Outstanding: #44 release (incl. crates.io publishing) |
 
 Each phase is tracked as GitHub issues and milestones in this repository.
 
 ## Guides
 
 - [Design doc](docs/design.md) - API decisions and rationale
-- [Benchmarks](docs/benchmarks.md) - method and measured numbers vs Axum
+- [Benchmarks](docs/benchmarks.md) - method and measured numbers vs Axum and Actix-web
 - [Coming from Next.js](docs/migrations/nextjs.md)
 - [Coming from Hono](docs/migrations/hono.md)
 - [Coming from Express](docs/migrations/express.md)

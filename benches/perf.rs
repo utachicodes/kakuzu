@@ -94,12 +94,34 @@ async fn axum_addr() -> String {
     addr
 }
 
+async fn actix_addr() -> String {
+    async fn root() -> actix_web::web::Json<serde_json::Value> {
+        actix_web::web::Json(serde_json::json!({ "hello": "world" }))
+    }
+    async fn page() -> actix_web::HttpResponse {
+        actix_web::HttpResponse::Ok()
+            .content_type("text/html")
+            .body("<html><body><h1>hi</h1></body></html>")
+    }
+    let server = actix_web::HttpServer::new(|| {
+        actix_web::App::new()
+            .route("/", actix_web::web::get().to(root))
+            .route("/page", actix_web::web::get().to(page))
+    })
+    .bind("127.0.0.1:0")
+    .unwrap();
+    let addr = server.addrs()[0].to_string();
+    tokio::spawn(server.run());
+    addr
+}
+
 fn bench_routes(c: &mut Criterion) {
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .unwrap();
-    let (kaddr, aaddr) = rt.block_on(async { (kakuzu_addr().await, axum_addr().await) });
+    let (kaddr, aaddr, taddr) =
+        rt.block_on(async { (kakuzu_addr().await, axum_addr().await, actix_addr().await) });
 
     let mut group = c.benchmark_group("framework");
     group
@@ -115,12 +137,20 @@ fn bench_routes(c: &mut Criterion) {
         let mut client = rt.block_on(Client::connect(&aaddr));
         b.iter(|| rt.block_on(client.request("/")));
     });
+    group.bench_function("actix json", |b| {
+        let mut client = rt.block_on(Client::connect(&taddr));
+        b.iter(|| rt.block_on(client.request("/")));
+    });
     group.bench_function("kakuzu page", |b| {
         let mut client = rt.block_on(Client::connect(&kaddr));
         b.iter(|| rt.block_on(client.request("/page")));
     });
     group.bench_function("axum page", |b| {
         let mut client = rt.block_on(Client::connect(&aaddr));
+        b.iter(|| rt.block_on(client.request("/page")));
+    });
+    group.bench_function("actix page", |b| {
+        let mut client = rt.block_on(Client::connect(&taddr));
         b.iter(|| rt.block_on(client.request("/page")));
     });
     group.finish();

@@ -46,8 +46,8 @@ No releases yet. Features below are on `main`, unpublished.
 
 Shipped:
 
-- Benchmarks vs Axum with method and caveats (`docs/benchmarks.md`,
-  PR #52); Actix-web not yet measured
+- Benchmarks vs Axum and Actix-web with method and caveats
+  (`docs/benchmarks.md`, PR #52 for Axum; #56 for Actix-web)
 - Migration guides from Next.js, Hono, and Express, plus
   `docs/rust-concepts.md` (PR #52)
 - Release checklist (`docs/release.md`, PR #52)
@@ -59,7 +59,6 @@ Outstanding:
 
 - #44: first release (the checklist exists; publishing and its
   license/MSRV confirmations are still open)
-- Actix-web benchmark comparison (#56; Axum measured, Actix not)
 
 ### Marketing site
 

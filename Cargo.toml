@@ -45,6 +45,20 @@ tower = { version = "0.5", features = ["util"], optional = true }
 trybuild = "1"
 criterion = { version = "0.8", features = ["async_tokio"] }
 axum = "0.8"
+# Latest Actix-web 4.x (4.18+) declares rust-version 1.89; capped below 4.18
+# so this bench still builds on the crate's 1.88 MSRV (see docs/benchmarks.md).
+actix-web = ">=4.17, <4.18"
+# Their latest releases declare rust-version 1.89; capped at the last
+# 1.88-compatible releases so the bench still builds on the MSRV. These are
+# resolution caps only (the bench uses actix-web, not them directly) and can
+# be dropped once the crate's MSRV reaches 1.89.
+actix-server = ">=2.9, <2.10"
+actix-http = ">=3.19, <3.20"
+actix-rt = ">=2.15, <2.16"
+actix-service = ">=2.0, <2.1"
+bytestring = ">=1.5, <1.6"
+local-channel = ">=0.1.5, <0.1.6"
+local-waker = ">=0.1.4, <0.1.5"
 tokio-tungstenite = "0.30"
 tower = { version = "0.5", features = ["util", "timeout"] }
 futures-util = "0.3"
