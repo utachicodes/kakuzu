@@ -28,6 +28,7 @@ pub struct Context {
     params: Vec<(String, String)>,
     query_params: Vec<(String, String)>,
     form_fields: Vec<(String, String)>,
+    cookies: Vec<(String, String)>,
     body: Bytes,
     res_headers: HeaderMap,
     state: Option<Arc<dyn Any + Send + Sync>>,
@@ -69,6 +70,11 @@ impl Context {
         } else {
             Vec::new()
         };
+        let cookies = headers
+            .get(http::header::COOKIE)
+            .and_then(|v| v.to_str().ok())
+            .map(crate::cookie::parse_cookie_header)
+            .unwrap_or_default();
         Self {
             method,
             path,
@@ -77,6 +83,7 @@ impl Context {
             params,
             query_params,
             form_fields,
+            cookies,
             body,
             res_headers: HeaderMap::new(),
             state,
@@ -189,6 +196,19 @@ impl Context {
                 "invalid value '{raw}' for query parameter '{name}': {e}"
             ))
         })
+    }
+
+    /// A request cookie value by name, if the client sent one.
+    pub fn cookie(&self, name: &str) -> Option<&str> {
+        self.cookies
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// All request cookies as name/value pairs.
+    pub fn cookies(&self) -> &[(String, String)] {
+        &self.cookies
     }
 
     /// Set a response header. Requires `mut c`. Chaining `.header(...)`
