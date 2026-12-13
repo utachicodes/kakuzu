@@ -34,6 +34,40 @@ async fn main() -> Result<()> {
     app.listen(3000).await
 }"##;
 
+fn site_nav(current: &str) -> Element {
+    let links = [
+        ("/", "Home"),
+        ("/components", "Components"),
+        ("/getting-started", "Get started"),
+        ("/docs", "Docs"),
+    ];
+    let mut items: Vec<Element> = links
+        .iter()
+        .map(|(href, label)| {
+            NavLink(NavLinkProps {
+                href: href.to_string(),
+                label: label.to_string(),
+                current_path: if *href == current {
+                    Some(current.to_string())
+                } else {
+                    None
+                },
+                ..Default::default()
+            })
+        })
+        .collect();
+    items.push(NavLink(NavLinkProps {
+        href: "https://github.com/utachicodes/kakuzu".to_string(),
+        label: "GitHub".to_string(),
+        ..Default::default()
+    }));
+    Nav(NavProps {
+        brand: Some("Kakuzu".to_string()),
+        brand_href: Some("/".to_string()),
+        children: Element::from_children(items),
+    })
+}
+
 fn feature_card(title: &str, body: &str) -> Element {
     html! {
         <Card>
@@ -74,13 +108,7 @@ pub fn home_page() -> Element {
     html! {
         <Layout title="Kakuzu - Write Rust like you write Hono" description="A fullstack Rust web framework for developers coming from Hono, Express, or Next.js.">
             <Container>
-                <Nav brand="Kakuzu" brand_href="/">
-                    <NavLink href="/" label="Home" current_path={Some("/".to_string())} />
-                    <NavLink href="/components" label="Components" />
-                    <NavLink href="#features" label="Features" />
-                    <NavLink href="/getting-started" label="Get started" />
-                    <NavLink href="https://github.com/utachicodes/kakuzu" label="GitHub" />
-                </Nav>
+                { site_nav("/") }
 
                 <section class="kk-hero">
                     <Badge label="Fullstack Rust framework" />
@@ -210,12 +238,7 @@ pub fn components_page() -> Element {
     html! {
         <Layout title="Components - Kakuzu" description="Every built-in Kakuzu component, rendered live.">
             <Container>
-                <Nav brand="Kakuzu" brand_href="/">
-                    <NavLink href="/" label="Home" />
-                    <NavLink href="/components" label="Components" current_path={Some("/components".to_string())} />
-                    <NavLink href="/getting-started" label="Get started" />
-                    <NavLink href="https://github.com/utachicodes/kakuzu" label="GitHub" />
-                </Nav>
+                { site_nav("/components") }
                 <h1>{ "Components" }</h1>
                 <p>{ "The built-in UI components of Kakuzu, rendered live on this page with the source that produced them. All of them are server-rendered Rust functions on semantic HTML." }</p>
                 { sections }
@@ -258,12 +281,7 @@ pub fn getting_started_page() -> Element {
     html! {
         <Layout title="Getting started - Kakuzu" description="Clone Kakuzu, run the hello example, scaffold a project, and write your first route and page.">
             <Container>
-                <Nav brand="Kakuzu" brand_href="/">
-                    <NavLink href="/" label="Home" />
-                    <NavLink href="/components" label="Components" />
-                    <NavLink href="/getting-started" label="Get started" current_path={Some("/getting-started".to_string())} />
-                    <NavLink href="https://github.com/utachicodes/kakuzu" label="GitHub" />
-                </Nav>
+                { site_nav("/getting-started") }
                 <h1>{ "Getting started" }</h1>
                 <p>{ "From clone to a running JSON API in about a minute. Kakuzu is not on crates.io yet, so the first steps run from a clone." }</p>
 
@@ -311,6 +329,78 @@ pub fn getting_started_page() -> Element {
     }
 }
 
+pub fn docs_page() -> Element {
+    let base = "https://github.com/utachicodes/kakuzu/blob/main";
+    let guides: Vec<Element> = [
+        (
+            "Coming from Next.js",
+            "Pages, components, layouts, forms, and API routes, mapped with honest gaps.",
+            "docs/migrations/nextjs.md",
+        ),
+        (
+            "Coming from Hono",
+            "Your mental model carries over. The syntax changes are mechanical.",
+            "docs/migrations/hono.md",
+        ),
+        (
+            "Coming from Express",
+            "One Context replaces (req, res). Errors become values you return.",
+            "docs/migrations/express.md",
+        ),
+        (
+            "Rust concepts you will meet",
+            "async move closures, ?, Arc state, and ownership. Only what Kakuzu examples need.",
+            "docs/rust-concepts.md",
+        ),
+        (
+            "Benchmarks vs Axum",
+            "Method, machine, and measured numbers with the caveats next to them.",
+            "docs/benchmarks.md",
+        ),
+        (
+            "Design doc",
+            "The Phase 0 decisions: public API, handler storage, error model, and risks.",
+            "docs/design.md",
+        ),
+        (
+            "Changelog",
+            "What landed in each phase, newest first.",
+            "CHANGELOG.md",
+        ),
+        (
+            "Release checklist",
+            "Versioning policy and the steps before a first crates.io release.",
+            "docs/release.md",
+        ),
+    ]
+    .iter()
+    .map(|(title, desc, path)| {
+        html! {
+            <Card>
+                <h3>{ title.to_string() }</h3>
+                <p>{ desc.to_string() }</p>
+                <Button label="Read" href={format!("{base}/{path}")} />
+            </Card>
+        }
+    })
+    .collect();
+
+    html! {
+        <Layout title="Docs - Kakuzu" description="Migration guides, Rust concepts, benchmarks, and the design doc.">
+            <Container>
+                { site_nav("/docs") }
+                <h1>{ "Documentation" }</h1>
+                <p>{ "Guides live in the repo so they version with the code. There is no hosted API reference yet (no crates.io release), so build the rustdoc locally:" }</p>
+                <pre>{ "cargo doc --open" }</pre>
+                <div class="kk-grid">{ guides }</div>
+                <footer class="kk-footer">
+                    <p>{ "Kakuzu is built with Kakuzu." }</p>
+                </footer>
+            </Container>
+        </Layout>
+    }
+}
+
 /// The marketing site app. One route per page as pages land.
 pub fn app() -> App {
     let mut app = App::new();
@@ -333,6 +423,7 @@ pub fn app() -> App {
     app.get("/getting-started", |c: Context| async move {
         c.html(getting_started_page())
     });
+    app.get("/docs", |c: Context| async move { c.html(docs_page()) });
 
     app
 }
