@@ -1,0 +1,204 @@
+# Phase 0 design
+
+Kakuzu is a Rust web framework for developers coming from Hono, Express, Deno, or Bun. The goal: a JavaScript developer reads a Kakuzu app and understands it in minutes, and gets a single static binary out of it.
+
+This document covers the public API, the core types, how handlers are stored and called, the error model, and the main risks. No code is written in this phase.
+
+## Decisions to confirm in review
+
+1. Crate name and binary name: `kakuzu`.
+2. License: MIT for now, confirmed before the first crates.io release.
+3. MSRV: pick the lowest stable version that supports edition 2024, and test it in CI.
+4. State: `c.state::<T>()?` returns `Result<Arc<T>, Error>`, not a reference. Rationale below.
+
+## Public API
+
+```rust
+use kakuzu::prelude::*;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let mut app = App::new();
+
+    app.middleware(logger());
+    app.middleware(cors());
+
+    app.get("/", |c: Context| async move { c.text("Hello!") });
+
+    app.get("/users/:id", |c: Context| async move {
+        let id: u32 = c.param("id")?;
+        c.json(json!({ "id": id }))
+    });
+
+    app.post("/users", |c: Context| async move {
+        let user: NewUser = c.body_json().await?;
+        c.status(201).json(user)
+    });
+
+    let api = Router::new().get("/health", |c: Context| async move { c.text("ok") });
+    app.route("/api", api);
+
+    app.listen(3000).await
+}
+```
+
+Method helpers on `App` and `Router`: `get`, `post`, `put`, `patch`, `delete`, `head`, `options`. `App` also has `route(prefix, router)` for mounting a `Router`, and `listen(port)` plus `serve(listener)` for running.
+
+Middleware follows the Hono onion model:
+
+```rust
+app.middleware(|c: Context, next: Next| async move {
+    let start = Instant::now();
+    let res = next.run(c).await;
+    println!("took {:?}", start.elapsed());
+    res
+});
+```
+
+The first middleware registered is the outermost layer.
+
+## Core types
+
+### App
+
+Owns the route table, the middleware chain, and the shared state. Built by mutation (`app.get(...)`, `app.middleware(...)`), then consumed by `listen()` or `serve()`.
+
+State is set once with `App::with_state(state)`. It is stored as `Arc<dyn Any + Send + Sync>` holding an `Arc<T>`, so `Context::state::<T>()` can downcast it. `state()` returns `Result<Arc<T>, Error>`:
+
+- Returning an `Arc` clone, not a reference, means the value can outlive the context, for example when middleware passes the context to `next.run(c)`.
+- Returning a `Result` means a missing or mistyped state becomes a 500 response with a clear message, instead of a panic that kills the connection.
+
+### Router
+
+A bundle of routes (and, from Phase 2, its own middleware) that can be mounted on an `App` or another `Router` with `route(prefix, other)`. Mounting prefixes the path patterns at registration time. `Router::new().get(...).post(...)` chains and returns `Self`.
+
+Routing uses `matchit`, one router per HTTP method. Priority is static segment first, then `:param`, then `*wildcard`, which matches what Hono and Express users expect. Unmatched paths return 404. A path matched under a different method returns 405.
+
+### Context
+
+The single request object. It is passed by value into handlers and middleware.
+
+Contents:
+
+- Method, path, and raw query string.
+- Path params from the matched route, stored as owned strings.
+- Request headers (`http::HeaderMap`).
+- Request body bytes, read before the handler runs (see Risks).
+- Response headers set so far.
+- The shared state handle.
+
+Methods (Phase 1 unless noted):
+
+- `c.param::<T>("id")?` parses a path param as `T: FromStr`. `c.params()` returns the raw map for cases the typed form does not cover.
+- `c.query::<T>("page")?` parses a query value as `T: FromStr`. `c.query_str("q")` returns the raw string.
+- `c.header("name")` returns an optional request header value.
+- `c.set_header("name", "value")` sets a response header. Requires `mut c`. Chaining `.header(...)` on a response does the same job without `mut`, and is the preferred form.
+- `c.body_json::<T>().await?` (Phase 2) deserializes the body as JSON. `c.body_text().await?` returns it as text.
+- `c.state::<T>()?` returns the shared state (Phase 2).
+- Response builders: `c.text(...)`, `c.json(...)`, `c.html(...)`, and `c.status(code)` which returns a small builder with the same three methods. So `c.status(201).json(user)` works.
+
+For experts, `c.request()` exposes the raw parts (method, URI, headers, version) and `c.body_bytes()` exposes the buffered body.
+
+### Response
+
+A plain owned value: status, headers, and a body (`Bytes`). Constructors clone the context's pending response headers in. Builders: `.status(code)`, `.header(name, value)`, `.json(value)`, `.text(value)`, `.html(value)`. `c.redirect(url)` and `c.redirect(url, 302)` build a redirect response.
+
+Serialization failure in `.json(...)` is treated as an internal error at conversion time (see Error model), not a panic.
+
+### Error
+
+One error type for the whole framework. It carries an HTTP status, a message, and an optional source. Constructors: `Error::new(status, message)`, `bad_request(...)`, `not_found(...)`, `internal(...)`, and similar helpers.
+
+Automatic conversion into `Error`:
+
+- `serde_json::Error` from `body_json()`: 400, message from the parser.
+- Param and query parse failures: 400, message names the parameter and the bad value.
+- Missing path param (code asked for a name the route did not define): 500, message names the param and the route. This is a programming error, not a client error.
+- Body larger than the limit: 413.
+- Body read or IO failures: 500.
+
+### Next
+
+The handle passed to middleware. `next.run(c).await` invokes the rest of the chain and returns `Result<Response, Error>`. `Next` holds the position in the middleware list and the endpoint handler. It is consumed by the call, so each layer runs the rest of the chain at most once.
+
+## How handlers are stored and called
+
+Decision: boxed handlers, not generic handlers.
+
+Each route stores an `Arc<dyn HandlerFn>`, where `HandlerFn` is roughly:
+
+```rust
+trait HandlerFn: Send + Sync {
+    fn call(&self, c: Context) -> Pin<Box<dyn Future<Output = Result<Response, Error>> + Send>>;
+}
+```
+
+A blanket impl adapts any closure of the form `Fn(Context) -> Fut` where `Fut` is a future. Registration wraps the closure in an `Arc` closure that boxes the returned future.
+
+Why boxed, not generic (the Axum approach):
+
+- Heterogeneous handlers coexist in one route table. With generics, every route has a different type and combining them needs type gymnastics that leak into user code.
+- Compiler errors stay about the handler, not about router trait bounds. A wrong signature produces one error naming the expected shape, reinforced with `#[diagnostic::on_unimplemented]` notes (Phase 1, covered by trybuild tests).
+- The cost is one allocation per handler call plus `Arc` clones. Phase 1 ends with a quick benchmark to confirm this stays near the 10 to 15 percent target. If it does not, the fallback is a generic `App` with an explicit conversion at the `listen()` boundary, which keeps user-facing signatures unchanged.
+
+Resolving a spec inconsistency: the target API shows `c.text("Hello!")` returned directly in one handler and `?` used in another, which means handlers return `Response` sometimes and `Result<Response, Error>` other times. Both forms are supported. A small public trait, implemented for `Response` and for `Result<Response, Error>` (and `Result<Response, E>` where `E` converts into `Error`), normalizes the output. Users never write the trait name.
+
+Middleware is stored the same way: `Arc<dyn Fn(Context, Next) -> Pin<Box<dyn Future<Output = Result<Response, Error>> + Send>> + Send + Sync>`.
+
+Consuming self for `listen()`: `app.listen(3000).await` consumes the `App`. This matches the idea that an app is configured, then run. `serve(listener)` is the variant for tests and for binding a specific address. `listen(port)` binds `0.0.0.0` by default; this is documented, and `serve()` is the way to bind `127.0.0.1` only.
+
+## Request flow
+
+1. Hyper accepts the connection (HTTP/1.1 and HTTP/2) and calls the service.
+2. The body is read into memory up to a size limit (default 1 MiB, configurable in Phase 2). Over the limit: 413, handler never runs.
+3. The path is matched in the per-method `matchit` router. No match: 404 JSON. Path matched under another method: 405 JSON.
+4. A `Context` is built from the request parts, the matched params, the body bytes, and the state.
+5. The middleware chain runs, ending in the matched handler.
+6. The resulting `Result<Response, Error>` is converted to a response. Errors become JSON: `{"error": "message"}` with `Content-Type: application/json`. For 5xx errors the client sees a generic message (`internal server error`). The detail goes to the error's `Debug` output for the server log, since the core crate takes no logging dependency.
+
+Reading the whole body before the handler runs is a deliberate Phase 1 simplification. It makes `body_json()` and `body_text()` trivial and the handler signature stable. Streaming bodies are a Phase 2 addition behind `c.body_stream()`, and handlers that never read the body still pay the read cost until then. This is listed as a risk, not hidden.
+
+Automatic `HEAD` for `GET` routes: yes, `GET` routes also answer `HEAD`, with the body stripped by Hyper. Automatic `OPTIONS`: no, except CORS preflight handled by the CORS middleware in Phase 2.
+
+## Error model
+
+- Handlers and middleware return `Result<Response, Error>` (or a bare `Response`, normalized as described above).
+- `?` works anywhere an error converts into `Error` via `From`. `Error` implements `From` for the serde and parse errors listed above.
+- `Error` converts into a `Response` for the framework. Users who want custom error bodies can map `Err` to their own response in middleware, or return a `Response` directly.
+- The default error body is `{"error": "message"}`. Status defaults: client-caused errors keep their specific 4xx messages. Server errors hide detail from the client.
+
+## Dependencies (core crate)
+
+Each dependency must justify itself. Planned list for Phase 1:
+
+| Crate | Why |
+| --- | --- |
+| `tokio` | Runtime, TCP listener, signal handling for graceful shutdown |
+| `hyper` | HTTP/1.1 and HTTP/2 server |
+| `http` | Request and response types Hyper works with |
+| `http-body-util` | Body types to bridge Hyper and `Bytes` |
+| `bytes` | Body storage |
+| `matchit` | Routing: static, `:param`, `*wildcard` |
+| `serde`, `serde_json` | JSON bodies and responses |
+| `futures-util` (maybe) | Only if needed for future combinators. Prefer `std` futures first |
+
+No `async-trait`, no logging crate, and no Tower in the core. `#[tokio::main]` in examples needs Tokio's `macros` and `rt-multi-thread` features, which are enabled by the example's own dev-dependencies setup, not forced on users.
+
+Constraints: edition 2024, stable toolchain only, `#![forbid(unsafe_code)]` in the core crate.
+
+## Risks and mitigations
+
+1. **Closure inference and compiler errors.** `app.get("/", |c: Context| async move { ... })` depends on inference plus a blanket impl. A beginner who writes the wrong shape may still see a trait error. Mitigation: `#[diagnostic::on_unimplemented]` messages on the handler trait, trybuild tests that pin the common mistakes (wrong signature, missing `.await`, returning the wrong type), and docs that show the exact accepted shapes.
+2. **Boxing costs performance.** One allocation per call plus `Arc` clones per request may exceed the 10 to 15 percent budget against Axum on tiny routes. Mitigation: benchmark at the end of Phase 1 against a minimal Axum app, publish the setup with the numbers, and keep the generic fallback (above) available without changing user code.
+3. **Buffering every request body.** Reading the full body up front costs memory and time on large uploads, and handlers that ignore the body still pay. Mitigation: size limit with 413 past it, and a streaming body API in Phase 2. If Phase 2 users need it sooner, the buffered read can move behind `body_json()`/`body_text()` internally.
+4. **Lifetime papercuts in `Context`.** Params as owned strings avoid borrow fights, but `state()` returning a reference would fight with `next.run(c)` moving the context. Mitigation: owned params, `Arc<T>` from `state()`, and response headers cloned into each `Response` instead of borrowed from the context.
+5. **Router mounting surprises.** Prefixing patterns at registration gets messy with wildcards (`app.route("/api", r)` where `r` has `/*rest`). Mitigation: define the rules in Phase 1 tests (trailing slash handling, wildcard at a mount point), and keep `Router` merging a string prefix operation with no hidden tree surgery.
+
+Other risks worth tracking: Hyper HTTP/2 setup is more configuration than HTTP/1.1 (covered by a Phase 1 issue), and CORS defaults that are too permissive are a footgun (Phase 2 issue states the defaults explicitly).
+
+## Open questions for review
+
+1. MSRV: lowest version supporting edition 2024, or a newer floor for nicer diagnostics? Diagnostics quality matters for this framework's promise, so this is a real trade-off.
+2. Should `listen()` print anything on startup? Phase 1 proposal: no output from the core crate. The logger middleware prints per request.
+3. Error JSON shape: `{"error": "..."}` is the proposal. Alternatives (`{"message": "..."}`) can be changed now at zero cost.
+4. Should `Router` be usable without `App` (its own `listen()`)? Proposal: no in Phase 1. A `Router` is a fragment. It can become standalone in Phase 2 if users ask.
