@@ -27,6 +27,9 @@ jobs:
         run: cargo clippy --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --workspace
+        env:
+          # trybuild snapshots are compiler-version specific: stable only
+          KAKUZU_SKIP_TRYBUILD: ${{ matrix.rust == 'stable' && '' || '1' }}
       - name: Docs
         env:
           RUSTDOCFLAGS: "-D warnings"

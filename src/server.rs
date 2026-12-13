@@ -149,15 +149,14 @@ impl ServerState {
 
 async fn collect_body(req: Request<hyper::body::Incoming>, limit: usize) -> Result<RequestData> {
     let (parts, mut body) = req.into_parts();
-    if let Some(len) = parts.headers.get(http::header::CONTENT_LENGTH) {
-        if let Ok(n) = len.to_str().unwrap_or("").parse::<usize>() {
-            if n > limit {
-                return Err(Error::new(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    format!("request body too large ({n} bytes, limit is {limit})"),
-                ));
-            }
-        }
+    if let Some(len) = parts.headers.get(http::header::CONTENT_LENGTH)
+        && let Ok(n) = len.to_str().unwrap_or("").parse::<usize>()
+        && n > limit
+    {
+        return Err(Error::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("request body too large ({n} bytes, limit is {limit})"),
+        ));
     }
     let mut buf: Vec<u8> = Vec::new();
     loop {
@@ -213,10 +212,10 @@ pub(crate) async fn dispatch(built: &Built, parts: RequestData) -> Result<Respon
                 .iter()
                 .map(|(k, v)| (k.to_string(), decode_component(v, false)))
                 .collect();
-            if route.bare_wildcard {
-                if let Some((_, v)) = params.iter().find(|(k, _)| k == "rest").cloned() {
-                    params.push(("*".to_string(), v));
-                }
+            if route.bare_wildcard
+                && let Some((_, v)) = params.iter().find(|(k, _)| k == "rest").cloned()
+            {
+                params.push(("*".to_string(), v));
             }
             (
                 Endpoint::Handler(route.handler.clone()),
