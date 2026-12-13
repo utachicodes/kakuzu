@@ -2,9 +2,9 @@
 
 Kakuzu is a fullstack Rust web framework for developers coming from Hono, Express, Deno, Bun, or Next.js. Write Rust like you write Hono. Ship pages and components like Next.js, as one Rust binary.
 
-Status: Phases 1 to 5 are implemented (core, real apps, fullstack components, CLI, validation, realtime, test client, islands, Tower compat). There is no published crate yet, so run it from a clone: `cargo run --example hello` or `cargo run --example fullstack`.
+Status: Phases 1 to 5 are done, and Phase 6 is partially done. Phase 6 shipped so far: benchmarks vs Axum, migration guides, rust-concepts guide, and the release checklist (PR #52), plus the marketing home page (PR #49), the live components gallery (PR #53, closing #41), and the getting-started page (PR #54). Outstanding: the #44 release itself, the remaining #45 marketing page (the docs landing page, in PR #55 — not yet on `main`), and the Actix-web benchmark (Axum only so far). There is no published crate yet, so run it from a clone: `cargo run --example hello`, `cargo run --example fullstack`, or `cargo run --example realtime`.
 
-## Quick start (planned API)
+## Quick start
 
 ```rust
 use kakuzu::prelude::*;
@@ -37,7 +37,7 @@ async fn main() -> Result<()> {
 
 `app.middleware()` replaces Hono's `app.use()` because `use` is a Rust keyword.
 
-## Pages and components (planned API)
+## Pages and components
 
 APIs and pages live in the same app and the same binary. A component is a Rust function that returns markup. Pages render on the server, so the default page ships no JavaScript.
 
@@ -67,7 +67,7 @@ How this compares with Next.js:
 | Component | Rust function returning `Element`, written with `html!` | TSX function returning JSX |
 | Data | The async handler or component awaits the database or shared state directly | Server components, `getServerSideProps`, server actions |
 | Default JavaScript shipped | None. Pages are server-rendered HTML | React runtime, unless the page is fully static |
-| Interactivity | Opt-in client islands (Phase 5), so only interactive parts ship browser code | Components hydrate in the browser by default |
+| Interactivity | Opt-in client island (Phase 5): the shipped island is Counter-only and inert without JS (see [docs/islands-spike.md](docs/islands-spike.md)), so only opted-in parts ship browser code | Components hydrate in the browser by default |
 | Deploy | One static binary, Rust toolchain at build time | Node.js runtime |
 
 Being explicit about routes is a deliberate difference from Next.js file routing. One `main.rs` shows every route. File-based routing by the CLI is an open question in the design doc, not a promise.
@@ -82,7 +82,7 @@ Being explicit about routes is a deliberate difference from Next.js file routing
 | Middleware | Onion model, like Hono | Tower layers | Middleware traits and wraps |
 | State | `c.state::<T>()?` returns `Arc<T>` | `State<T>` extractor | `web::Data<T>` |
 
-No benchmark numbers are published yet. Phase 6 includes benchmarks against Axum and Actix-web with the method stated next to the results.
+Measured 2026-12-13 on an Apple M3 Pro (1 sequential keep-alive connection, loopback): Kakuzu 24.431µs vs Axum 24.250µs on the JSON route, and 24.812µs vs 24.736µs on the page route, with overlapping confidence intervals. Method, CIs, and caveats (single connection; no connection churn, concurrency, TLS, or other hardware) are in [docs/benchmarks.md](docs/benchmarks.md). Actix-web has not been measured yet.
 
 ## Coming from Hono or Express?
 
@@ -121,10 +121,10 @@ Differences from Hono, and why:
 | 2 | Middleware, body parsing, state, nested routers, logger, CORS, static files, cookies | Done |
 | 3 | Fullstack: SSR pages, components, built-in UI components, styling and theming, forms | Done |
 | 4 | `kakuzu new`, `kakuzu dev`, and `kakuzu build` CLI | Done |
-| 5 | Validation, WebSockets, SSE, test client, client islands, Tower compatibility | Done |
-| 6 | Benchmarks, docs site with component gallery, migration guides (Next.js, Hono, Express), marketing site coded with Kakuzu itself | Not started |
+| 5 | Validation, WebSockets, SSE, test client, client island (Counter-only, inert without JS — see [docs/islands-spike.md](docs/islands-spike.md)), Tower compatibility | Done |
+| 6 | Benchmarks, docs site with component gallery, migration guides (Next.js, Hono, Express), marketing site coded with Kakuzu itself | Partially done — shipped: benchmarks vs Axum, migration guides, rust-concepts, release checklist (PR #52), marketing home (PR #49), components gallery (PR #53, closes #41), getting started (PR #54). Outstanding: #44 release, #45 docs landing page (PR #55, not yet on `main`), Actix-web benchmark |
 
-Each phase is tracked as GitHub issues and milestones in this repository. Work stops at the end of each phase for review.
+Each phase is tracked as GitHub issues and milestones in this repository.
 
 ## Guides
 
@@ -138,4 +138,4 @@ Each phase is tracked as GitHub issues and milestones in this repository. Work s
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Confirming the license before the first release is tracked in the issues.
+MIT, see [LICENSE](LICENSE). MIT is recorded in [docs/design.md](docs/design.md) and `Cargo.toml` (`license = "MIT"`, MSRV 1.88); the still-open confirmation (MIT-only vs MIT OR Apache-2.0, and the MSRV floor) before the first release lives in #44 and [docs/release.md](docs/release.md).

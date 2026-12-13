@@ -38,11 +38,32 @@ No releases yet. Features below are on `main`, unpublished.
 - Validation trait and `body_json_validated`
 - Server-sent events, WebSockets (feature-gated, on by default)
 - In-process test client (`app.request`)
-- Client islands: Counter component + JS runtime (see
-  `docs/islands-spike.md`)
+- Client islands: Counter-only island + JS runtime, inert without
+  JS (see `docs/islands-spike.md`)
 - Tower compatibility layer behind the `tower-compat` feature
+
+### Phase 6: launch (partial)
+
+Shipped:
+
+- Benchmarks vs Axum with method and caveats (`docs/benchmarks.md`,
+  PR #52); Actix-web not yet measured
+- Migration guides from Next.js, Hono, and Express, plus
+  `docs/rust-concepts.md` (PR #52)
+- Release checklist (`docs/release.md`, PR #52)
+- Marketing site home page (PR #49), live components gallery
+  (PR #53, closes #41), and getting-started page (PR #54)
+
+Outstanding:
+
+- #44: first release (the checklist exists; publishing and its
+  license/MSRV confirmations are still open)
+- #45: remaining marketing page — the docs landing page (PR #55,
+  not yet on `main`)
+- Actix-web benchmark comparison (Axum measured; Actix not)
 
 ### Marketing site
 
-- `kakuzu-site` workspace app: home page built with Kakuzu itself.
-  Further pages land one PR at a time.
+- `kakuzu-site` workspace app: home (PR #49), components gallery
+  (PR #53), and getting-started (PR #54) pages built with Kakuzu
+  itself. The docs landing page (#45) is still outstanding.
