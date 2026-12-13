@@ -280,12 +280,19 @@ Other risks worth tracking: Hyper HTTP/2 setup is more configuration than HTTP/1
 | 5 | Validation helpers, WebSockets, SSE, test client, client islands (spike first), Tower compatibility layer |
 | 6 | Launch: benchmarks vs Axum and Actix, docs site with a live component gallery, migration guides from Next.js, Hono, and Express |
 
-## Open questions for review
+## Decisions recorded (Phase 1 started)
 
-1. MSRV: lowest version supporting edition 2024, or a newer floor for nicer diagnostics? Diagnostics quality matters for this framework's promise, so this is a real trade-off.
-2. Should `listen()` print anything on startup? Phase 1 proposal: no output from the core crate. The logger middleware prints per request.
-3. Error JSON shape: `{"error": "..."}` is the proposal. Alternatives (`{"message": "..."}`) can be changed now at zero cost.
-4. Should `Router` be usable without `App` (its own `listen()`)? Proposal: no in Phase 1. A `Router` is a fragment. It can become standalone in Phase 2 if users ask.
-5. File-based page routing like Next.js? Proposal: no in Phase 3. Explicit registration fits this framework's one-way principle and works without CLI code generation. Revisit in Phase 4 only if the CLI can generate the same `main.rs` registration from a pages directory, so the generated code stays readable and editable.
-6. Async components? Proposal: sync components and async page handlers in Phase 3. Revisit after the example app shows whether the split hurts.
-7. Client islands (Phase 5 spike): Rust-to-Wasm, generated JavaScript, or an existing frontend framework for islands only. Decided by measured bundle size and dev-loop time, not by preference.
+1. MSRV: 1.85, the first stable release with edition 2024. Tested in CI.
+2. License: MIT (single license file for now; revisit before the first crates.io release, see the release issue).
+3. `listen()` prints nothing. The logger middleware prints per request.
+4. Error JSON shape: `{"error": "..."}`.
+5. `Router` is a fragment only, no `Router::listen()`.
+6. Context builders return `Result<Response, Error>` (`c.text`, `c.json`, `c.status(...).json(...)`, `c.redirect`). Found during Phase 1: if a handler ends in a bare `Response`, Rust infers the async block return type as `Response` and any earlier `?` fails to compile. Returning a `Result` from the builders makes the documented examples compile as written.
+7. Route syntax: users write Hono shapes (`:id`, `*path`), translated to matchit 0.9 syntax (`{id}`, `{*path}`) internally. The native brace form also works.
+
+## Still open
+
+1. File-based page routing like Next.js? Proposal: no in Phase 3. Explicit registration fits this framework's one-way principle and works without CLI code generation. Revisit in Phase 4 only if the CLI can generate the same `main.rs` registration from a pages directory, so the generated code stays readable and editable.
+2. Async components? Proposal: sync components and async page handlers in Phase 3. Revisit after the example app shows whether the split hurts.
+3. Client islands (Phase 5 spike): Rust-to-Wasm, generated JavaScript, or an existing frontend framework for islands only. Decided by measured bundle size and dev-loop time, not by preference.
+4. Marketing site: coded with Kakuzu itself (dogfooding), as its own app in this repo, delivered page by page after Phase 3 components exist. The Phase 6 docs issue covers the built-in component gallery; the marketing pages (home, components, getting started, and follow-ups) are tracked separately.

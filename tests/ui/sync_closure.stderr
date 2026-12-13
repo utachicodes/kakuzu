@@ -1,0 +1,17 @@
+error[E0277]: `Result<Response, kakuzu::Error>` is not a future
+ --> tests/ui/sync_closure.rs:5:18
+  |
+5 |     app.get("/", |c: Context| c.text("hi"));
+  |         ---      ^^^^^^^^^^^^^^^^^^^^^^^^^ `Result<Response, kakuzu::Error>` is not a future
+  |         |
+  |         required by a bound introduced by this call
+  |
+  = help: the trait `Future` is not implemented for `Result<Response, kakuzu::Error>`
+  = note: required for `{closure@$DIR/tests/ui/sync_closure.rs:5:18: 5:30}` to implement `Handler`
+note: required by a bound in `kakuzu::App::get`
+ --> src/app.rs
+  |
+  | impl App {
+...
+  |     pub fn get<H: Handler>(&mut self, pattern: &str, handler: H) -> &mut Self {
+  |                   ^^^^^^^ required by this bound in `App::get`

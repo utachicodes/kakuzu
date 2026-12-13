@@ -1,0 +1,11 @@
+error[E0277]: the `?` operator can only be applied to values that implement `Try`
+  --> tests/ui/missing_await.rs:13:29
+   |
+13 |         let user: NewUser = c.body_json()?;
+   |                             ^^^^^^^^^^^^^^ the `?` operator cannot be applied to type `impl Future<Output = Result<_, kakuzu::Error>>`
+   |
+   = help: the nightly-only, unstable trait `Try` is not implemented for `impl Future<Output = Result<_, kakuzu::Error>>`
+help: consider `await`ing on the `Future`
+   |
+13 |         let user: NewUser = c.body_json().await?;
+   |                                          ++++++
