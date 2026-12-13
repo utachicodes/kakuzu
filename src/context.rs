@@ -302,9 +302,18 @@ impl Context {
         self.base_response().json(value).resolve()
     }
 
-    /// An HTML response, usually from a rendered component (Phase 3).
-    pub fn html(&self, body: impl Into<String>) -> Result<Response> {
+    /// An HTML response from a string or a rendered component.
+    pub fn html(&self, body: impl crate::element::IntoHtml) -> Result<Response> {
         self.base_response().html(body).resolve()
+    }
+
+    /// A response with a raw byte body and an explicit Content-Type.
+    /// Useful for serving the default stylesheet or built assets.
+    pub fn bytes(&self, body: impl Into<Bytes>, content_type: &str) -> Result<Response> {
+        self.base_response()
+            .content_type(content_type)
+            .body_bytes(body)
+            .resolve()
     }
 
     /// Start a response with an explicit status, then chain
