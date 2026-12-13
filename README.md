@@ -2,7 +2,7 @@
 
 Kakuzu is a fullstack Rust web framework for developers coming from Hono, Express, Deno, Bun, or Next.js. Write Rust like you write Hono. Ship pages and components like Next.js, as one Rust binary.
 
-Status: Phases 1 to 5 are done, and Phase 6 is partially done. Phase 6 shipped so far: benchmarks vs Axum, migration guides, rust-concepts guide, and the release checklist (PR #52), plus the marketing home page (PR #49), the live components gallery (PR #53, closing #41), and the getting-started page (PR #54). Outstanding: the #44 release itself, the remaining #45 marketing page (the docs landing page, in PR #55 — not yet on `main`), and the Actix-web benchmark (Axum only so far). There is no published crate yet, so run it from a clone: `cargo run --example hello`, `cargo run --example fullstack`, or `cargo run --example realtime`.
+Status: Phases 1 to 5 are done, and Phase 6 is partially done. Phase 6 shipped: benchmarks vs Axum, migration guides, rust-concepts guide, and the release checklist (PR #52), plus the marketing home page (PR #49), the live components gallery (PR #53, closing #41), the getting-started page (PR #54), and the docs landing page (PR #55, closing #45). Outstanding: the #44 release itself (including crates.io publishing) and the Actix-web benchmark (#56; Axum only so far). There is no published crate yet, so run it from a clone: `cargo run --example hello`, `cargo run --example fullstack`, or `cargo run --example realtime`.
 
 ## Quick start
 
@@ -122,7 +122,7 @@ Differences from Hono, and why:
 | 3 | Fullstack: SSR pages, components, built-in UI components, styling and theming, forms | Done |
 | 4 | `kakuzu new`, `kakuzu dev`, and `kakuzu build` CLI | Done |
 | 5 | Validation, WebSockets, SSE, test client, client island (Counter-only, inert without JS — see [docs/islands-spike.md](docs/islands-spike.md)), Tower compatibility | Done |
-| 6 | Benchmarks, docs site with component gallery, migration guides (Next.js, Hono, Express), marketing site coded with Kakuzu itself | Partially done — shipped: benchmarks vs Axum, migration guides, rust-concepts, release checklist (PR #52), marketing home (PR #49), components gallery (PR #53, closes #41), getting started (PR #54). Outstanding: #44 release, #45 docs landing page (PR #55, not yet on `main`), Actix-web benchmark |
+| 6 | Benchmarks, docs site with component gallery, migration guides (Next.js, Hono, Express), marketing site coded with Kakuzu itself | Partially done — shipped: benchmarks vs Axum, migration guides, rust-concepts, release checklist (PR #52), marketing home (PR #49), components gallery (PR #53, closes #41), getting started (PR #54), docs landing page (PR #55, closes #45). Outstanding: #44 release (incl. crates.io publishing), Actix-web benchmark (#56) |
 
 Each phase is tracked as GitHub issues and milestones in this repository.
 

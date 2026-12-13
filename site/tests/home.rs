@@ -119,6 +119,27 @@ async fn getting_started_page_renders() {
 }
 
 #[tokio::test]
+async fn docs_page_renders() {
+    let addr = spawn().await;
+    let (status, _h, body) = get(&addr, "/docs").await;
+    assert_eq!(status, 200);
+    assert!(
+        body.contains("<title>Docs - Kakuzu</title>"),
+        "{}",
+        &body[..200]
+    );
+    assert!(body.contains("Coming from Next.js"));
+    assert!(body.contains("Benchmarks vs Axum"));
+    assert!(body.contains("docs/migrations/nextjs.md"));
+    assert!(body.contains("cargo doc --open"));
+    // Shared nav marks Docs current on this page only.
+    assert!(
+        body.contains(r#"href="/docs" aria-current="page""#),
+        "nav active state missing"
+    );
+}
+
+#[tokio::test]
 async fn combined_stylesheet_served() {
     let addr = spawn().await;
     let (status, headers, body) = get(&addr, "/assets/kakuzu.css").await;

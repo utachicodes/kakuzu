@@ -16,6 +16,7 @@ Listens on `0.0.0.0:$PORT` (default 3000).
 - `/` home
 - `/components` live gallery of every built-in component
 - `/getting-started` clone, run, scaffold, first route and page
+- `/docs` guide index (migrations, concepts, benchmarks, design)
 - `/assets/kakuzu.css` combined default + site stylesheet
 - `/assets/kakuzu-islands.js` islands runtime (Counter)
 

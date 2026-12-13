@@ -52,18 +52,17 @@ Shipped:
   `docs/rust-concepts.md` (PR #52)
 - Release checklist (`docs/release.md`, PR #52)
 - Marketing site home page (PR #49), live components gallery
-  (PR #53, closes #41), and getting-started page (PR #54)
+  (PR #53, closes #41), getting-started page (PR #54), and docs
+  landing page (PR #55, closes #45)
 
 Outstanding:
 
 - #44: first release (the checklist exists; publishing and its
   license/MSRV confirmations are still open)
-- #45: remaining marketing page — the docs landing page (PR #55,
-  not yet on `main`)
-- Actix-web benchmark comparison (Axum measured; Actix not)
+- Actix-web benchmark comparison (#56; Axum measured, Actix not)
 
 ### Marketing site
 
 - `kakuzu-site` workspace app: home (PR #49), components gallery
-  (PR #53), and getting-started (PR #54) pages built with Kakuzu
-  itself. The docs landing page (#45) is still outstanding.
+  (PR #53), getting-started (PR #54), and docs landing (PR #55)
+  pages built with Kakuzu itself.
