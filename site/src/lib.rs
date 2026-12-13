@@ -78,7 +78,7 @@ pub fn home_page() -> Element {
                     <NavLink href="/" label="Home" current_path={Some("/".to_string())} />
                     <NavLink href="/components" label="Components" />
                     <NavLink href="#features" label="Features" />
-                    <NavLink href="#getting-started" label="Get started" />
+                    <NavLink href="/getting-started" label="Get started" />
                     <NavLink href="https://github.com/utachicodes/kakuzu" label="GitHub" />
                 </Nav>
 
@@ -213,6 +213,7 @@ pub fn components_page() -> Element {
                 <Nav brand="Kakuzu" brand_href="/">
                     <NavLink href="/" label="Home" />
                     <NavLink href="/components" label="Components" current_path={Some("/components".to_string())} />
+                    <NavLink href="/getting-started" label="Get started" />
                     <NavLink href="https://github.com/utachicodes/kakuzu" label="GitHub" />
                 </Nav>
                 <h1>{ "Components" }</h1>
@@ -223,6 +224,89 @@ pub fn components_page() -> Element {
                 </footer>
             </Container>
             <script src="/assets/kakuzu-islands.js" defer></script>
+        </Layout>
+    }
+}
+
+const FIRST_API: &str = r##"use kakuzu::prelude::*;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let mut app = App::new();
+    app.get("/users/:id", |c: Context| async move {
+        let id: u32 = c.param("id")?;
+        c.json(json!({ "id": id }))
+    });
+    app.listen(3000).await
+}"##;
+
+const FIRST_PAGE: &str = r##"app.get("/", |c: Context| async move {
+    c.html(html! {
+        <Layout title="Home">
+            <Container>
+                <h1>{ "Welcome" }</h1>
+                <form method="post" action="/add">
+                    <Input name="entry" label="Say something" />
+                    <Button label="Add" submit=true />
+                </form>
+            </Container>
+        </Layout>
+    })
+});"##;
+
+pub fn getting_started_page() -> Element {
+    html! {
+        <Layout title="Getting started - Kakuzu" description="Clone Kakuzu, run the hello example, scaffold a project, and write your first route and page.">
+            <Container>
+                <Nav brand="Kakuzu" brand_href="/">
+                    <NavLink href="/" label="Home" />
+                    <NavLink href="/components" label="Components" />
+                    <NavLink href="/getting-started" label="Get started" current_path={Some("/getting-started".to_string())} />
+                    <NavLink href="https://github.com/utachicodes/kakuzu" label="GitHub" />
+                </Nav>
+                <h1>{ "Getting started" }</h1>
+                <p>{ "From clone to a running JSON API in about a minute. Kakuzu is not on crates.io yet, so the first steps run from a clone." }</p>
+
+                <section class="kk-section">
+                    <h2>{ "1. Run the hello example" }</h2>
+                    <pre>{ "git clone https://github.com/utachicodes/kakuzu\ncd kakuzu\ncargo run --example hello" }</pre>
+                    <p>{ "Then:" }</p>
+                    <pre>{ "curl http://localhost:3000/users/42\ncurl -X POST -H 'Content-Type: application/json' -d '{\"name\":\"ada\"}' http://localhost:3000/users" }</pre>
+                </section>
+
+                <section class="kk-section">
+                    <h2>{ "2. Scaffold your own project" }</h2>
+                    <p>{ "The kakuzu CLI (from the same repo, until it is published standalone) scaffolds an API or a fullstack app:" }</p>
+                    <pre>{ "cargo run -p kakuzu-cli -- new my-app --api\ncargo run -p kakuzu-cli -- new my-site\ncd my-app && cargo run" }</pre>
+                    <p>{ "Dev loop and release build:" }</p>
+                    <pre>{ "kakuzu dev    # rebuild and restart on change\nkakuzu build  # release binary into dist/" }</pre>
+                </section>
+
+                <section class="kk-section">
+                    <h2>{ "3. Your first API route" }</h2>
+                    <pre>{ FIRST_API.to_string() }</pre>
+                    <p>{ "Handlers take one Context. Typed params and ? errors are built in: a non-numeric id is a 400 naming the param." }</p>
+                </section>
+
+                <section class="kk-section">
+                    <h2>{ "4. Your first page" }</h2>
+                    <pre>{ FIRST_PAGE.to_string() }</pre>
+                    <p>{ "Pages are routes returning components. Forms post to routes and work without JavaScript. See the fullstack example for the complete loop." }</p>
+                </section>
+
+                <section class="kk-section">
+                    <h2>{ "Next" }</h2>
+                    <p>
+                        <Button label="Browse components" href="/components" />
+                        <span>{ " " }</span>
+                        <Button label="Read the guides on GitHub" href="https://github.com/utachicodes/kakuzu/blob/main/docs/migrations/nextjs.md" kind={ButtonKind::Secondary} />
+                    </p>
+                </section>
+
+                <footer class="kk-footer">
+                    <p>{ "Kakuzu is built with Kakuzu." }</p>
+                </footer>
+            </Container>
         </Layout>
     }
 }
@@ -245,6 +329,9 @@ pub fn app() -> App {
     app.get("/", |c: Context| async move { c.html(home_page()) });
     app.get("/components", |c: Context| async move {
         c.html(components_page())
+    });
+    app.get("/getting-started", |c: Context| async move {
+        c.html(getting_started_page())
     });
 
     app
