@@ -1,6 +1,6 @@
 # Phase 0 design
 
-Kakuzu is a Rust web framework for developers coming from Hono, Express, Deno, or Bun. The goal: a JavaScript developer reads a Kakuzu app and understands it in minutes, and gets a single static binary out of it.
+Kakuzu is a fullstack Rust web framework for developers coming from Hono, Express, Deno, Bun, or Next.js. The goal: a JavaScript developer reads a Kakuzu app and understands it in minutes, gets APIs, pages, and components in one codebase, and deploys a single static binary.
 
 This document covers the public API, the core types, how handlers are stored and called, the error model, and the main risks. No code is written in this phase.
 
@@ -10,6 +10,8 @@ This document covers the public API, the core types, how handlers are stored and
 2. License: MIT for now, confirmed before the first crates.io release.
 3. MSRV: pick the lowest stable version that supports edition 2024, and test it in CI.
 4. State: `c.state::<T>()?` returns `Result<Arc<T>, Error>`, not a reference. Rationale below.
+5. Fullstack scope: pages and components are core (Phase 3), not an add-on. Server rendering is the default. Browser interactivity is opt-in client islands (Phase 5), decided by a spike before any code is committed to that approach.
+6. Page routes: explicit registration in `main.rs` (like the API routes), not Next.js-style file routing, until the CLI can generate the registration (open question below).
 
 ## Public API
 
@@ -56,6 +58,67 @@ app.middleware(|c: Context, next: Next| async move {
 ```
 
 The first middleware registered is the outermost layer.
+
+## Fullstack scope
+
+Kakuzu replaces a Next.js shaped workflow: pages, components, a shared layout, forms, and API routes in one project, deployed as one binary. The API in the previous section is the backend half. This section is the frontend half.
+
+### Components
+
+A component is a Rust function returning an `Element`. Authors write markup with an `html!` macro, chosen because JSX-like syntax is what Next.js and React developers already read. Alternatives considered: string building (error prone, no escaping discipline) and builder calls like `div().class("x").child(...)` (verbose, ugly in Rust). The macro wins on readability for the target user.
+
+```rust
+fn Badge(label: &str) -> Element {
+    html! { <span class="kk-badge">{ label }</span> }
+}
+
+app.get("/", |c: Context| async move {
+    c.html(html! {
+        <Layout title="Home">
+            <h1>{ "Welcome" }</h1>
+            <Badge label="new" />
+        </Layout>
+    })
+});
+```
+
+Rules:
+
+- Text and attribute values are escaped by default. Raw HTML requires an explicit `raw(...)` call, so the dangerous choice is visible in review.
+- Props are ordinary function arguments or a plain struct. Children are passed as an `Element` argument (or `Vec<Element>` for lists). No trait objects in component signatures.
+- Components are sync by default. A page handler stays async and does data loading (`state()` plus a database call), then passes plain data into components. Async components are an open question: they are convenient, but they complicate ordering and error handling. Start sync, revisit if the example app hurts.
+- `Element` is a concrete owned tree (tag, attributes, children) that renders to a `String`. It is not a trait, so server rendering, tests (`render_to_string`), and later islands all share one representation.
+
+### Pages, layouts, and metadata
+
+A page is just a route handler returning `c.html(component)`. A `Layout` component wraps pages: it owns the `<html>` shell, `<head>`, the stylesheet link, navigation, and the `children` slot. The Phase 3 built-in `Layout` accepts a `title` and optional description, which fill `<title>` and the meta description tags. Nested layouts compose by wrapping: a page can put its own section layout inside the app layout, which is the Next.js mental model without file-system magic.
+
+### Built-in components and styling
+
+"Beautiful" needs a concrete definition or it means nothing. Phase 3 ships:
+
+- A default stylesheet served as a static asset, with component class names prefixed `kk-` (for example `kk-button`, `kk-card`). No CSS framework is forced on users, and Tailwind or a user's own stylesheet can replace or extend the defaults.
+- Design tokens as CSS variables (`--kk-bg`, `--kk-fg`, `--kk-accent`, radius, spacing) at `:root`, plus a `data-theme="dark"` block. Theming means changing variables, not forking components.
+- Accessible primitives built on native elements where the platform already does the work: `<button>`, `<input>` with `<label>`, `<dialog>` for modal, `<nav>`, semantic landmarks. Focus styles and color contrast are part of the acceptance criteria, not polish added later.
+- Components: `Layout`, `Button`, `Input`, `Textarea`, `Select`, `Checkbox`/`Radio`, `Card`, `Badge`, `Nav`/`NavLink`, `Table` basics, `Alert`, `Container`, and spacing helpers. The gallery in Phase 6 renders every one of them live.
+
+### Forms without JavaScript
+
+A form is a plain HTML `<form method="post">` posting to a Kakuzu route, parsed with `c.body_form()` (Phase 2). The handler validates (Phase 5 helpers), then either redirects on success (Post/Redirect/Get) or re-renders the page with errors shown next to the fields. This works with JavaScript disabled, which is the point: interactivity is layered on later, not required for correctness.
+
+### Interactivity: client islands (Phase 5)
+
+Default pages ship no JavaScript. Interactive components opt in as islands: the server renders the same component, marks it as an island, serializes its props to JSON, and the browser hydrates only those islands. The open decision is how island code is written and built:
+
+- Option A: islands are Rust compiled to WebAssembly by the CLI. Truly one language, but the user needs a Wasm target installed, and bundle size and build time suffer.
+- Option B: islands are small generated JavaScript snippets for narrow cases (toggles, dialogs). Fast and simple, but it reinvents pieces of a frontend framework.
+- Option C: adopt an existing Rust frontend framework for islands only. Fastest path to real interactivity, at the cost of a large dependency and two mental models.
+
+Recommendation: run a time-boxed spike in Phase 5 and choose with bundle size, dev-loop speed, and build complexity measured, not guessed. Phase 3 must not depend on the answer: server components, forms, and the component API are the same either way.
+
+### Assets
+
+CSS, JavaScript, fonts, and images are static files served by the Phase 2 static-files middleware, with far-future cache headers for fingerprinted files. The CLI (Phase 4) copies project assets into the output next to the binary. The binary stays single-file for code; assets sit beside it. Pretending assets can be embedded cheaply is Phase 4's decision to revisit with `include_bytes!` costs measured.
 
 ## Core types
 
@@ -116,6 +179,10 @@ Automatic conversion into `Error`:
 - Missing path param (code asked for a name the route did not define): 500, message names the param and the route. This is a programming error, not a client error.
 - Body larger than the limit: 413.
 - Body read or IO failures: 500.
+
+### Element (Phase 3)
+
+The rendered output of a component: an owned tree of nodes. `Element::render(&self) -> String` produces escaped HTML. Helpers: `Element::text(...)` for a bare text node and `raw(...)` as the explicit unescaped escape hatch. `c.html(element)` (and `c.html(string)`) sets `Content-Type: text/html; charset=utf-8`. For tests, components render with `element.to_string()` or a `render` test helper, with no server involved.
 
 ### Next
 
@@ -181,6 +248,7 @@ Each dependency must justify itself. Planned list for Phase 1:
 | `matchit` | Routing: static, `:param`, `*wildcard` |
 | `serde`, `serde_json` | JSON bodies and responses |
 | `futures-util` (maybe) | Only if needed for future combinators. Prefer `std` futures first |
+| `kakuzu-macros` (workspace proc-macro crate, Phase 3) | The `html!` macro. Proc macros add build time, so this stays a separate crate and the core API must be usable without it |
 
 No `async-trait`, no logging crate, and no Tower in the core. `#[tokio::main]` in examples needs Tokio's `macros` and `rt-multi-thread` features, which are enabled by the example's own dev-dependencies setup, not forced on users.
 
@@ -194,7 +262,23 @@ Constraints: edition 2024, stable toolchain only, `#![forbid(unsafe_code)]` in t
 4. **Lifetime papercuts in `Context`.** Params as owned strings avoid borrow fights, but `state()` returning a reference would fight with `next.run(c)` moving the context. Mitigation: owned params, `Arc<T>` from `state()`, and response headers cloned into each `Response` instead of borrowed from the context.
 5. **Router mounting surprises.** Prefixing patterns at registration gets messy with wildcards (`app.route("/api", r)` where `r` has `/*rest`). Mitigation: define the rules in Phase 1 tests (trailing slash handling, wildcard at a mount point), and keep `Router` merging a string prefix operation with no hidden tree surgery.
 
+6. **Fullstack scope creep.** Pages, components, styling, forms, and islands each could double the project. Mitigation: server rendering first (Phase 3), islands last and gated on a spike (Phase 5), and an example fullstack app as the Phase 3 exit test. If interactivity cannot be made simple, Kakuzu still ships as a server-rendered framework, which is a defensible product, not a failure.
+7. **Macro and escaping bugs in `html!`.** A component system that escapes wrongly is an XSS machine. Mitigation: escape by default, `raw(...)` explicit and greppable, golden rendering tests per built-in component, and fuzz the attribute rendering path in Phase 3 if time allows.
+8. **Wasm build complexity (if islands choose Rust-on-Wasm).** Users would need an extra toolchain target, and `kakuzu dev` must rebuild server and client on change. Mitigation: the Phase 5 spike measures total install-to-running time, and the JS option stays on the table.
+
 Other risks worth tracking: Hyper HTTP/2 setup is more configuration than HTTP/1.1 (covered by a Phase 1 issue), and CORS defaults that are too permissive are a footgun (Phase 2 issue states the defaults explicitly).
+
+## Revised phases
+
+| Phase | Scope |
+| --- | --- |
+| 0 | This design doc |
+| 1 | Core: router, Context, responses, errors, `listen()` |
+| 2 | Real apps: onion middleware, JSON/form body parsing, shared state, nested routers, logger, CORS, static files, cookies |
+| 3 | Fullstack: `Element`, `html!`, server rendering, layouts and metadata, built-in UI components, default stylesheet and theming, forms, one fullstack example app |
+| 4 | Tooling: `kakuzu new`, `kakuzu dev` (rebuild and restart on change), `kakuzu build` |
+| 5 | Validation helpers, WebSockets, SSE, test client, client islands (spike first), Tower compatibility layer |
+| 6 | Launch: benchmarks vs Axum and Actix, docs site with a live component gallery, migration guides from Next.js, Hono, and Express |
 
 ## Open questions for review
 
@@ -202,3 +286,6 @@ Other risks worth tracking: Hyper HTTP/2 setup is more configuration than HTTP/1
 2. Should `listen()` print anything on startup? Phase 1 proposal: no output from the core crate. The logger middleware prints per request.
 3. Error JSON shape: `{"error": "..."}` is the proposal. Alternatives (`{"message": "..."}`) can be changed now at zero cost.
 4. Should `Router` be usable without `App` (its own `listen()`)? Proposal: no in Phase 1. A `Router` is a fragment. It can become standalone in Phase 2 if users ask.
+5. File-based page routing like Next.js? Proposal: no in Phase 3. Explicit registration fits this framework's one-way principle and works without CLI code generation. Revisit in Phase 4 only if the CLI can generate the same `main.rs` registration from a pages directory, so the generated code stays readable and editable.
+6. Async components? Proposal: sync components and async page handlers in Phase 3. Revisit after the example app shows whether the split hurts.
+7. Client islands (Phase 5 spike): Rust-to-Wasm, generated JavaScript, or an existing frontend framework for islands only. Decided by measured bundle size and dev-loop time, not by preference.
