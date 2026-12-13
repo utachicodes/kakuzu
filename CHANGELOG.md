@@ -6,6 +6,16 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 No releases yet. Features below are on `main`, unpublished.
 
+### Performance (#60 hotspot 3)
+
+- Single-pass response assembly: the `Response` header map is moved
+  into the wire `http` response instead of being rebuilt header by
+  header; `&str`/`&String` HTML bodies copy straight into `Bytes`
+  via the new defaulted `IntoHtml::into_html_bytes`, and the new
+  `html_static` builders (`Response`/`Context`/`StatusBuilder`)
+  serve `'static` literals with no body copy at all. Additive only;
+  no existing API changes.
+
 ### Phase 1: core
 
 - App/Router with static, `:param`, and `*wildcard` routes (matchit)

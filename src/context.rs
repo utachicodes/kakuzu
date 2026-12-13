@@ -312,6 +312,12 @@ impl Context {
         self.base_response().html(body).resolve()
     }
 
+    /// An HTML response from a `'static` string literal, with no
+    /// copy of the body.
+    pub fn html_static(&self, body: &'static str) -> Result<Response> {
+        self.base_response().html_static(body).resolve()
+    }
+
     /// A response with a raw byte body and an explicit Content-Type.
     /// Useful for serving the default stylesheet or built assets.
     pub fn bytes(&self, body: impl Into<Bytes>, content_type: &str) -> Result<Response> {

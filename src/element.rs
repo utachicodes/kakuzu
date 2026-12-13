@@ -1,6 +1,8 @@
 use std::fmt;
 use std::fmt::Write as _;
 
+use bytes::Bytes;
+
 /// A rendered UI tree node produced by a component.
 ///
 /// Components are plain functions returning `Element`. The `html!`
@@ -342,11 +344,28 @@ impl IntoProp<Option<String>> for String {
 /// `Element`, `String`, `&str`, `&String`.
 pub trait IntoHtml {
     fn into_html(self) -> String;
+
+    /// Render directly to bytes, avoiding an intermediate `String`
+    /// where the type allows it. The default goes through
+    /// [`into_html`](IntoHtml::into_html); `&str`/`&String` copy
+    /// straight into the `Bytes` allocation (one copy), and `String`
+    /// moves its allocation. For a `'static` literal with no copy at
+    /// all, use `html_static` instead.
+    fn into_html_bytes(self) -> Bytes
+    where
+        Self: Sized,
+    {
+        Bytes::from(self.into_html())
+    }
 }
 
 impl IntoHtml for Element {
     fn into_html(self) -> String {
         self.render()
+    }
+
+    fn into_html_bytes(self) -> Bytes {
+        Bytes::from(self.render())
     }
 }
 
@@ -354,11 +373,19 @@ impl IntoHtml for &Element {
     fn into_html(self) -> String {
         self.render()
     }
+
+    fn into_html_bytes(self) -> Bytes {
+        Bytes::from(self.render())
+    }
 }
 
 impl IntoHtml for String {
     fn into_html(self) -> String {
         self
+    }
+
+    fn into_html_bytes(self) -> Bytes {
+        Bytes::from(self)
     }
 }
 
@@ -366,11 +393,19 @@ impl IntoHtml for &str {
     fn into_html(self) -> String {
         self.to_string()
     }
+
+    fn into_html_bytes(self) -> Bytes {
+        Bytes::copy_from_slice(self.as_bytes())
+    }
 }
 
 impl IntoHtml for &String {
     fn into_html(self) -> String {
         self.clone()
+    }
+
+    fn into_html_bytes(self) -> Bytes {
+        Bytes::copy_from_slice(self.as_bytes())
     }
 }
 
