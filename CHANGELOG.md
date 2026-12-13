@@ -4,6 +4,12 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### CI
+
+- Auto-tag workflow: when the workspace version on `main` is not tagged yet,
+  run fmt/clippy/test/docs checks (stable + MSRV) then push the matching `v*` tag
+  to trigger the release workflow.
+
 No releases yet. Features below are on `main`, unpublished.
 
 ### Performance (#60 hotspot 3)

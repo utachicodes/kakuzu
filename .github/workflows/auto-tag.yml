@@ -1,0 +1,74 @@
+name: Auto tag release
+
+# When the workspace version on main is not tagged yet, run full checks, create
+# the matching v* tag, and push it. The tag push triggers Release (release.yml),
+# which runs checks again before publishing.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-tag-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Detect version
+        id: version
+        shell: bash
+        run: |
+          version="$(awk '/^\[package\]/{p=1; next} /^\[/{p=0} p && /^version/{gsub(/"/, "", $3); print $3; exit}' Cargo.toml)"
+          tag="v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git rev-parse "$tag" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Tag $tag already exists; nothing to do."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "Tag $tag is missing; will check and tag."
+          fi
+      - uses: dtolnay/rust-toolchain@master
+        if: steps.version.outputs.exists == 'false'
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - uses: dtolnay/rust-toolchain@master
+        if: steps.version.outputs.exists == 'false'
+        with:
+          toolchain: "1.88"
+      - name: Checks before tagging (stable)
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+          cargo test -p kakuzu --features tower-compat --test tower
+          RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+      - name: Checks before tagging (MSRV 1.88)
+        if: steps.version.outputs.exists == 'false'
+        run: |
+          cargo +1.88 test --workspace
+        env:
+          KAKUZU_SKIP_TRYBUILD: "1"
+      - name: Create and push version tag
+        if: steps.version.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$tag" -m "$tag"
+          git push origin "$tag"
+          echo "Pushed $tag"
