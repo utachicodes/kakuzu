@@ -1,0 +1,5 @@
+error[E0599]: no method named `text` found for struct `String` in the current scope
+ --> tests/ui/wrong_context.rs:5:45
+  |
+5 |     app.get("/", |c: String| async move { c.text("hi") });
+  |                                             ^^^^ method not found in `String`
