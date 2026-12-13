@@ -2,7 +2,8 @@
 
 Fullstack Rust web framework. Constraints from `docs/design.md`: edition
 2024, stable toolchain only, MSRV 1.88, `#![forbid(unsafe_code)]` in core,
-no async-trait/logging/Tower in core.
+no async-trait/logging in core; Tower only behind the optional,
+default-off `tower-compat` feature.
 
 ## Verify
 - `cargo fmt --all -- --check`
@@ -12,7 +13,8 @@ no async-trait/logging/Tower in core.
 - Run: `cargo run --example hello`
 
 ## Rules
-- Branch + PR (currently `phase-1-core` carries Phase 1; don't commit to it
-  unasked). Design decisions flagged "confirm in review" in
-  `docs/design.md`/README (license, MSRV) stay open until the maintainer
-  closes them. New public APIs follow the roadmap phases in README.
+- Branch off `main` + PR (don't commit to `main` unasked, and not to
+  merged phase branches such as `phase-1-core`). Design decisions
+  flagged "confirm in review" in `docs/design.md`/README (license,
+  MSRV) stay open until the maintainer closes them. New public APIs
+  follow the roadmap phases in README.
