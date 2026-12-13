@@ -111,7 +111,17 @@ impl Response {
     /// one was already set.
     pub fn html(mut self, body: impl IntoHtml) -> Self {
         self.set_default_content_type("text/html; charset=utf-8");
-        self.body = ResponseBody::Bytes(Bytes::from(body.into_html()));
+        self.body = ResponseBody::Bytes(body.into_html_bytes());
+        self
+    }
+
+    /// Set an HTML body from a `'static` string (typically a string
+    /// literal), with no copy: the bytes are referenced in place.
+    /// Content-Type defaults to `text/html; charset=utf-8` unless
+    /// one was already set.
+    pub fn html_static(mut self, body: &'static str) -> Self {
+        self.set_default_content_type("text/html; charset=utf-8");
+        self.body = ResponseBody::Bytes(Bytes::from_static(body.as_bytes()));
         self
     }
 
@@ -275,6 +285,11 @@ impl StatusBuilder {
         self.base.html(body).resolve()
     }
 
+    /// Set a `'static` HTML body (no copy) with the preset status.
+    pub fn html_static(self, body: &'static str) -> crate::error::Result<Response> {
+        self.base.html_static(body).resolve()
+    }
+
     /// Serialize a JSON body with the preset status.
     pub fn json<T: serde::Serialize>(self, value: T) -> crate::error::Result<Response> {
         self.base.json(value).resolve()
@@ -359,6 +374,25 @@ mod tests {
         let res = Response::new().text("x").header("bad name", "v");
         let (status, _, _) = res.into_parts();
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
+    #[test]
+    fn html_static_references_literal_without_copy() {
+        const PAGE: &str = "<html>static</html>";
+        let res = Response::new().html_static(PAGE);
+        let (_, headers, body) = res.into_parts();
+        assert_eq!(
+            headers[http::header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        match body {
+            ResponseBody::Bytes(b) => {
+                assert_eq!(b, PAGE);
+                assert_eq!(b.as_ptr(), PAGE.as_ptr());
+            }
+            #[cfg(feature = "sse")]
+            ResponseBody::Stream(_) => panic!("expected buffered body"),
+        }
     }
 
     #[test]

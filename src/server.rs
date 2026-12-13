@@ -139,22 +139,22 @@ pub(crate) fn error_parts(err: Error) -> (StatusCode, http::HeaderMap, ResponseB
 
 /// Convert a Kakuzu response into a hyper response. Shared by the
 /// network server and the Tower compatibility layer.
+///
+/// The header map built by [`Response`](crate::Response) is moved
+/// into the `http` response as-is (single-pass assembly): no second
+/// map is built by re-inserting every header through a builder.
 pub(crate) fn to_http_response(
     status: StatusCode,
-    headers: http::HeaderMap,
+    mut headers: http::HeaderMap,
     body: ResponseBody,
     is_head: bool,
 ) -> HttpResponse<BoxBody<Bytes, Infallible>> {
-    let mut builder = HttpResponse::builder().status(status);
-    for (name, value) in headers.iter() {
-        builder = builder.header(name, value);
-    }
     let boxed: BoxBody<Bytes, Infallible> = match body {
         ResponseBody::Bytes(bytes) => {
             if is_head {
                 // HEAD carries the headers a GET would, with no body.
                 if !headers.contains_key(http::header::CONTENT_LENGTH) {
-                    builder = builder.header(
+                    headers.insert(
                         http::header::CONTENT_LENGTH,
                         http::HeaderValue::from(bytes.len()),
                     );
@@ -177,12 +177,10 @@ pub(crate) fn to_http_response(
             }
         }
     };
-    match builder.body(boxed) {
-        Ok(r) => r,
-        Err(_) => HttpResponse::new(
-            Full::new(Bytes::from(r#"{"error":"internal server error"}"#)).boxed(),
-        ),
-    }
+    let mut response = HttpResponse::new(boxed);
+    *response.status_mut() = status;
+    *response.headers_mut() = headers;
+    response
 }
 
 pub(crate) async fn collect_body<B>(req: Request<B>, limit: usize) -> Result<RequestData>
