@@ -128,6 +128,19 @@ impl Response {
         self
     }
 
+    /// Append a `Set-Cookie` header. Multiple cookies per response work.
+    pub fn cookie(mut self, cookie: crate::cookie::Cookie) -> Self {
+        match HeaderValue::try_from(cookie.to_header_value()) {
+            Ok(v) => {
+                self.headers.append(http::header::SET_COOKIE, v);
+            }
+            Err(e) => {
+                return self.fail(Error::internal(format!("invalid cookie: {e}")));
+            }
+        }
+        self
+    }
+
     /// Set a raw byte body.
     pub fn body_bytes(mut self, body: impl Into<Bytes>) -> Self {
         self.body = body.into();
@@ -219,6 +232,13 @@ impl StatusBuilder {
         }
     }
 
+    /// Add a cookie before setting the body.
+    pub fn cookie(self, cookie: crate::cookie::Cookie) -> Self {
+        Self {
+            base: self.base.cookie(cookie),
+        }
+    }
+
     /// Set a text body with the preset status.
     pub fn text(self, body: impl Into<String>) -> crate::error::Result<Response> {
         self.base.text(body).resolve()
@@ -243,6 +263,8 @@ impl StatusBuilder {
 pub trait ResponseResultExt {
     /// Add or replace a header on the `Ok` response.
     fn header(self, name: impl AsRef<str>, value: impl AsRef<str>) -> Self;
+    /// Append a `Set-Cookie` header on the `Ok` response.
+    fn cookie(self, cookie: crate::cookie::Cookie) -> Self;
     /// Override the status code on the `Ok` response.
     fn status_code(self, status: StatusCode) -> Self;
     /// Override the status code from a `u16` on the `Ok` response.
@@ -253,6 +275,13 @@ impl ResponseResultExt for crate::error::Result<Response> {
     fn header(self, name: impl AsRef<str>, value: impl AsRef<str>) -> Self {
         match self {
             Ok(r) => Ok(r.header(name, value).resolve()?),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn cookie(self, cookie: crate::cookie::Cookie) -> Self {
+        match self {
+            Ok(r) => Ok(r.cookie(cookie).resolve()?),
             Err(e) => Err(e),
         }
     }

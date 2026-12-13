@@ -1,0 +1,347 @@
+//! Built-in middleware: logger, CORS, static files.
+
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::time::Instant;
+
+use crate::context::Context;
+use crate::error::Result;
+use crate::handler::Middleware;
+use crate::next::Next;
+use crate::response::Response;
+
+/// Request logger middleware. Dependency-free: one line per request
+/// to stdout via `println!`.
+///
+/// ```rust,no_run
+/// use kakuzu::prelude::*;
+/// # fn app() {
+/// let mut app = App::new();
+/// app.middleware(logger());
+/// # }
+/// ```
+pub fn logger() -> Logger {
+    Logger
+}
+
+/// See [`logger`].
+pub struct Logger;
+
+impl Middleware for Logger {
+    fn call_middleware(
+        &self,
+        c: Context,
+        next: Next,
+    ) -> Pin<Box<dyn Future<Output = Result<Response>> + Send>> {
+        Box::pin(async move {
+            let start = Instant::now();
+            let method = c.method().clone();
+            let path = c.path().to_string();
+            let res = next.run(c).await;
+            let elapsed = start.elapsed();
+            match &res {
+                Ok(r) => println!("{method} {path} {} {elapsed:?}", r.status().as_u16()),
+                Err(e) => println!("{method} {path} {} {elapsed:?}", e.status().as_u16()),
+            }
+            res
+        })
+    }
+}
+
+/// CORS middleware with explicit defaults.
+///
+/// Defaults: any origin (`*`), methods
+/// `GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS`, any requested
+/// headers echoed, max age 3600 seconds, credentials off.
+/// The permissive origin default is convenient for public APIs and
+/// wrong for credentialed browser apps: set
+/// `.allow_origin("https://example.com")` and
+/// `.allow_credentials(true)` explicitly there.
+///
+/// ```rust,no_run
+/// use kakuzu::prelude::*;
+/// # fn app() {
+/// let mut app = App::new();
+/// app.middleware(cors().allow_origin("https://example.com"));
+/// # }
+/// ```
+pub fn cors() -> Cors {
+    Cors {
+        origins: vec!["*".to_string()],
+        methods: vec![
+            "GET".into(),
+            "POST".into(),
+            "PUT".into(),
+            "PATCH".into(),
+            "DELETE".into(),
+            "HEAD".into(),
+            "OPTIONS".into(),
+        ],
+        headers: None,
+        credentials: false,
+        max_age_secs: 3600,
+    }
+}
+
+/// See [`cors`].
+pub struct Cors {
+    origins: Vec<String>,
+    methods: Vec<String>,
+    headers: Option<Vec<String>>,
+    credentials: bool,
+    max_age_secs: u64,
+}
+
+impl Cors {
+    /// Allow one origin (or `"*"`). Replaces the default list.
+    pub fn allow_origin(mut self, origin: impl Into<String>) -> Self {
+        self.origins = vec![origin.into()];
+        self
+    }
+
+    /// Allow a list of origins.
+    pub fn allow_origins(mut self, origins: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.origins = origins.into_iter().map(Into::into).collect();
+        self
+    }
+
+    pub fn allow_methods(mut self, methods: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.methods = methods.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Fixed allowed-headers list. Default echoes the request's
+    /// `Access-Control-Request-Headers`.
+    pub fn allow_headers(mut self, headers: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.headers = Some(headers.into_iter().map(Into::into).collect());
+        self
+    }
+
+    pub fn allow_credentials(mut self, on: bool) -> Self {
+        self.credentials = on;
+        self
+    }
+
+    pub fn max_age_secs(mut self, secs: u64) -> Self {
+        self.max_age_secs = secs;
+        self
+    }
+
+    fn allowed_origin(&self, origin: Option<&str>) -> Option<String> {
+        let origin = origin?;
+        if self.origins.iter().any(|o| o == "*") {
+            if self.credentials {
+                Some(origin.to_string())
+            } else {
+                Some("*".to_string())
+            }
+        } else if self.origins.iter().any(|o| o == origin) {
+            Some(origin.to_string())
+        } else {
+            None
+        }
+    }
+
+    fn add_headers(&self, mut res: Response, origin: Option<&str>) -> Response {
+        if let Some(allowed) = self.allowed_origin(origin) {
+            res = res.header("access-control-allow-origin", allowed);
+            if self.credentials {
+                res = res.header("access-control-allow-credentials", "true");
+            }
+            res = res.header("vary", "Origin");
+        }
+        res
+    }
+}
+
+impl Middleware for Cors {
+    fn call_middleware(
+        &self,
+        c: Context,
+        next: Next,
+    ) -> Pin<Box<dyn Future<Output = Result<Response>> + Send>> {
+        let origins = self.origins.clone();
+        let methods = self.methods.clone();
+        let headers_cfg = self.headers.clone();
+        let credentials = self.credentials;
+        let max_age = self.max_age_secs;
+        Box::pin(async move {
+            let origin = c.header("origin").map(|s| s.to_string());
+            let is_preflight = c.method() == http::Method::OPTIONS
+                && origin.is_some()
+                && c.header("access-control-request-method").is_some();
+
+            let cors = Cors {
+                origins,
+                methods,
+                headers: headers_cfg,
+                credentials,
+                max_age_secs: max_age,
+            };
+
+            if is_preflight {
+                let mut res = Response::new().status_u16(204);
+                res = cors.add_headers(res, origin.as_deref());
+                res = res.header("access-control-allow-methods", cors.methods.join(", "));
+                let req_headers = c
+                    .header("access-control-request-headers")
+                    .map(|s| s.to_string());
+                let allow_headers = match &cors.headers {
+                    Some(h) => h.join(", "),
+                    None => req_headers.unwrap_or_default(),
+                };
+                if !allow_headers.is_empty() {
+                    res = res.header("access-control-allow-headers", allow_headers);
+                }
+                res = res.header("access-control-max-age", cors.max_age_secs.to_string());
+                return res.resolve();
+            }
+
+            let res = next.run(c).await;
+            match res {
+                Ok(r) => Ok(cors.add_headers(r, origin.as_deref()).resolve()?),
+                Err(e) => Err(e),
+            }
+        })
+    }
+}
+
+/// Static file middleware. Serves files from a directory.
+///
+/// ```rust,no_run
+/// use kakuzu::prelude::*;
+/// # fn app() {
+/// let mut app = App::new();
+/// app.middleware(static_files("public"));
+/// app.middleware(static_files("assets").prefix("/assets"));
+/// # }
+/// ```
+pub fn static_files(root: impl Into<PathBuf>) -> StaticFiles {
+    StaticFiles {
+        root: root.into(),
+        prefix: "/".to_string(),
+        cache_max_age_secs: 3600,
+    }
+}
+
+/// See [`static_files`].
+pub struct StaticFiles {
+    root: PathBuf,
+    prefix: String,
+    cache_max_age_secs: u64,
+}
+
+impl StaticFiles {
+    /// Only serve under this URL prefix, e.g. `/assets`.
+    pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
+        let p = prefix.into();
+        self.prefix = if p.starts_with('/') {
+            p
+        } else {
+            format!("/{p}")
+        };
+        self.prefix = self.prefix.trim_end_matches('/').to_string();
+        if self.prefix.is_empty() {
+            self.prefix = "/".to_string();
+        }
+        self
+    }
+
+    /// `Cache-Control: public, max-age=<secs>` value. Default 3600.
+    pub fn cache_max_age_secs(mut self, secs: u64) -> Self {
+        self.cache_max_age_secs = secs;
+        self
+    }
+}
+
+impl Middleware for StaticFiles {
+    fn call_middleware(
+        &self,
+        c: Context,
+        next: Next,
+    ) -> Pin<Box<dyn Future<Output = Result<Response>> + Send>> {
+        let root = self.root.clone();
+        let prefix = self.prefix.clone();
+        let cache_max_age_secs = self.cache_max_age_secs;
+        Box::pin(async move {
+            let method_ok = c.method() == http::Method::GET || c.method() == http::Method::HEAD;
+            if !method_ok {
+                return next.run(c).await;
+            }
+            let path = c.path().to_string();
+            let rel = if prefix == "/" {
+                path.trim_start_matches('/').to_string()
+            } else if path == prefix {
+                String::new()
+            } else if let Some(rest) = path.strip_prefix(&format!("{prefix}/")) {
+                rest.to_string()
+            } else {
+                return next.run(c).await;
+            };
+            if rel.is_empty() {
+                return next.run(c).await;
+            }
+
+            // Decode percent-encoding, then canonicalize and verify the
+            // result stays inside the root. Traversal attempts fall
+            // through to normal routing (usually a 404).
+            let rel_decoded = crate::context::decode_component(&rel, false);
+            let root_canon = match root.canonicalize() {
+                Ok(r) => r,
+                Err(_) => return next.run(c).await,
+            };
+            let candidate = root_canon.join(&rel_decoded);
+            let canon = match candidate.canonicalize() {
+                Ok(p) => p,
+                Err(_) => return next.run(c).await,
+            };
+            if !canon.starts_with(&root_canon) || !canon.is_file() {
+                return next.run(c).await;
+            }
+
+            let bytes = match tokio::fs::read(&canon).await {
+                Ok(b) => b,
+                Err(_) => return next.run(c).await,
+            };
+            let mut res = Response::new()
+                .status_u16(200)
+                .content_type(mime_for(&canon))
+                .header(
+                    "cache-control",
+                    format!("public, max-age={cache_max_age_secs}"),
+                );
+            res = res.body_bytes(bytes::Bytes::from(bytes));
+            res.resolve()
+        })
+    }
+}
+
+fn mime_for(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "json" => "application/json",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "woff" => "font/woff",
+        "ttf" => "font/ttf",
+        "txt" => "text/plain; charset=utf-8",
+        "md" => "text/markdown; charset=utf-8",
+        "wasm" => "application/wasm",
+        "pdf" => "application/pdf",
+        "xml" => "application/xml",
+        _ => "application/octet-stream",
+    }
+}

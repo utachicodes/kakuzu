@@ -2,7 +2,7 @@
 
 Kakuzu is a fullstack Rust web framework for developers coming from Hono, Express, Deno, Bun, or Next.js. Write Rust like you write Hono. Ship pages and components like Next.js, as one Rust binary.
 
-Status: Phase 1 (core) is implemented. There is no published crate yet, so run it from a clone: `cargo run --example hello`.
+Status: Phases 1 (core) and 2 (middleware, body parsing, state, cookies) are implemented. There is no published crate yet, so run it from a clone: `cargo run --example hello`.
 
 ## Quick start (planned API)
 
@@ -118,7 +118,7 @@ Differences from Hono, and why:
 | --- | --- | --- |
 | 0 | Design doc | Done, see [docs/design.md](docs/design.md) |
 | 1 | Core router, Context, responses, errors, `listen()` | Done |
-| 2 | Middleware, body parsing, state, nested routers, logger, CORS, static files, cookies | Not started |
+| 2 | Middleware, body parsing, state, nested routers, logger, CORS, static files, cookies | Done |
 | 3 | Fullstack: SSR pages, components, built-in UI components, styling and theming, forms | Not started |
 | 4 | `kakuzu new`, `kakuzu dev`, and `kakuzu build` CLI | Not started |
 | 5 | Validation, WebSockets, SSE, test client, client islands, Tower compatibility | Not started |
