@@ -492,31 +492,24 @@ pub fn home_page() -> Element {
                 <section class="section">
                     <div class="section-head">
                         <span class="section-label">{ "Speed" }</span>
-                        <h2>{ "Rust-level performance, measured." }</h2>
-                        <p>{ "Kakuzu runs on hyper + tokio. On a simple JSON route it sits in the same latency range as Axum and Actix-web. Lower is better." }</p>
+                        <h2>{ "Fast enough to forget about." }</h2>
+                        <p>{ "Kakuzu runs on hyper + tokio and serves ~22,500 JSON requests/sec on a single keep-alive connection. On the JSON route its confidence interval overlapped Axum and Actix-web in the last run — same ballpark, no JIT, one binary." }</p>
                     </div>
-                    <div class="chart">
-                        <div class="chart-row">
-                            <div class="chart-label"><strong>{ "JSON route latency (mean)" }</strong><span>{ "lower is better" }</span></div>
-                            <div style="margin-bottom:.55rem;">
-                                <div class="chart-label"><span>{ "Axum" }</span><span>{ "37.6 µs" }</span></div>
-                                <div class="chart-track"><div class="bar-fill" style="width:67%;"></div></div>
-                            </div>
-                            <div style="margin-bottom:.55rem;">
-                                <div class="chart-label"><span>{ "Actix-web" }</span><span>{ "42.0 µs" }</span></div>
-                                <div class="chart-track"><div class="bar-fill" style="width:75%;"></div></div>
-                            </div>
-                            <div style="margin-bottom:.55rem;">
-                                <div class="chart-label"><span>{ "Kakuzu" }</span><span>{ "44.4 µs" }</span></div>
-                                <div class="chart-track"><div class="bar-fill kakuzu" style="width:79%;"></div></div>
-                            </div>
+                    <div class="grid-3" style="text-align:left;">
+                        <div class="card">
+                            <h3>{ "22,532 req/s" }</h3>
+                            <p>{ "JSON route, 1 sequential keep-alive connection, loopback (Apple M3 Pro, 2026-12-13)." }</p>
                         </div>
-                        <div class="chart-legend">
-                            <span><span class="legend-dot" style="background:var(--accent);"></span>{ "Kakuzu" }</span>
-                            <span><span class="legend-dot" style="background:#c9c4bc;"></span>{ "Other Rust frameworks" }</span>
+                        <div class="card">
+                            <h3>{ "44 µs mean latency" }</h3>
+                            <p>{ "Same run. Wide intervals on a shared dev machine — treat absolutes as this-run only and rerun before quoting." }</p>
                         </div>
-                        <p class="chart-note">{ "Measured 2026-12-13 on Apple M3 Pro, 1 sequential keep-alive connection, loopback. See docs/benchmarks.md for method and caveats (no concurrency/TLS/connection-churn claims)." }</p>
+                        <div class="card">
+                            <h3>{ "No runtime to tune" }</h3>
+                            <p>{ "No GC pauses, no event-loop tuning. Build the binary, ship the binary." }</p>
+                        </div>
                     </div>
+                    <p class="chart-note">{ "Full method, CIs, and caveats (no concurrency/TLS/connection-churn claims): " }<a href="https://github.com/utachicodes/kakuzu/blob/main/docs/benchmarks.md">{ "docs/benchmarks.md" }</a>{ "." }</p>
                 </section>
 
                 <section class="section">
