@@ -105,7 +105,7 @@ nav.nav, .kk-nav {
 .nav-links a:hover, .nav-links a[aria-current="page"] { color: var(--text); }
 
 /* hero */
-.hero {
+.hero, .kk-hero {
   padding: 4.5rem 0 1.5rem;
   display: grid;
   grid-template-columns: 1fr;
@@ -455,7 +455,7 @@ pub fn home_page() -> Element {
             <Container>
                 { site_nav("/") }
 
-                <section class="hero">
+                <section class="hero kk-hero">
                     <div class="hero-copy">
                         <div class="eyebrow fade-up">{ "The fullstack Rust framework" }</div>
                         <h1 class="fade-up delay-1">{ "Write Rust like you write " }<span class="accent">{ "Hono" }</span>{ "." }</h1>
