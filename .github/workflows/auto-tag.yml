@@ -41,12 +41,12 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         if: steps.version.outputs.exists == 'false'
         with:
-          toolchain: stable
-          components: rustfmt, clippy
+          toolchain: "1.88"
       - uses: dtolnay/rust-toolchain@master
         if: steps.version.outputs.exists == 'false'
         with:
-          toolchain: "1.88"
+          toolchain: stable
+          components: rustfmt, clippy
       - name: Checks before tagging (stable)
         if: steps.version.outputs.exists == 'false'
         run: |
