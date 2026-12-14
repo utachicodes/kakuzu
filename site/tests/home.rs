@@ -56,8 +56,10 @@ async fn home_page_renders() {
         .unwrap_or_default();
     assert!(ct.contains("text/html"), "{ct}");
     assert!(body.starts_with("<!DOCTYPE html>"), "{}", &body[..80]);
+    // Hero headline is split by an accent span around "Hono", so check the
+    // contiguous parts rather than the full sentence as one substring.
     assert!(
-        body.contains("Write Rust like you write Hono."),
+        body.contains("Write Rust like you write") && body.contains(">Hono<"),
         "hero missing"
     );
     assert!(body.contains("kakuzu.css"), "stylesheet link missing");
