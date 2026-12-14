@@ -29,8 +29,8 @@ const SITE_CSS: &str = r##"
   --kk-maxw: 1120px;
 }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body {
+html { scroll-behavior: smooth; color-scheme: light; background: #fbfaf7; }
+body { overflow-x: hidden;
   margin: 0;
   background: var(--bg);
   color: var(--text);
@@ -75,9 +75,7 @@ nav.nav, .kk-nav {
   gap: 1rem;
   padding: 1rem 0;
   margin: 0 0 1rem;
-  background: rgba(251,250,247,0.92);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: #fbfaf7;
   border-bottom: 1px solid var(--line);
 }
 .nav-brand {
@@ -315,9 +313,38 @@ th { color: #2f363d; font-size: .85rem; }
   .split { grid-template-columns: 1fr; }
   .docs-grid { grid-template-columns: 1fr; }
 }
+/* animations */
+@keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes growBar { from { width: 0; } }
+.fade-up { opacity: 0; animation: fadeUp .55s ease forwards; }
+.delay-1 { animation-delay: .08s; } .delay-2 { animation-delay: .16s; } .delay-3 { animation-delay: .24s; } .delay-4 { animation-delay: .32s; }
+@media (prefers-reduced-motion: reduce) {
+  .fade-up { opacity: 1; animation: none; transform: none; }
+  .bar-fill { animation: none !important; }
+}
+
+/* speed chart */
+.chart { width: min(860px, 100%); margin: 0 auto; text-align: left; }
+.chart-row { margin-bottom: 1rem; }
+.chart-label { display: flex; justify-content: space-between; gap: 1rem; font-size: .88rem; margin-bottom: .35rem; color: #3e4650; }
+.chart-label strong { color: var(--text); font-weight: 600; }
+.chart-track { height: 12px; background: #eceae5; border-radius: 999px; overflow: hidden; position: relative; }
+.bar-fill { height: 100%; border-radius: 999px; background: #c9c4bc; width: 0; animation: growBar .9s ease forwards; }
+.bar-fill.kakuzu { background: var(--accent); }
+.chart-note { margin-top: 1rem; font-size: .84rem; color: #6a737d; text-align: center; line-height: 1.7; }
+.chart-legend { display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap; margin: .75rem 0 0; font-size: .82rem; color: #5d6670; }
+.legend-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-right: .35rem; vertical-align: middle; }
+
+/* agent section */
+.agent-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1rem; text-align: left; }
+.agent-item { background: var(--bg-elev); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.25rem; }
+.agent-item h3 { font-size: 1rem; margin-bottom: .45rem; }
+.agent-item p { margin: 0; font-size: .93rem; line-height: 1.7; color: #5a646f; }
+.agent-item code { background: #f3f1ec; padding: .1rem .35rem; border-radius: 5px; font-size: .84em; }
+
 @media (max-width: 640px) {
   .kk-container, .container { width: min(var(--kk-maxw), calc(100% - 32px)); }
-  .grid-3, .grid-2 { grid-template-columns: 1fr; }
+  .grid-3, .grid-2, .agent-grid { grid-template-columns: 1fr; }
   .nav-links { gap: .85rem; }
   .hero { padding-top: 2.5rem; }
   h1 { font-size: 2.4rem; }
@@ -390,12 +417,36 @@ fn feature_card(icon: &str, title: &str, body: &str) -> Element {
 
 pub fn home_page() -> Element {
     let features = vec![
-        feature_card("→", "Familiar API", "Routes, middleware, and a single Context. If you know Hono or Express, you already know the shape of a Kakuzu app."),
-        feature_card("◈", "Server-rendered pages", "Build pages and components with html!. Layouts, forms, and API routes live in one project and one binary."),
-        feature_card("!", "Errors that make sense", "Handlers return Result<Response, Error>. Use ? everywhere. Bad input becomes a clear 400, not a panic."),
-        feature_card("◻", "No JS by default", "Pages render as HTML on the server. Forms work without client JavaScript. Ship interactivity only where you need it."),
-        feature_card("⌁", "One binary deploy", "Powered by hyper and tokio, with HTTP/1.1 and HTTP/2 support. Build it, copy it, run it."),
-        feature_card("⚡", "Fast by default", "Rust performance without a runtime tax. A small, predictable core you can read and reason about."),
+        feature_card(
+            "→",
+            "Familiar API",
+            "Routes, middleware, and a single Context. If you know Hono or Express, you already know the shape of a Kakuzu app.",
+        ),
+        feature_card(
+            "◈",
+            "Server-rendered pages",
+            "Build pages and components with html!. Layouts, forms, and API routes live in one project and one binary.",
+        ),
+        feature_card(
+            "!",
+            "Errors that make sense",
+            "Handlers return Result<Response, Error>. Use ? everywhere. Bad input becomes a clear 400, not a panic.",
+        ),
+        feature_card(
+            "◻",
+            "No JS by default",
+            "Pages render as HTML on the server. Forms work without client JavaScript. Ship interactivity only where you need it.",
+        ),
+        feature_card(
+            "⌁",
+            "One binary deploy",
+            "Powered by hyper and tokio, with HTTP/1.1 and HTTP/2 support. Build it, copy it, run it.",
+        ),
+        feature_card(
+            "⚡",
+            "Fast by default",
+            "Rust performance without a runtime tax. A small, predictable core you can read and reason about.",
+        ),
     ];
 
     html! {
@@ -406,21 +457,21 @@ pub fn home_page() -> Element {
 
                 <section class="hero">
                     <div class="hero-copy">
-                        <div class="eyebrow">{ "The fullstack Rust framework" }</div>
-                        <h1>{ "Write Rust like you write " }<span class="accent">{ "Hono" }</span>{ "." }</h1>
-                        <p class="hero-sub">{ "Kakuzu gives you a familiar web API, server-rendered pages, and a single deployable binary. Build APIs and websites in Rust without learning a new mental model first." }</p>
-                        <div class="hero-actions">
+                        <div class="eyebrow fade-up">{ "The fullstack Rust framework" }</div>
+                        <h1 class="fade-up delay-1">{ "Write Rust like you write " }<span class="accent">{ "Hono" }</span>{ "." }</h1>
+                        <p class="hero-sub fade-up delay-2">{ "Kakuzu gives you a familiar web API, server-rendered pages, and a single deployable binary. Build APIs and websites in Rust without learning a new mental model first." }</p>
+                        <div class="hero-actions fade-up delay-3">
                             <a class="btn btn-primary" href="/getting-started">{ "Get started" }</a>
                             <a class="btn btn-secondary" href="https://github.com/utachicodes/kakuzu">{ "View on GitHub" }</a>
                         </div>
-                        <div class="hero-meta">
+                        <div class="hero-meta fade-up delay-4">
                             <span>{ "No JS by default" }</span>
                             <span>{ "One binary" }</span>
                             <span>{ "HTTP/1.1 + HTTP/2" }</span>
                         </div>
-                        <p style="margin-top:1.25rem;font-size:.88rem;color:#6a737d;">{ "This website is coded with Kakuzu." }</p>
+                        <p class="fade-up delay-4" style="margin-top:1.25rem;font-size:.88rem;color:#6a737d;">{ "This website is coded with Kakuzu." }</p>
                     </div>
-                    <div class="hero-code">
+                    <div class="hero-code fade-up delay-2">
                         <div class="code-head">
                             <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
                             <span class="code-file">{ "main.rs" }</span>
@@ -436,6 +487,62 @@ pub fn home_page() -> Element {
                         <p>{ "The framework should get out of your way. Kakuzu keeps the good parts of the web frameworks you already know, then gives you Rust's speed and safety underneath." }</p>
                     </div>
                     <div class="grid-3">{ features }</div>
+                </section>
+
+                <section class="section">
+                    <div class="section-head">
+                        <span class="section-label">{ "Speed" }</span>
+                        <h2>{ "Rust-level performance, measured." }</h2>
+                        <p>{ "Kakuzu runs on hyper + tokio. On a simple JSON route it sits in the same latency range as Axum and Actix-web. Lower is better." }</p>
+                    </div>
+                    <div class="chart">
+                        <div class="chart-row">
+                            <div class="chart-label"><strong>{ "JSON route latency (mean)" }</strong><span>{ "lower is better" }</span></div>
+                            <div style="margin-bottom:.55rem;">
+                                <div class="chart-label"><span>{ "Axum" }</span><span>{ "37.6 µs" }</span></div>
+                                <div class="chart-track"><div class="bar-fill" style="width:67%;"></div></div>
+                            </div>
+                            <div style="margin-bottom:.55rem;">
+                                <div class="chart-label"><span>{ "Actix-web" }</span><span>{ "42.0 µs" }</span></div>
+                                <div class="chart-track"><div class="bar-fill" style="width:75%;"></div></div>
+                            </div>
+                            <div style="margin-bottom:.55rem;">
+                                <div class="chart-label"><span>{ "Kakuzu" }</span><span>{ "44.4 µs" }</span></div>
+                                <div class="chart-track"><div class="bar-fill kakuzu" style="width:79%;"></div></div>
+                            </div>
+                        </div>
+                        <div class="chart-legend">
+                            <span><span class="legend-dot" style="background:var(--accent);"></span>{ "Kakuzu" }</span>
+                            <span><span class="legend-dot" style="background:#c9c4bc;"></span>{ "Other Rust frameworks" }</span>
+                        </div>
+                        <p class="chart-note">{ "Measured 2026-12-13 on Apple M3 Pro, 1 sequential keep-alive connection, loopback. See docs/benchmarks.md for method and caveats (no concurrency/TLS/connection-churn claims)." }</p>
+                    </div>
+                </section>
+
+                <section class="section">
+                    <div class="section-head">
+                        <span class="section-label">{ "AI agent friendly" }</span>
+                        <h2>{ "Easy for humans. Easy for agents." }</h2>
+                        <p>{ "Kakuzu keeps APIs small and predictable so AI coding agents can read, generate, and refactor apps without guessing hidden conventions." }</p>
+                    </div>
+                    <div class="agent-grid">
+                        <div class="agent-item">
+                            <h3>{ "One obvious way" }</h3>
+                            <p>{ "Routes, middleware, handlers, and context follow one pattern. An agent doesn't need to pick between five abstractions." }</p>
+                        </div>
+                        <div class="agent-item">
+                            <h3>{ "Explicit errors" }</h3>
+                            <p>{ "Handlers return " }<code>{ "Result<Response, Error>" }</code>{ ". Failures are visible in types and messages, not hidden in magic." }</p>
+                        </div>
+                        <div class="agent-item">
+                            <h3>{ "Readable source" }</h3>
+                            <p>{ "Small core, clear docs, and examples in the repo. Good context for humans and LLMs." }</p>
+                        </div>
+                        <div class="agent-item">
+                            <h3>{ "Predictable project shape" }</h3>
+                            <p>{ "APIs, pages, forms, and assets live in one Rust project. Less glue code for an agent to wire up." }</p>
+                        </div>
+                    </div>
                 </section>
 
                 <section class="section">
