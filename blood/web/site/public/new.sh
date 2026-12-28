@@ -11,7 +11,7 @@ main() {
   repo=${KAKUZU_REPO:-https://github.com/utachicodes/kakuzu.git}
   [ -n "$name" ] || stop "give your app a name: sh -s my-app"
   case $name in [!a-z]* | *[!a-z0-9-]* | *- | *--*) stop "use lower-case letters, digits and single hyphens, starting with a letter" ;; esac
-  case $name in kakuzu | std | html | http | bsqlite | schedule | tls) stop "'$name' is taken by a package Kakuzu uses" ;; esac
+  case $name in kakuzu | std | html | http | bsqlite | md | schedule | tls) stop "'$name' is taken by a package Kakuzu uses" ;; esac
   [ ! -e "$name" ] || stop "$name already exists here"
   command -v git >/dev/null || stop "git is missing"
   PATH="$HOME/.blood/bin:$PATH"

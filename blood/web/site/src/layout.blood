@@ -29,6 +29,7 @@ pub fn layout(path: str, title: str, about: str, body: kakuzu.Html) -> kakuzu.Re
         <a class="mark" href="/">Kakuzu</a>
         <nav aria-label="Main">
         <a href="/start">Start</a>
+        <a href="/library">Library</a>
         <a href="/kit">UI kit</a>
         <a href="$REPO">GitHub</a>
         </nav>

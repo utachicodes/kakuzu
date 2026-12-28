@@ -1,0 +1,58 @@
+/// Dates as people read them. A moment is a number: seconds since 1970, what SQLite calls `unixepoch()`.
+/// `r.now` is the moment the request arrived.
+namespace kakuzu
+
+/// Past these the year stops making sense, so a bad number becomes a far date and not a crash.
+priv const FAR: i64 = 9000000000
+
+priv fn moment(at: i64) -> std.time.DateTime {
+    let safe = if at > FAR { FAR } else if at < -FAR { -FAR } else { at }
+    std.time.utc(std.time.Timestamp { ns: safe * 1000000000 })
+}
+
+/// `28 December 2026`, in UTC.
+pub fn day(at: i64) -> str {
+    let d = moment(at).date
+    let date = std.time.format_date(d)
+    let number = std.num.parse_i64(date[date.len() - 2..date.len()]) catch { _ => 1 }
+    "$number ${std.time.month_long(d.month)} ${d.year}"
+}
+
+/// `28 December 2026 at 21:03 UTC`.
+pub fn day_and_time(at: i64) -> str {
+    let time = std.time.format_time(moment(at).time)
+    "${day(at)} at ${time[0..5]} UTC"
+}
+
+/// `just now`, `5 minutes ago`, `3 days ago`, then the date after a month. Inside a live part it keeps itself right.
+pub fn ago(at: i64, now: i64) -> str {
+    let past = if at > now { 0 } else { now - at }
+    if past < 60 { return "just now" }
+    if past < 3600 { return "${count(past / 60, "minute")} ago" }
+    if past < 86400 { return "${count(past / 3600, "hour")} ago" }
+    if past < 30 * 86400 { return "${count(past / 86400, "day")} ago" }
+    day(at)
+}
+
+/// `ago` in a `<time>` element: machines read the exact moment, and pointing at it shows the full date.
+pub fn when(at: i64, now: i64) -> Html {
+    let t = moment(at)
+    let exact = "${std.time.format_date(t.date)}T${std.time.format_time(t.time)[0..8]}Z"
+    kakuzu.view"""
+        <time datetime="$exact" title="${day_and_time(at)}">${ago(at, now)}</time>
+        """
+}
+
+test "days" {
+    assert day(0) == "1 January 1970" && day(951782400) == "29 February 2000" && day(-1) == "31 December 1969"
+    assert day_and_time(1798492980) == "28 December 2026 at 21:23 UTC"
+    assert !day(9223372036854775807).is_empty() && !day(-9223372036854775807).is_empty()
+}
+
+test "how long ago" {
+    let now = 1798491780
+    assert ago(now, now) == "just now" && ago(now + 500, now) == "just now" && ago(now - 59, now) == "just now"
+    assert ago(now - 60, now) == "1 minute ago" && ago(now - 7199, now) == "1 hour ago"
+    assert ago(now - 3 * 86400, now) == "3 days ago" && ago(0, now) == "1 January 1970"
+    assert when(0, now).as_str().contains("datetime=\"1970-01-01T00:00:00Z\"")
+}

@@ -175,9 +175,9 @@ fn Viewer.next(mut w: Viewer, shown: Shown, changes: u64, now: u64) -> (str, boo
 }
 
 /// Asks the part's route again, as the person looking at it. Signing out or losing access shows here.
-fn App.look(a: App, path: str, query: str, token: str) -> Shown needs { Store } {
+fn App.look(a: App, path: str, query: str, token: str) -> Shown needs { Store, std.sys.Clock } {
     let user: Option<User> = if token.is_empty() { .None } else { Store.who(token) }
-    let r = a.respond(.Get, Request { path: path.clone(), query: query.clone(), user })
+    let r = a.respond(.Get, Request { path: path.clone(), query: query.clone(), user, now: seconds_now() })
     if r.status >= 500 || r.body.len() > MAX_PART { return .Unready }
     if r.status != 200 || !r.part || !(r.task() is .Nothing) { return .Gone }
     .Fresh(std.text.from_utf8_slice(r.body) catch { _ => "" })

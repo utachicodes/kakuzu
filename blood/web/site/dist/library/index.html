@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standard library | Kakuzu</title>
+<meta name="description" content="Markdown, dates, paging, notices, spreadsheets and JSON, built into Kakuzu.">
+<meta name="theme-color" content="#0b302d">
+<link rel="canonical" href="https://kakuzu.utachi.website/library">
+<meta property="og:site_name" content="Kakuzu">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kakuzu.utachi.website/library">
+<meta property="og:title" content="Standard library | Kakuzu">
+<meta property="og:description" content="Markdown, dates, paging, notices, spreadsheets and JSON, built into Kakuzu.">
+<meta property="og:image" content="https://kakuzu.utachi.website/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+<a class="mark" href="/">Kakuzu</a>
+<nav aria-label="Main">
+<a href="/start">Start</a>
+<a href="/library">Library</a>
+<a href="/kit">UI kit</a>
+<a href="https://github.com/utachicodes/kakuzu">GitHub</a>
+</nav>
+<label class="snow-switch"><input type="checkbox" role="switch" id="snow" checked> <span>Snow</span></label>
+</header>
+<div itemscope itemtype="https://schema.org/WebSite"><meta itemprop="name" content="Kakuzu"><meta itemprop="url" content="https://kakuzu.utachi.website/"></div>
+<main id="main">
+<section class="night top">
+<div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="wrap">
+<h1>Already in the box</h1>
+<p class="lede">Next to each piece of code is what it gave when this page was made. Accounts, forms, a database and live pages come with it too. There is nothing to install.</p>
+</div>
+</section>
+<section class="field">
+<div class="wrap shelf">
+<article>
+<h2>Markdown from strangers</h2>
+<p>Bold, lists, tables, links. Scripts and bad links do not survive it, so you can use it on comments.</p>
+<div class="two">
+<pre tabindex="0" role="region" aria-label="How to use it: Markdown from strangers"><code>kakuzu.markdown(&quot;&quot;&quot;
+## Oat milk
+
+It is **fine**. See [the start page](/start).
+
+[Free money](javascript:steal())
+&lt;script&gt;steal()&lt;/script&gt;
+&quot;&quot;&quot;)</code></pre>
+<div class="result"><h3>Oat milk</h3>
+<p>It is <strong>fine</strong>. See <a href="/start">the start page</a>.</p>
+<p>Free money</p>
+<p>&lt;script&gt;steal()&lt;/script&gt;</p>
+</div>
+</div>
+</article><article>
+<h2>Dates people read</h2>
+<p>The words are for people. The exact moment is in the markup for everything else.</p>
+<div class="two">
+<pre tabindex="0" role="region" aria-label="How to use it: Dates people read"><code>kakuzu.when(saved, r.now)
+kakuzu.day(0)
+kakuzu.day_and_time(saved)</code></pre>
+<div class="result"><ul><li><time datetime="2026-12-28T21:03:00Z" title="28 December 2026 at 21:03 UTC">5 minutes ago</time></li><li>1 January 1970</li><li>28 December 2026 at 21:03 UTC</li></ul></div>
+</div>
+</article><article>
+<h2>Words and numbers</h2>
+<p>Small jobs that usually arrive as four packages.</p>
+<div class="two">
+<pre tabindex="0" role="region" aria-label="How to use it: Words and numbers"><code>kakuzu.slug(&quot;Crème brûlée, again!&quot;)
+kakuzu.count(1, &quot;note&quot;)
+kakuzu.count(1200, &quot;child&quot;, &quot;children&quot;)
+kakuzu.shorten(&quot;We do not hydrate here&quot;, 15)</code></pre>
+<div class="result"><ul><li>creme-brulee-again</li><li>1 note</li><li>1,200 children</li><li>We do not…</li></ul></div>
+</div>
+</article><article>
+<h2>Long lists</h2>
+<p>The links keep the search someone typed. A silly page number is page 1.</p>
+<div class="two">
+<pre tabindex="0" role="region" aria-label="How to use it: Long lists"><code>let p = r.paging(20)
+
+kakuzu.sql&quot;select title from notes
+    limit ${p.size} offset ${p.skip()}&quot;
+
+p.links(total)</code></pre>
+<div class="result"><nav class="pages" aria-label="Pages"><a href="?page=1&amp;q=milk" rel="prev">Previous</a> <span>Page 2 of 3</span> <a href="?page=3&amp;q=milk" rel="next">Next</a></nav></div>
+</div>
+</article><article>
+<h2>“Saved.”</h2>
+<p>Say something on the next page, once. If the change fails, nothing is said.</p>
+<div class="two">
+<pre tabindex="0" role="region" aria-label="How to use it: “Saved.”"><code>kakuzu.write([change], &quot;/notes&quot;)
+    .saying(&quot;Note saved.&quot;)
+
+// on the next page
+kakuzu.notice(r)</code></pre>
+<div class="result"><p class="notice" role="status">Note saved.</p></div>
+</div>
+</article><article>
+<h2>Spreadsheets</h2>
+<p>Any query becomes a file to download. Text that a spreadsheet would run as a formula is made harmless.</p>
+<div class="two">
+<pre tabindex="0" role="region" aria-label="How to use it: Spreadsheets"><code>kakuzu.csv(found, &quot;prices.csv&quot;)</code></pre>
+<div class="result"><pre tabindex="0" role="region" aria-label="The spreadsheet file"><code>title,price
+Oat milk,3
+&quot;&#39;=HYPERLINK(&quot;&quot;http://evil.example&quot;&quot;)&quot;,0
+</code></pre></div>
+</div>
+</article><article>
+<h2>JSON</h2>
+<p>For the phone app that wants your data. Reading it back checks the types.</p>
+<div class="two">
+<pre tabindex="0" role="region" aria-label="How to use it: JSON"><code>@derive(std.Json)
+struct Item { title: str, price: i64 }
+
+kakuzu.json(Item { title: &quot;Oat milk&quot;, price: 3 })
+
+let sent: Option&lt;Item&gt; = r.json()</code></pre>
+<div class="result"><pre tabindex="0" role="region" aria-label="The JSON answer"><code>{&quot;title&quot;:&quot;Oat milk&quot;,&quot;price&quot;:3}</code></pre></div>
+</div>
+</article>
+<p>Not in the box yet: file uploads, sending email and limiting how often someone can call a route.</p>
+</div>
+</section>
+</main>
+<footer class="night foot">
+<div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="watch" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<div class="wrap foot-grid">
+<div>
+<p class="foot-line">Just be better.</p>
+<p>You reached the bottom of the page and nothing hydrated.</p>
+<p>Kakuzu is MIT licensed, early pre-alpha and built on <a href="https://blood-lang.org">Blood</a>. This site is a Kakuzu app. <a href="https://github.com/utachicodes/kakuzu/tree/main/blood/web/site">Read its source</a>.</p>
+</div>
+<svg class="eyes" viewBox="0 0 240 64" role="img" aria-label="Two glowing green eyes in the dark. They blink.">
+<defs>
+<radialGradient id="iris"><stop stop-color="#f2fff6"/><stop offset=".35" stop-color="#8dffba"/><stop offset=".75" stop-color="#16e56e"/><stop offset="1" stop-color="#078a41"/></radialGradient>
+<radialGradient id="halo"><stop stop-color="#1dff80" stop-opacity=".5"/><stop offset=".45" stop-color="#1dff80" stop-opacity=".14"/><stop offset="1" stop-color="#1dff80" stop-opacity="0"/></radialGradient>
+<clipPath id="slit"><path d="M4 16Q34 2 66 18L100 46Q64 60 32 50Q8 40 4 16ZM236 16Q206 2 174 18L140 46Q176 60 208 50Q232 40 236 16Z"/></clipPath>
+</defs>
+<g class="halo"><ellipse cx="56" cy="32" rx="92" ry="66" fill="url(#halo)"/><ellipse cx="184" cy="32" rx="92" ry="66" fill="url(#halo)"/></g>
+<g class="blink"><g clip-path="url(#slit)">
+<path d="M0 0h240v64H0z" fill="#8f1226"/>
+<g class="look"><circle cx="56" cy="32" r="38" fill="url(#halo)"/><circle cx="184" cy="32" r="38" fill="url(#halo)"/><circle cx="56" cy="32" r="18" fill="url(#iris)"/><circle cx="184" cy="32" r="18" fill="url(#iris)"/></g>
+<path d="M4 16Q34 2 66 18L100 46M236 16Q206 2 174 18L140 46" fill="none" stroke="#020b0a" stroke-opacity=".6" stroke-width="9"/>
+</g></g>
+</svg>
+</div>
+</footer>
+</body>
+</html>

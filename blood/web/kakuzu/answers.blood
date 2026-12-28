@@ -1,0 +1,110 @@
+/// Answers that are not pages: JSON, files to download, and a sentence for the next page to say.
+namespace kakuzu
+
+/// Answers with JSON. Derive it for your own types: `@derive(std.Json) struct Note { title: str }`.
+pub fn json<T: std.Json>(value: T) -> Response {
+    Response { content_type: "application/json", body: std.bytes.of_str(std.json.encode(value)) }
+}
+
+/// The JSON someone sent. `.None` when it is not JSON or does not fit the type.
+pub fn Request.json<T: std.Json>(r: Request) -> Option<T> {
+    try { .Some(std.json.decode<T>(r.body)?) } catch { _ => .None }
+}
+
+/// Sends a file to save, not to show. Anything unusual in the name becomes a hyphen.
+pub fn download(name: str, content_type: str, body: Vec<u8>) -> Response {
+    let safe = ""
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '.' || b == '_'
+        safe = if plain && !(b == '.' && safe.is_empty()) { "$safe${name[i..i + 1]}" } else { "$safe-" }
+    }
+    Response { content_type: content_type.clone(), body: body.clone(), save_as: if safe.is_empty() { "download" } else { safe } }
+}
+
+/// What a query found, as a file any spreadsheet opens. Text that a spreadsheet would run as a formula gets
+/// a `'` in front, so a stranger's note cannot run anything on your computer.
+pub fn csv(found: Rows, name: str) -> Response {
+    let out = ""
+    for i in 0..found.columns.len() { out = "$out${if i > 0 { "," } else { "" }}${csv_cell(found.columns[i])}" }
+    let body = std.bytes.of_str("$out\r\n")
+    for line in found.cells {
+        for i in 0..line.len() {
+            if i > 0 { body.push(',') }
+            let cell = match line[i] {
+                .Text(b) => csv_cell(std.text.from_utf8_slice(b) catch { _ => "" })
+                .Int(n) => "$n"
+                .Real(x) => "$x"
+                _ => ""
+            }
+            body.append_move(std.bytes.of_str(cell))
+        }
+        body.append_move(std.bytes.of_str("\r\n"))
+    }
+    download(name, "text/csv; charset=utf-8", body)
+}
+
+priv fn csv_cell(s: str) -> str {
+    if s.is_empty() { return "" }
+    let b = s.byte(0)
+    let formula = b == '=' || b == '+' || b == '-' || b == '@' || b == '\t' || b == '\r'
+    let text = if formula { "'$s" } else { s.clone() }
+    if text.contains(",") || text.contains("\"") || text.contains("\n") || text.contains("\r") { "\"${text.replace("\"", "\"\"")}\"" } else { text }
+}
+
+/// Says something on the next page: `kakuzu.write([..], "/notes").saying("Note saved.")`.
+/// Only if the change was made. The page shows it with `kakuzu.notice(r)`, once.
+pub fn Response.saying(move r: Response, sentence: str) -> Response { Response { say: shorten(sentence, 200), ..r } }
+
+/// What the last page wanted to say. Nothing most of the time.
+pub fn notice(r: Request) -> Html {
+    if r.notice.is_empty() { return kakuzu.view"" }
+    kakuzu.view"""
+        <p class="notice" role="status">${r.notice}</p>
+        """
+}
+
+const NOTICE_COOKIE: str = "__Host-notice"
+
+/// The cookie that carries a notice to the next page. An empty one takes it away.
+fn notice_cookie(sentence: str) -> str {
+    let value = ""
+    std.url.encode_component(mut value, sentence)
+    "$NOTICE_COOKIE=$value; Path=/; Max-Age=${if sentence.is_empty() { 0u64 } else { 60 }}; Secure; HttpOnly; SameSite=Lax"
+}
+
+fn read_notice(cookies: str) -> str {
+    let out = ""
+    let raw = http.Cookie.get(cookies, NOTICE_COOKIE) ?? ""
+    std.url.decode_component(raw, mut out) catch { _ => return "" }
+    shorten(out, 200)
+}
+
+@derive(std.Json, Eq) priv struct Point { x: i64, name: str }
+
+test "JSON out and in" {
+    let r = json(Point { x: 1, name: "</script>\"" })
+    assert r.content_type == "application/json"
+    let back: Option<Point> = Request { path: "/", body: std.text.from_utf8_slice(r.body)?.clone() }.json()
+    assert back == .Some(Point { x: 1, name: "</script>\"" })
+    for bad in ["", "{", "[]", "{\"x\":\"1\",\"name\":\"a\"}"] {
+        let none: Option<Point> = Request { path: "/", body: bad.clone() }.json()
+        assert none == .None
+    }
+}
+
+test "a spreadsheet gets text, not formulas" {
+    let r = csv(rows(["title", "body"], [["=HYPERLINK(\"http://evil\")", "a,b"], ["-1+1", "two\nlines"], ["plain", ""]]), "../my notes.csv")
+    assert std.text.from_utf8_slice(r.body)? == "title,body\r\n\"'=HYPERLINK(\"\"http://evil\"\")\",\"a,b\"\r\n'-1+1,\"two\nlines\"\r\nplain,\r\n"
+    assert r.save_as == "-.-my-notes.csv"
+    assert download("a\"\r\nSet-Cookie: x", "text/plain", []).save_as == "a---Set-Cookie--x"
+}
+
+test "a notice survives the trip and nothing else gets in" {
+    let c = notice_cookie("Saved; \"ok\"\r\nSet-Cookie: x=1 é")
+    assert !c.contains("\n") && !c.contains("\"")
+    assert read_notice("a=b; ${c.split(";")[0]}") == "Saved; \"ok\"\r\nSet-Cookie: x=1 é"
+    assert read_notice("") == "" && read_notice("__Host-notice=%zz") == ""
+    assert notice(Request { path: "/", notice: "<b>hi</b>" }).as_str().contains("&lt;b&gt;hi")
+    assert notice(Request { path: "/" }).as_str() == ""
+}

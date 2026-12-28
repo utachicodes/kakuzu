@@ -9,6 +9,7 @@ pub fn build() -> kakuzu.App {
     let app = kakuzu.app()
     app.get("/", home)
     app.get("/start", start)
+    app.get("/library", library)
     app.get("/kit", kit)
     app.not_found(lost)
     app.asset("/site.css", "public/site.css")
@@ -30,7 +31,7 @@ pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
 
 test "every page renders, and none of them has a script" {
     let app = build()
-    for path in ["/", "/start", "/kit"] {
+    for path in ["/", "/start", "/library", "/kit"] {
         let res = app.handle(.Get, path, "")
         let page = std.text.from_utf8_slice(res.body)?
         assert res.status == 200

@@ -1,0 +1,110 @@
+/// Small jobs every site has: addresses, counts, long numbers, cut-off text and Markdown.
+namespace kakuzu
+
+/// Letters with marks, and what they become in an address.
+priv const PLAIN: [(str, str); 12] = [
+    ("àáâãäåā", "a"), ("çćč", "c"), ("èéêëēę", "e"), ("ìíîïī", "i"), ("ñńŋ", "n"), ("òóôõöøō", "o"),
+    ("ùúûüū", "u"), ("ýÿ", "y"), ("šś", "s"), ("žźż", "z"), ("ß", "ss"), ("œ", "oe"),
+]
+
+/// `"Crème brûlée, again!"` becomes `creme-brulee-again`. Empty when nothing in it can be kept,
+/// such as text that is all Arabic or Chinese, so give those pages another address.
+pub fn slug(title: str) -> str {
+    let lower = std.text.lower(title)
+    let out = ""
+    let gap = false
+    let at = 0u64
+    while at < lower.len() {
+        let end = std.text.next_grapheme(lower, at)
+        let letter = lower[at..end]
+        at = end
+        let kept = ""
+        let b = letter.byte(0)
+        if letter.len() == 1 && ((b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')) { kept = letter.clone() }
+        else { for p in PLAIN { if p.0.contains(letter) { kept = p.1.clone() } } }
+        if kept.is_empty() { if letter != "'" && letter != "’" { gap = true }; continue }
+        if gap && !out.is_empty() { out = "$out-" }
+        gap = false
+        out = "$out$kept"
+    }
+    out
+}
+
+/// `1 note`, `3 notes`. Give the plural when it is not just an s: `count(n, "child", "children")`.
+pub fn count(n: i64, one: str, many: str = "") -> str {
+    if n == 1 { return "1 $one" }
+    if many.is_empty() { "${thousands(n)} ${one}s" } else { "${thousands(n)} $many" }
+}
+
+/// `1234567` becomes `1,234,567`.
+pub fn thousands(n: i64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        let left = digits.len() - i
+        if i > 0 && left % 3 == 0 && digits.byte(i - 1) != '-' { out = "$out," }
+        out = "$out${digits[i..i + 1]}"
+    }
+    out
+}
+
+/// At most `most` characters, ending in … when something was cut. Cuts between words when it can.
+pub fn shorten(text: str, most: u64) -> str {
+    if most == 0 { return "" }
+    let at = 0u64
+    let seen = 0u64
+    let stop = 0u64
+    let space = 0u64
+    while at < text.len() {
+        if seen + 1 == most { stop = at }
+        if seen < most && (text.byte(at) == ' ' || text.byte(at) == '\n') { space = at }
+        if seen == most {
+            let cut = if space > stop / 2 && space <= stop { space } else { stop }
+            return "${text[0..cut].trim()}…"
+        }
+        seen = seen + 1
+        at = std.text.next_grapheme(text, at)
+    }
+    text.clone()
+}
+
+/// Markdown from anyone, as safe markup. HTML in it is shown as text, `javascript:` links are dead, and the
+/// content policy stops pictures from other sites, so nobody can track your readers with one.
+/// Headings start at `<h2>`, because the page already has its `<h1>`.
+pub fn markdown(source: str) -> Html {
+    let made = md.to_html_with(source, md.Options { flavor: .Gfm, unsafe_html: false, heading_ids: false })
+    for level in [5u64, 4, 3, 2, 1] {
+        made = made.replace("<h$level>", "<h${level + 1}>").replace("</h$level>", "</h${level + 1}>")
+    }
+    trusted(made)
+}
+
+test "slugs" {
+    assert slug("Crème brûlée, again!") == "creme-brulee-again"
+    assert slug("  --It's 100% Œuvre--  ") == "its-100-oeuvre"
+    assert slug("../../etc/passwd") == "etc-passwd"
+    assert slug("مرحبا") == "" && slug("") == ""
+}
+
+test "counts and long numbers" {
+    assert count(1, "note") == "1 note" && count(0, "note") == "0 notes" && count(1200, "child", "children") == "1,200 children"
+    assert thousands(999) == "999" && thousands(1000) == "1,000" && thousands(1234567) == "1,234,567"
+    assert thousands(-100) == "-100" && thousands(-123456) == "-123,456"
+}
+
+test "text is cut between words and never inside a letter" {
+    assert shorten("Buy oat milk", 12) == "Buy oat milk"
+    assert shorten("Buy oat milk", 11) == "Buy oat…"
+    assert shorten("Aaaaaaaaaaaa", 5) == "Aaaa…"
+    assert shorten("ééééé", 3) == "éé…"
+    assert shorten("abc", 1) == "…" && shorten("abc", 0) == "" && shorten("", 5) == ""
+}
+
+test "Markdown from a stranger is safe" {
+    let made = markdown("# Hi\n\n**bold** <script>x()</script>\n\n[a](javascript:x()) [b](JaVaScRiPt:x()) [c](/ok) ![p](data:text/html,x)\n\n<img src=x onerror=x()>\n\n`</code><script>`\n\n[q](/\"onclick=x()//)")
+    let page = made.as_str()
+    assert page.contains("<h2>Hi</h2>") && page.contains("<strong>bold</strong>") && page.contains("href=\"/ok\"")
+    assert !find_script(page) && !page.contains("<img src=x") && !page.contains("data:text") && !page.contains("\"onclick")
+    assert markdown("###### x").as_str().contains("<h6>") && markdown("##### x").as_str().contains("<h6>")
+    assert markdown("`<h1>`").as_str().contains("&lt;h1&gt;")
+}

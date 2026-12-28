@@ -148,6 +148,31 @@ browsers open only six connections to one site over HTTP/1.1.
 Measured with 1,000 pages open on an Apple M3 Pro: a change reached all 50 windows of its owner in 22 ms,
 the server used 12 MB and 0.2% of one core while idle.
 
+## The rest of the library
+
+https://kakuzu.utachi.website/library shows each of these with its result.
+
+| Write | Get |
+|---|---|
+| `kakuzu.markdown(text)` | Safe markup from anyone's Markdown |
+| `kakuzu.when(at, r.now)` | `<time>` that reads "5 minutes ago". `ago`, `day` and `day_and_time` give the words alone |
+| `kakuzu.slug(title)` | `creme-brulee-again` |
+| `kakuzu.count(n, "note")`, `thousands(n)`, `shorten(text, 80)` | `3 notes`, `1,234,567`, text cut between words |
+| `let p = r.paging(20)` | `p.size` and `p.skip()` for the query, `p.links(total)` for the page |
+| `.saying("Note saved.")` | A sentence the next page shows once, with `kakuzu.notice(r)` |
+| `kakuzu.csv(found, "notes.csv")` | A spreadsheet to download. `download` sends any other file |
+| `kakuzu.json(value)`, `r.json()` | JSON out, and in with its types checked |
+
+- A moment is seconds since 1970, what SQLite calls `unixepoch()`. `r.now` is when the request arrived.
+  Dates are in English and UTC. `r.now` is 0 in tests and exported pages unless you set it.
+- Markdown is GitHub's kind. HTML in it is shown as text. Its headings start at `<h2>`. Pictures from other
+  sites do not load, because the content policy refuses them.
+- `slug` keeps Latin letters and digits only. A title in Arabic or Chinese gives an empty one.
+- `when` inside a live part changes as time passes, so the part is sent again about once a minute at first.
+- A notice travels in a cookie for up to a minute. The person can read and change it, so put nothing secret in it.
+- `csv` puts a `'` before text that starts with `=`, `+`, `-` or `@`, so a spreadsheet does not run it. Excel
+  may show accents wrongly unless you import the file as UTF-8.
+
 ## Check
 
 `./app check` opens every page, signed out and signed in, and lists what is wrong. `export` runs it first
@@ -177,7 +202,7 @@ need real data: use `check_page` in a test. Passing it does not make a page acce
 
 ## What is missing
 
-No file uploads, islands or native windows. SQLite is the only database.
+No file uploads, email, rate limits for your own routes, islands or native windows. SQLite is the only database.
 Handlers get the path, parameters, form, query string and user, not request headers.
 There is no TLS: put a proxy in front. Blood's own cryptography is unaudited.
 

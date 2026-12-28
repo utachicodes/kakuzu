@@ -54,6 +54,11 @@ is "old session replaced" "$(get /account "$two")" 303
 is "notes need a user" "$(get /notes '')" 303
 is "nobody can post one signed out" "$(post /notes '' -d title=x)" "303 /login"
 is "save a note" "$(post /notes "$three" --data-urlencode "title='); drop table notes; --" --data-urlencode "body=<script>alert(1)</script>")" "303 /notes"
+is "it leaves a notice for the next page" "$(grep -ic '^set-cookie: __Host-notice=Note%20saved\.; Path=/; Max-Age=60; Secure; HttpOnly' "$tmp/h")" 1
+is "which says it" "$(WAIT=1 post /notes "$three; __Host-notice=Note%20saved." -X GET; grep -c 'role="status">Note saved.<' "$tmp/body")" "200 
+1"
+is "and forgets it" "$(grep -ic '^set-cookie: __Host-notice=; Path=/; Max-Age=0' "$tmp/h")" 1
+is "a forged notice is only text" "$(WAIT=1 post /notes "$three; __Host-notice=%3Cscript%3Ex%3C/script%3E" -X GET > /dev/null; grep -c '<script' "$tmp/body" || true)" 0
 is "notes page opens" "$(WAIT=1 get /notes "$three")" 200
 is "with the note in it" "$(grep -c 'class="kakuzu-now"' "$tmp/body")" 1
 is "SQL in a note is only text" "$(grep -c "drop table notes; --</h2>" "$tmp/body")" 1
@@ -65,6 +70,7 @@ is "that keeps the text too" "$(grep -c '^kept</textarea>' "$tmp/body")" 1
 is "a title over the limit" "$(WAIT=1 post /notes "$three" -d "title=$(printf '%081d' 0)")" "422 "
 is "note from another site" "$(SITE=cross-site post /notes "$three" -d title=x)" "403 "
 is "a link cannot delete" "$(get /notes/1/delete "$three")" 405
+is "a refused note leaves no notice" "$(WAIT=1 post /notes "$three" -d 'title=+' > /dev/null; grep -ic 'notice=Note' "$tmp/h" || true)" 0
 post /signup '' $(form eve@example.com correct-horse-battery) > /dev/null; eve=$(cat "$tmp/cookie")
 get /notes/list "$eve" > /dev/null
 is "someone else sees no notes" "$(grep -c 'No notes yet' "$tmp/body")" 1
@@ -72,6 +78,18 @@ post /notes/1/delete "$eve" -d '' > /dev/null
 post /notes/1%20or%201=1/delete "$eve" -d '' > /dev/null
 get /notes/list "$three" > /dev/null
 is "and cannot delete them" "$(grep -c "drop table notes; --</h2>" "$tmp/body")" 1
+is "the spreadsheet needs a user" "$(get /notes.csv '')" 303
+post /notes "$eve" --data-urlencode 'title==1+1' --data-urlencode 'body=**bold** [x](javascript:x())' > /dev/null
+is "the spreadsheet downloads" "$(post /notes.csv "$eve" -X GET; grep -i '^content-disposition' "$tmp/h")" "200 
+Content-Disposition: attachment; filename=\"notes.csv\""
+is "with their notes, and no formula" "$(cut -d, -f1 "$tmp/body" | tr -d '\r')" "title
+'=1+1"
+is "Markdown is shown" "$(get /notes/list "$eve" > /dev/null; grep -c '<strong>bold</strong>' "$tmp/body")" 1
+is "without its bad link" "$(grep -c 'href="javascript' "$tmp/body" || true)" 0
+for n in $(seq 21); do echo "title=n$n" ; done | xargs -P 4 -I{} curl -s -o /dev/null -H "Cookie: __Host-session=$eve" -H 'Sec-Fetch-Site: same-origin' -d {} $base/notes
+is "22 notes make two pages" "$(get /notes/list "$eve" > /dev/null; grep -c 'Page 1 of 2' "$tmp/body")" 1
+is "the second has the last two" "$(get '/notes/list?page=2' "$eve" > /dev/null; grep -o '<h2>' "$tmp/body" | wc -l | tr -d ' ')" 2
+is "a silly page number is page 1" "$(get '/notes/list?page=-9%27' "$eve" > /dev/null; grep -c 'Page 1 of 2' "$tmp/body")" 1
 curl -sN --max-time 4 -H "Cookie: __Host-session=$three" $base/notes > "$tmp/mine" & mine=$!
 curl -sN --max-time 4 -H "Cookie: __Host-session=$eve" $base/notes > "$tmp/hers" & hers=$!
 sleep 0.5
@@ -79,7 +97,8 @@ post /notes "$three" -d 'title=breaking+news' > /dev/null
 sleep 0.5
 is "an open page gets the new note" "$(grep -c 'breaking news</h2>' "$tmp/mine")" 1
 is "nobody else's open page does" "$(grep -c 'breaking news' "$tmp/hers" || true)" 0
-post /notes/2/delete "$three" -d '' > /dev/null
+get /notes/list "$three" > /dev/null
+post "$(grep -o '/notes/[0-9]*/delete' "$tmp/body" | head -1)" "$three" -d '' > /dev/null
 post /signout "$eve" -d '' > /dev/null
 sleep 0.5
 is "signing out ends an open page" "$(grep -c 'no longer available' "$tmp/hers")" 1
