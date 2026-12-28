@@ -1,0 +1,53 @@
+/// Finished, escaped markup.
+namespace kakuzu
+
+/// Built by `kakuzu.view"..."` or, for markup you wrote yourself, by [[trusted]].
+pub struct Html { priv raw: html.Html }
+
+pub fn Html.as_str(h: Html) -> view str from { h } { h.raw.as_str() }
+
+impl html.Render for Html {
+    fn render_into(value: Html, mut out: html.Interpolator) { out.html(value.raw) }
+}
+
+/// Marks markup as safe without checking it. Never pass user input.
+pub fn trusted(markup: str) -> Html { Html { raw: html.Html.raw_trusted(markup.clone()) } }
+
+/// Templates. Every hole is escaped for the place it lands in: text, attribute, URL or CSS.
+/// A template that cannot be made safe renders nothing instead of something dangerous.
+namespace kakuzu.view
+
+pub struct View { priv inner: html.Interpolator }
+
+@interpolator
+pub fn begin(holes: u64, static_bytes: u64) -> View { View { inner: html.begin(holes, static_bytes) } }
+
+pub fn View.lit(mut v: View, chunk: str) { v.inner.lit(chunk) }
+
+pub fn View.val<T: html.Render>(mut v: View, value: T) { v.inner.val(value) }
+
+pub fn View.finish(move v: View) -> kakuzu.Html {
+    let View { inner } = v
+    let done = inner.finish()
+    kakuzu.trusted(done.as_str())
+}
+
+test "a script in user input stays text" {
+    let name = "<script>steal()</script>"
+    let page = kakuzu.view"<p>$name</p>"
+    assert page.as_str() == "<p>&lt;script&gt;steal()&lt;/script&gt;</p>"
+}
+
+test "a javascript: link is refused" {
+    let link = "javascript:steal()"
+    let page = kakuzu.view"""
+        <a href="$link">hi</a>
+        """
+    assert !page.as_str().contains("javascript:")
+}
+
+test "views nest without double escaping" {
+    let inner = kakuzu.view"<b>hi</b>"
+    let page = kakuzu.view"<p>$inner</p>"
+    assert page.as_str() == "<p><b>hi</b></p>"
+}

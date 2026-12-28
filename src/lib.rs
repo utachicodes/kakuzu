@@ -9,6 +9,10 @@
 //! app.get("/", |c: Context| async move { c.text("Hello!") });
 //! # }
 //! ```
+#![doc(
+    html_logo_url = "https://kakuzu.utachi.website/icon.svg",
+    html_favicon_url = "https://kakuzu.utachi.website/icon.svg"
+)]
 
 mod app;
 mod assets;

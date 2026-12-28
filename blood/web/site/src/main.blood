@@ -1,0 +1,40 @@
+/// The Kakuzu website. A Kakuzu app like any other: routes, views, no JavaScript.
+namespace site
+
+pub const REPO: str = "https://github.com/utachicodes/kakuzu"
+
+pub fn build() -> kakuzu.App {
+    let app = kakuzu.app()
+    app.get("/", home)
+    app.get("/start", start)
+    app.get("/kit", kit)
+    app.not_found(lost)
+    app.asset("/site.css", "public/site.css")
+    app.asset("/anybody.woff2", "public/anybody.woff2")
+    app.asset("/schibsted.woff2", "public/schibsted.woff2")
+    for sheet in ["snow-far", "snow-mid", "snow-near"] { app.asset("/$sheet.svg", "public/$sheet.svg") }
+    app.asset("/fonts-license.txt", "public/fonts-license.txt")
+    app.asset("/share.png", "public/share.png")
+    app.asset("/icon.svg", "public/icon.svg")
+    app.asset("/robots.txt", "public/robots.txt")
+    app
+}
+
+pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
+    provide { std.sys.Host } { build().run()? }
+}
+
+test "every page renders, and none of them has a script" {
+    let app = build()
+    for path in ["/", "/start", "/kit"] {
+        let res = app.handle(.Get, path, "")
+        let page = std.text.from_utf8_slice(res.body)?
+        assert res.status == 200
+        assert page.contains("</html>")
+        assert !kakuzu.find_script(page)
+    }
+}
+
+test "a missing page is a real 404" {
+    assert build().handle(.Get, "/react", "").status == 404
+}

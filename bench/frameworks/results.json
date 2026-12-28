@@ -1,0 +1,861 @@
+{
+  "frameworks": {
+    "next": {
+      "name": "Next.js (App Router)",
+      "version": "16.5.3",
+      "package": "next",
+      "related": {
+        "react": "19.3.1"
+      },
+      "nodeModules": {
+        "mb": 370.1,
+        "kb": 378972,
+        "packagesInstalled": 29,
+        "packagesInLockfile": 72
+      },
+      "page": {
+        "jsFiles": 5,
+        "jsRaw": 460430,
+        "jsGzip": 136555,
+        "inlineScripts": 8,
+        "inlineJsRaw": 3986,
+        "inlineJsGzip": 1487,
+        "inlineDataRaw": 0,
+        "inlineDataGzip": 0,
+        "htmlRaw": 5061,
+        "htmlGzip": 1764,
+        "h1InServedHtml": true,
+        "rendered": true,
+        "errors": [],
+        "scripts": [
+          {
+            "url": "/_next/static/chunks/0uyl-6artxdov.js",
+            "raw": 16905,
+            "gzip": 5950,
+            "checkedInBrowser": true,
+            "transferred": 6347,
+            "encoding": "gzip"
+          },
+          {
+            "url": "/_next/static/chunks/3r70-368iukne.js",
+            "raw": 229625,
+            "gzip": 72005,
+            "checkedInBrowser": true,
+            "transferred": 72631,
+            "encoding": "gzip"
+          },
+          {
+            "url": "/_next/static/chunks/2jzv-znlvqn3m.js",
+            "raw": 189328,
+            "gzip": 50832,
+            "checkedInBrowser": true,
+            "transferred": 51375,
+            "encoding": "gzip"
+          },
+          {
+            "url": "/_next/static/chunks/turbopack-2lihmh2pdnr2x.js",
+            "raw": 10548,
+            "gzip": 4158,
+            "checkedInBrowser": true,
+            "transferred": 4555,
+            "encoding": "gzip"
+          },
+          {
+            "url": "/_next/static/chunks/3-tnfsmfboyis.js",
+            "raw": 14024,
+            "gzip": 3610,
+            "checkedInBrowser": true,
+            "transferred": 4003,
+            "encoding": "gzip"
+          }
+        ],
+        "otherRequests": [
+          {
+            "url": "/favicon.ico",
+            "type": "Other",
+            "status": 404
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "no-cache-components",
+          "what": "next.config.ts without cacheComponents and partialPrefetching",
+          "page": {
+            "jsFiles": 5,
+            "jsRaw": 458697,
+            "jsGzip": 136152,
+            "inlineScripts": 6,
+            "inlineJsRaw": 3850,
+            "inlineJsGzip": 1415,
+            "inlineDataRaw": 0,
+            "inlineDataGzip": 0,
+            "htmlRaw": 4874,
+            "htmlGzip": 1691,
+            "h1InServedHtml": true,
+            "rendered": true,
+            "errors": [],
+            "scripts": [
+              {
+                "url": "/_next/static/chunks/0uyl-6artxdov.js",
+                "raw": 16905,
+                "gzip": 5950,
+                "checkedInBrowser": true,
+                "transferred": 6347,
+                "encoding": "gzip"
+              },
+              {
+                "url": "/_next/static/chunks/1w998bag4a2ul.js",
+                "raw": 229533,
+                "gzip": 71980,
+                "checkedInBrowser": true,
+                "transferred": 72606,
+                "encoding": "gzip"
+              },
+              {
+                "url": "/_next/static/chunks/3bvtlwvln_n0g.js",
+                "raw": 187955,
+                "gzip": 50541,
+                "checkedInBrowser": true,
+                "transferred": 51077,
+                "encoding": "gzip"
+              },
+              {
+                "url": "/_next/static/chunks/turbopack-2lihmh2pdnr2x.js",
+                "raw": 10548,
+                "gzip": 4158,
+                "checkedInBrowser": true,
+                "transferred": 4555,
+                "encoding": "gzip"
+              },
+              {
+                "url": "/_next/static/chunks/12zzghlqdi8c5.js",
+                "raw": 13756,
+                "gzip": 3523,
+                "checkedInBrowser": true,
+                "transferred": 3918,
+                "encoding": "gzip"
+              }
+            ],
+            "otherRequests": []
+          }
+        }
+      ],
+      "build": {
+        "command": "next build",
+        "medianMs": 1917,
+        "runsMs": [
+          1907,
+          1954,
+          1917
+        ],
+        "loadBefore": 4.84,
+        "loadAfter": 4.85
+      }
+    },
+    "nuxt": {
+      "name": "Nuxt",
+      "version": "4.7.1",
+      "package": "nuxt",
+      "related": {
+        "vue": "3.5.48"
+      },
+      "nodeModules": {
+        "mb": 196.3,
+        "kb": 201004,
+        "packagesInstalled": 453,
+        "packagesInLockfile": 544
+      },
+      "page": {
+        "jsFiles": 1,
+        "jsRaw": 110885,
+        "jsGzip": 41529,
+        "inlineScripts": 1,
+        "inlineJsRaw": 153,
+        "inlineJsGzip": 151,
+        "inlineDataRaw": 88,
+        "inlineDataGzip": 109,
+        "htmlRaw": 807,
+        "htmlGzip": 501,
+        "h1InServedHtml": true,
+        "rendered": true,
+        "errors": [],
+        "scripts": [
+          {
+            "url": "/_nuxt/DzgBJWfe.js",
+            "raw": 110885,
+            "gzip": 41529,
+            "checkedInBrowser": true,
+            "transferred": 111199,
+            "encoding": null
+          }
+        ],
+        "otherRequests": [
+          {
+            "url": "/favicon.ico",
+            "type": "Other",
+            "status": 200
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "no-scripts",
+          "what": "features.noScripts: true in nuxt.config.ts",
+          "page": {
+            "jsFiles": 0,
+            "jsRaw": 0,
+            "jsGzip": 0,
+            "inlineScripts": 0,
+            "inlineJsRaw": 0,
+            "inlineJsGzip": 0,
+            "inlineDataRaw": 138,
+            "inlineDataGzip": 93,
+            "htmlRaw": 448,
+            "htmlGzip": 291,
+            "h1InServedHtml": true,
+            "rendered": true,
+            "errors": [],
+            "scripts": [],
+            "otherRequests": [
+              {
+                "url": "/favicon.ico",
+                "type": "Other",
+                "status": 200
+              }
+            ]
+          }
+        },
+        {
+          "id": "with-pages",
+          "what": "page moved to app/pages/index.vue, which turns the router on",
+          "page": {
+            "jsFiles": 2,
+            "jsRaw": 165792,
+            "jsGzip": 60824,
+            "inlineScripts": 1,
+            "inlineJsRaw": 153,
+            "inlineJsGzip": 150,
+            "inlineDataRaw": 88,
+            "inlineDataGzip": 107,
+            "htmlRaw": 883,
+            "htmlGzip": 514,
+            "h1InServedHtml": true,
+            "rendered": true,
+            "errors": [],
+            "scripts": [
+              {
+                "url": "/_nuxt/CREpuY1b.js",
+                "raw": 165535,
+                "gzip": 60608,
+                "checkedInBrowser": true,
+                "transferred": 165849,
+                "encoding": null
+              },
+              {
+                "url": "/_nuxt/DoQabl5D.js",
+                "raw": 257,
+                "gzip": 216,
+                "checkedInBrowser": true,
+                "transferred": 566,
+                "encoding": null
+              }
+            ],
+            "otherRequests": [
+              {
+                "url": "/favicon.ico",
+                "type": "Other",
+                "status": 200
+              }
+            ]
+          }
+        }
+      ],
+      "build": {
+        "command": "nuxt build",
+        "medianMs": 1966,
+        "runsMs": [
+          1951,
+          1966,
+          1988
+        ],
+        "loadBefore": 4.85,
+        "loadAfter": 4.42
+      }
+    },
+    "sveltekit": {
+      "name": "SvelteKit",
+      "version": "3.7.0",
+      "package": "@sveltejs/kit",
+      "related": {
+        "svelte": "5.63.0",
+        "vite": "8.4.6"
+      },
+      "nodeModules": {
+        "mb": 76.8,
+        "kb": 78692,
+        "packagesInstalled": 53,
+        "packagesInLockfile": 79
+      },
+      "page": {
+        "jsFiles": 10,
+        "jsRaw": 83117,
+        "jsGzip": 32462,
+        "inlineScripts": 1,
+        "inlineJsRaw": 530,
+        "inlineJsGzip": 331,
+        "inlineDataRaw": 0,
+        "inlineDataGzip": 0,
+        "htmlRaw": 1747,
+        "htmlGzip": 704,
+        "h1InServedHtml": true,
+        "rendered": true,
+        "errors": [],
+        "scripts": [
+          {
+            "url": "/_app/immutable/entry/start.CTRPrwL7.js",
+            "raw": 522,
+            "gzip": 309,
+            "checkedInBrowser": true,
+            "transferred": 839,
+            "encoding": null
+          },
+          {
+            "url": "/_app/immutable/entry/payload.DSmR2FwN.js",
+            "raw": 65,
+            "gzip": 77,
+            "checkedInBrowser": true,
+            "transferred": 381,
+            "encoding": null
+          },
+          {
+            "url": "/_app/immutable/chunks/Tajvzt7p.js",
+            "raw": 1726,
+            "gzip": 893,
+            "checkedInBrowser": true,
+            "transferred": 1258,
+            "encoding": "gzip"
+          },
+          {
+            "url": "/_app/immutable/chunks/BqepdJWP.js",
+            "raw": 37555,
+            "gzip": 13833,
+            "checkedInBrowser": true,
+            "transferred": 14202,
+            "encoding": "gzip"
+          },
+          {
+            "url": "/_app/immutable/chunks/B4S3-9vk.js",
+            "raw": 37174,
+            "gzip": 14293,
+            "checkedInBrowser": true,
+            "transferred": 14672,
+            "encoding": "gzip"
+          },
+          {
+            "url": "/_app/immutable/chunks/_d3f18tz.js",
+            "raw": 4381,
+            "gzip": 1968,
+            "checkedInBrowser": true,
+            "transferred": 2333,
+            "encoding": "gzip"
+          },
+          {
+            "url": "/_app/immutable/entry/app.CFWC0v_i.js",
+            "raw": 1064,
+            "gzip": 538,
+            "checkedInBrowser": true,
+            "transferred": 903,
+            "encoding": "gzip"
+          },
+          {
+            "url": "/_app/immutable/nodes/0.C_e-2egU.js",
+            "raw": 141,
+            "gzip": 142,
+            "checkedInBrowser": true,
+            "transferred": 458,
+            "encoding": null
+          },
+          {
+            "url": "/_app/immutable/nodes/2.D4jgItPI.js",
+            "raw": 192,
+            "gzip": 176,
+            "checkedInBrowser": true,
+            "transferred": 509,
+            "encoding": null
+          },
+          {
+            "url": "/_app/immutable/nodes/1.CFQCSLmS.js",
+            "raw": 297,
+            "gzip": 233,
+            "checkedInBrowser": true,
+            "transferred": 614,
+            "encoding": null
+          }
+        ],
+        "otherRequests": []
+      },
+      "variants": [
+        {
+          "id": "csr-false",
+          "what": "export const csr = false in +page.ts",
+          "page": {
+            "jsFiles": 0,
+            "jsRaw": 0,
+            "jsGzip": 0,
+            "inlineScripts": 0,
+            "inlineJsRaw": 0,
+            "inlineJsGzip": 0,
+            "inlineDataRaw": 0,
+            "inlineDataGzip": 0,
+            "htmlRaw": 524,
+            "htmlGzip": 286,
+            "h1InServedHtml": true,
+            "rendered": true,
+            "errors": [],
+            "scripts": [],
+            "otherRequests": []
+          }
+        }
+      ],
+      "build": {
+        "command": "vite build",
+        "medianMs": 1390,
+        "runsMs": [
+          1390,
+          1407,
+          1299
+        ],
+        "loadBefore": 4.42,
+        "loadAfter": 7.02
+      }
+    },
+    "react-router": {
+      "name": "React Router (framework mode)",
+      "version": "8.5.5",
+      "package": "react-router",
+      "related": {
+        "react": "19.3.1",
+        "vite": "8.4.6"
+      },
+      "nodeModules": {
+        "mb": 119.2,
+        "kb": 122024,
+        "packagesInstalled": 185,
+        "packagesInLockfile": 221
+      },
+      "page": {
+        "jsFiles": 4,
+        "jsRaw": 357689,
+        "jsGzip": 113577,
+        "inlineScripts": 5,
+        "inlineJsRaw": 2568,
+        "inlineJsGzip": 955,
+        "inlineDataRaw": 0,
+        "inlineDataGzip": 0,
+        "htmlRaw": 3250,
+        "htmlGzip": 1192,
+        "h1InServedHtml": true,
+        "rendered": true,
+        "errors": [],
+        "scripts": [
+          {
+            "url": "/assets/entry.client-DVSi6Bbp.js",
+            "raw": 222066,
+            "gzip": 68712,
+            "checkedInBrowser": true,
+            "transferred": 69647,
+            "encoding": "br"
+          },
+          {
+            "url": "/assets/jsx-runtime-CA2YONEU.js",
+            "raw": 124583,
+            "gzip": 40296,
+            "checkedInBrowser": true,
+            "transferred": 41360,
+            "encoding": "br"
+          },
+          {
+            "url": "/assets/root-Z9eK20XN.js",
+            "raw": 10811,
+            "gzip": 4374,
+            "checkedInBrowser": true,
+            "transferred": 4781,
+            "encoding": "br"
+          },
+          {
+            "url": "/assets/home-DshJOtod.js",
+            "raw": 229,
+            "gzip": 195,
+            "checkedInBrowser": true,
+            "transferred": 568,
+            "encoding": null
+          }
+        ],
+        "otherRequests": [
+          {
+            "url": "/assets/root-Cy85C9lm.css",
+            "type": "Stylesheet",
+            "status": 200
+          }
+        ]
+      },
+      "variants": [
+        {
+          "id": "no-scripts",
+          "what": "`<Scripts />` and `<ScrollRestoration />` left out of root.tsx",
+          "page": {
+            "jsFiles": 0,
+            "jsRaw": 0,
+            "jsGzip": 0,
+            "inlineScripts": 0,
+            "inlineJsRaw": 0,
+            "inlineJsGzip": 0,
+            "inlineDataRaw": 0,
+            "inlineDataGzip": 0,
+            "htmlRaw": 306,
+            "htmlGzip": 239,
+            "h1InServedHtml": true,
+            "rendered": true,
+            "errors": [],
+            "scripts": [],
+            "otherRequests": [
+              {
+                "url": "/assets/root-Cy85C9lm.css",
+                "type": "Stylesheet",
+                "status": 200
+              }
+            ]
+          }
+        }
+      ],
+      "build": {
+        "command": "react-router build",
+        "medianMs": 583,
+        "runsMs": [
+          583,
+          584,
+          583
+        ],
+        "loadBefore": 7.02,
+        "loadAfter": 7.02
+      }
+    },
+    "astro": {
+      "name": "Astro",
+      "version": "7.5.3",
+      "package": "astro",
+      "related": {
+        "vite": "8.4.6"
+      },
+      "nodeModules": {
+        "mb": 164.1,
+        "kb": 168024,
+        "packagesInstalled": 189,
+        "packagesInLockfile": 283
+      },
+      "page": {
+        "jsFiles": 0,
+        "jsRaw": 0,
+        "jsGzip": 0,
+        "inlineScripts": 0,
+        "inlineJsRaw": 0,
+        "inlineJsGzip": 0,
+        "inlineDataRaw": 0,
+        "inlineDataGzip": 0,
+        "htmlRaw": 374,
+        "htmlGzip": 250,
+        "h1InServedHtml": true,
+        "rendered": true,
+        "errors": [],
+        "scripts": [],
+        "otherRequests": [
+          {
+            "url": "/favicon.svg",
+            "type": "Other",
+            "status": 200
+          }
+        ]
+      },
+      "variants": [],
+      "build": {
+        "command": "astro build",
+        "medianMs": 651,
+        "runsMs": [
+          651,
+          672,
+          621
+        ],
+        "loadBefore": 7.02,
+        "loadAfter": 6.94
+      }
+    },
+    "solidstart": {
+      "name": "SolidStart",
+      "version": "2.2.6",
+      "package": "@solidjs/start",
+      "related": {
+        "solid-js": "1.9.21",
+        "nitro": "3.0.26122300",
+        "vite": "8.4.6"
+      },
+      "nodeModules": {
+        "mb": 99.9,
+        "kb": 102256,
+        "packagesInstalled": 167,
+        "packagesInLockfile": 219
+      },
+      "variants": [],
+      "page": {
+        "jsFiles": 1,
+        "jsRaw": 11880,
+        "jsGzip": 4604,
+        "inlineScripts": 1,
+        "inlineJsRaw": 366,
+        "inlineJsGzip": 274,
+        "inlineDataRaw": 0,
+        "inlineDataGzip": 0,
+        "htmlRaw": 923,
+        "htmlGzip": 583,
+        "h1InServedHtml": true,
+        "rendered": true,
+        "errors": [],
+        "scripts": [
+          {
+            "url": "/_build/assets/entry-client-BaXfeXGW.js",
+            "raw": 11880,
+            "gzip": 4604,
+            "checkedInBrowser": true,
+            "transferred": 12227,
+            "encoding": null
+          }
+        ],
+        "otherRequests": []
+      },
+      "build": {
+        "command": "vite build",
+        "medianMs": 2054,
+        "runsMs": [
+          2054,
+          2067,
+          2035
+        ],
+        "loadBefore": 6.06,
+        "loadAfter": 6.25
+      }
+    },
+    "angular": {
+      "name": "Angular (SSR)",
+      "version": "22.3.4",
+      "package": "@angular/core",
+      "related": {
+        "@angular/ssr": "22.3.2",
+        "@angular/build": "22.3.2"
+      },
+      "nodeModules": {
+        "mb": 317.2,
+        "kb": 324792,
+        "packagesInstalled": 368,
+        "packagesInLockfile": 529
+      },
+      "variants": [],
+      "page": {
+        "jsFiles": 1,
+        "jsRaw": 232517,
+        "jsGzip": 72970,
+        "inlineScripts": 1,
+        "inlineJsRaw": 163,
+        "inlineJsGzip": 128,
+        "inlineDataRaw": 20,
+        "inlineDataGzip": 40,
+        "htmlRaw": 900,
+        "htmlGzip": 531,
+        "h1InServedHtml": true,
+        "rendered": true,
+        "errors": [],
+        "scripts": [
+          {
+            "url": "/main-ED4IBA7M.js",
+            "raw": 232517,
+            "gzip": 72970,
+            "checkedInBrowser": true,
+            "transferred": 232851,
+            "encoding": null
+          }
+        ],
+        "otherRequests": [
+          {
+            "url": "/styles-5INURTSO.css",
+            "type": "Stylesheet",
+            "status": 200
+          }
+        ]
+      },
+      "build": {
+        "command": "ng build",
+        "medianMs": 1895,
+        "runsMs": [
+          1889,
+          1907,
+          1895
+        ],
+        "loadBefore": 6.25,
+        "loadAfter": 5.99
+      }
+    },
+    "vite-react": {
+      "name": "Vite + React (SPA)",
+      "version": "19.3.1",
+      "package": "react",
+      "related": {
+        "vite": "8.4.6"
+      },
+      "nodeModules": {
+        "mb": 98.6,
+        "kb": 100988,
+        "packagesInstalled": 29,
+        "packagesInLockfile": 93
+      },
+      "variants": [],
+      "page": {
+        "jsFiles": 1,
+        "jsRaw": 218422,
+        "jsGzip": 67495,
+        "inlineScripts": 0,
+        "inlineJsRaw": 0,
+        "inlineJsGzip": 0,
+        "inlineDataRaw": 0,
+        "inlineDataGzip": 0,
+        "htmlRaw": 460,
+        "htmlGzip": 295,
+        "h1InServedHtml": false,
+        "rendered": true,
+        "errors": [],
+        "scripts": [
+          {
+            "url": "/assets/index-dBZoemVc.js",
+            "raw": 218422,
+            "gzip": 67495,
+            "checkedInBrowser": true,
+            "transferred": 68086,
+            "encoding": "gzip"
+          }
+        ],
+        "otherRequests": [
+          {
+            "url": "/assets/index-DGNrK5qb.css",
+            "type": "Stylesheet",
+            "status": 200
+          },
+          {
+            "url": "/favicon.svg",
+            "type": "Other",
+            "status": 200
+          }
+        ]
+      },
+      "build": {
+        "command": "tsc -b && vite build",
+        "medianMs": 488,
+        "runsMs": [
+          484,
+          488,
+          490
+        ],
+        "loadBefore": 5.99,
+        "loadAfter": 5.59,
+        "bundleOnly": {
+          "command": "vite build",
+          "medianMs": 418,
+          "runsMs": [
+            418,
+            417,
+            420
+          ]
+        }
+      }
+    },
+    "vite-vue": {
+      "name": "Vite + Vue (SPA)",
+      "version": "3.5.48",
+      "package": "vue",
+      "related": {
+        "vite": "8.4.6"
+      },
+      "nodeModules": {
+        "mb": 83.8,
+        "kb": 85796,
+        "packagesInstalled": 54,
+        "packagesInLockfile": 80
+      },
+      "variants": [],
+      "page": {
+        "jsFiles": 1,
+        "jsRaw": 62693,
+        "jsGzip": 24181,
+        "inlineScripts": 0,
+        "inlineJsRaw": 0,
+        "inlineJsGzip": 0,
+        "inlineDataRaw": 0,
+        "inlineDataGzip": 0,
+        "htmlRaw": 457,
+        "htmlGzip": 292,
+        "h1InServedHtml": false,
+        "rendered": true,
+        "errors": [],
+        "scripts": [
+          {
+            "url": "/assets/index-BDDc9Mfa.js",
+            "raw": 62693,
+            "gzip": 24181,
+            "checkedInBrowser": true,
+            "transferred": 24574,
+            "encoding": "gzip"
+          }
+        ],
+        "otherRequests": [
+          {
+            "url": "/assets/index-CsUDhMuy.css",
+            "type": "Stylesheet",
+            "status": 200
+          },
+          {
+            "url": "/favicon.svg",
+            "type": "Other",
+            "status": 200
+          }
+        ]
+      },
+      "build": {
+        "command": "vue-tsc -b && vite build",
+        "medianMs": 1004,
+        "runsMs": [
+          1003,
+          1004,
+          1006
+        ],
+        "loadBefore": 5.59,
+        "loadAfter": 5.38,
+        "bundleOnly": {
+          "command": "vite build",
+          "medianMs": 426,
+          "runsMs": [
+            426,
+            427,
+            423
+          ]
+        }
+      }
+    }
+  },
+  "date": "2026-12-28",
+  "machine": {
+    "cpu": "Apple M3 Pro",
+    "cores": 11,
+    "ramGB": 18,
+    "os": "darwin 27.0.0 arm64"
+  },
+  "node": "v26.12.1",
+  "npm": "11.20.0",
+  "browser": "Chrome/159.0.8154.113"
+}

@@ -4,6 +4,22 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Website and Blood framework
+
+- New website at `blood/web/site`, written with Kakuzu on Blood. It ships no
+  JavaScript and its content policy refuses scripts.
+- `blood/web/kakuzu`: routes with parameters, `kakuzu.view` templates with
+  contextual escaping, security headers on every response, same-site
+  redirects, and one program that serves, lists routes or exports the site.
+- New icon, two glowing green eyes, used by the site, the README and the
+  Rust docs. The pair in the site footer blinks.
+- `bench/frameworks` measures the JavaScript nine frameworks ship for one
+  heading and one paragraph.
+- `vercel.json` serves the exported site. The previous deployment had no
+  static output, so every page was a 404.
+- Added `SECURITY.md` and `CODE_OF_CONDUCT.md`. The license names
+  Abdoullah Ndao.
+
 ### Accessibility
 
 - `Counter` island (#79): the value is a `role="status"` live region, so a
