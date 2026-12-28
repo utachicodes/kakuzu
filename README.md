@@ -67,8 +67,11 @@ kakuzu dev
 - `app.get("/path", handler)` define a route
 - `c.html(view { ... })` render server HTML
 - `<Counter initial={0} />` interactive island
+- `SessionCookie` / `CsrfConfig` small auth primitives (session-id cookie + CSRF check; no full auth provider)
 
 Full docs: https://kakuzu-vercel.vercel.app/#docs
+
+Auth primitives: [docs/auth.md](docs/auth.md)
 
 ## Benchmarks (local microbenchmarks)
 
