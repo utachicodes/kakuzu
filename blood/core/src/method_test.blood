@@ -1,0 +1,8 @@
+test "method_from_str parses POST" {
+  let m = method_from_str("POST")
+  assert method_eq(m, Method.Post) == true
+}
+
+test "status_text maps 404" {
+  assert seg_eq(status_text(404), "Not Found") == true
+}

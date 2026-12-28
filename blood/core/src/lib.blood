@@ -56,6 +56,32 @@ pub fn route_matches(method: Method, pattern: str, req_method: Method, req_path:
   method_eq(method, req_method) && match_path(pattern, req_path)
 }
 
+pub fn method_from_str(s: str) -> Method {
+  if seg_eq(s, "GET") { return .Get }
+  if seg_eq(s, "POST") { return .Post }
+  if seg_eq(s, "PUT") { return .Put }
+  if seg_eq(s, "PATCH") { return .Patch }
+  if seg_eq(s, "DELETE") { return .Delete }
+  if seg_eq(s, "HEAD") { return .Head }
+  if seg_eq(s, "OPTIONS") { return .Options }
+  .Get
+}
+
+pub fn status_text(code: u16) -> str {
+  if code == 200 { return "OK" }
+  if code == 201 { return "Created" }
+  if code == 204 { return "No Content" }
+  if code == 301 { return "Moved Permanently" }
+  if code == 302 { return "Found" }
+  if code == 400 { return "Bad Request" }
+  if code == 401 { return "Unauthorized" }
+  if code == 403 { return "Forbidden" }
+  if code == 404 { return "Not Found" }
+  if code == 405 { return "Method Not Allowed" }
+  if code == 500 { return "Internal Server Error" }
+  "OK"
+}
+
 pub fn escape_html(input: str) -> str {
   let out = std.bytes.Bytes.new()
   let i: u64 = 0
@@ -71,6 +97,16 @@ pub fn escape_html(input: str) -> str {
     continue(i + 1)
   }
   out.to_str() catch { _ => "" }
+}
+
+pub fn seg_eq(a: str, b: str) -> bool {
+  if a.len() != b.len() { return false }
+  loop (i: u64 = 0) {
+    if i >= a.len() { return true }
+    if a.byte(i) != b.byte(i) { return false }
+    continue(i + 1)
+  }
+  false
 }
 
 fn seg_end(s: str, start: u64) -> u64 {
