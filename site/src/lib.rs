@@ -679,7 +679,7 @@ pub fn components_page() -> Element {
         gallery_section(
             "Dialog",
             html! {
-                <Dialog id="demo-dialog">
+                <Dialog id="demo-dialog" label="Demo dialog">
                     <p>{"Native dialog content. Open it with showModal()."}</p>
                 </Dialog>
             },
