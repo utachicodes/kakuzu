@@ -1,0 +1,8 @@
+fn home(_req: Request) -> Response {
+  html("<h1>ok</h1>")
+}
+
+test "dispatch function" {
+  let r = home(request(Method.Get, "/", ""))
+  assert r.status == 200
+}

@@ -1,0 +1,5 @@
+pub fn main() -> u8 {
+  // Scaffold: real HTTP adapter lands after pkg/http lock is working.
+  // Security defaults and PQ TLS plan: ../../docs/blood-security-pq.md
+  0
+}

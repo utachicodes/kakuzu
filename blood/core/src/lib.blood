@@ -1,0 +1,115 @@
+pub enum Method {
+  Get,
+  Post,
+  Put,
+  Patch,
+  Delete,
+  Head,
+  Options,
+}
+
+pub struct Response {
+  pub status: u16,
+  pub content_type: str,
+  pub body: str,
+}
+
+pub struct Request {
+  pub method: Method,
+  pub path: str,
+  pub body: str,
+}
+
+pub fn request(move method: Method, move path: str, move body: str) -> Request {
+  Request { method: method, path: path, body: body }
+}
+
+pub fn text(move body: str) -> Response {
+  Response { status: 200, content_type: "text/plain; charset=utf-8", body: body }
+}
+
+pub fn html(move body: str) -> Response {
+  Response { status: 200, content_type: "text/html; charset=utf-8", body: body }
+}
+
+pub fn json(move body: str) -> Response {
+  Response { status: 200, content_type: "application/json; charset=utf-8", body: body }
+}
+
+pub fn not_found() -> Response {
+  Response { status: 404, content_type: "text/plain; charset=utf-8", body: "Not Found" }
+}
+
+pub fn method_eq(a: Method, b: Method) -> bool {
+  match a {
+    .Get => match b { .Get => true, _ => false },
+    .Post => match b { .Post => true, _ => false },
+    .Put => match b { .Put => true, _ => false },
+    .Patch => match b { .Patch => true, _ => false },
+    .Delete => match b { .Delete => true, _ => false },
+    .Head => match b { .Head => true, _ => false },
+    .Options => match b { .Options => true, _ => false },
+  }
+}
+
+pub fn route_matches(method: Method, pattern: str, req_method: Method, req_path: str) -> bool {
+  method_eq(method, req_method) && match_path(pattern, req_path)
+}
+
+pub fn escape_html(input: str) -> str {
+  let out = std.bytes.Bytes.new()
+  let i: u64 = 0
+  loop (i: u64 = 0) {
+    if i >= input.len() { break }
+    let c = input.byte(i)
+    if c == 38 { out.push_str("&amp;") }
+    else if c == 60 { out.push_str("&lt;") }
+    else if c == 62 { out.push_str("&gt;") }
+    else if c == 34 { out.push_str("&quot;") }
+    else if c == 39 { out.push_str("&#39;") }
+    else { out.push_byte(c) }
+    continue(i + 1)
+  }
+  out.to_str() catch { _ => "" }
+}
+
+fn seg_end(s: str, start: u64) -> u64 {
+  loop (i: u64 = start) {
+    if i >= s.len() { return i }
+    if s.byte(i) == 47 { return i }
+    continue(i + 1)
+  }
+  start
+}
+
+pub fn match_path(pattern: str, path: str) -> bool {
+  loop (pi: u64 = 0, si: u64 = 0) {
+    let p_done = pi >= pattern.len()
+    let s_done = si >= path.len()
+    if p_done && s_done { return true }
+    if p_done || s_done { return false }
+
+    let pend = seg_end(pattern, pi)
+    let send = seg_end(path, si)
+
+    let pseg_len = pend - pi
+    let sseg_len = send - si
+    let param = pseg_len > 0 && pattern.byte(pi) == 58
+    if param {
+      if sseg_len == 0 { return false }
+    } else {
+      if pseg_len != sseg_len { return false }
+      loop (j: u64 = 0) {
+        if j >= pseg_len { break }
+        if pattern.byte(pi + j) != path.byte(si + j) { return false }
+        continue(j + 1)
+      }
+    }
+
+    let next_p = if pend < pattern.len() { pend + 1 } else { pend }
+    let next_s = if send < path.len() { send + 1 } else { send }
+    continue(next_p, next_s)
+  }
+  false
+}
+
