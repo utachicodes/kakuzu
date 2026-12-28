@@ -12,17 +12,27 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--api" => template = Template::Api,
             "--fullstack" => template = Template::Fullstack,
             "--force" => force = true,
-            other if other.starts_with("--") => {
-                return Err(format!("unknown flag '{other}' for kakuzu new"));
+            "--help" | "-h" => {
+                print!("{}", crate::NEW_USAGE);
+                return Ok(());
+            }
+            other if other.starts_with('-') => {
+                return Err(format!(
+                    "unknown flag '{other}' for 'kakuzu new'\n\n{}",
+                    crate::NEW_USAGE
+                ));
             }
             other if name.is_none() => name = Some(other.to_string()),
-            other => return Err(format!("unexpected argument '{other}'")),
+            other => {
+                return Err(format!(
+                    "unexpected argument '{other}'\n\n{}",
+                    crate::NEW_USAGE
+                ));
+            }
         }
     }
 
-    let name = name.ok_or_else(|| {
-        "missing project name: kakuzu new <name> [--api | --fullstack]".to_string()
-    })?;
+    let name = name.ok_or_else(|| format!("missing project name\n\n{}", crate::NEW_USAGE))?;
     scaffold(&name, template, force)
 }
 
