@@ -1,0 +1,10 @@
+test "parse method and path" {
+  assert seg_eq(parse_method("GET /health HTTP/1.1"), "GET") == true
+  assert seg_eq(parse_path("GET /health HTTP/1.1"), "/health") == true
+}
+
+test "format response includes status and body" {
+  let r = format_response(404, "text/plain; charset=utf-8", "Not Found");
+  assert r.contains("404 Not Found") == true
+  assert r.contains("Content-Length: 9") == true
+}

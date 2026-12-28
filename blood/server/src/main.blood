@@ -1,5 +1,124 @@
+pub fn status_text(code: u16) -> str {
+  if code == 200 { return "OK" }
+  if code == 201 { return "Created" }
+  if code == 204 { return "No Content" }
+  if code == 400 { return "Bad Request" }
+  if code == 404 { return "Not Found" }
+  if code == 405 { return "Method Not Allowed" }
+  if code == 500 { return "Internal Server Error" }
+  "OK"
+}
+
+fn seg_end(s: str, start: u64) -> u64 {
+  loop (i: u64 = start) {
+    if i >= s.len() { return i }
+    if s.byte(i) == 32 { return i }
+    continue(i + 1)
+  }
+  start
+}
+
+pub fn parse_method(line: str) -> str {
+  let end = seg_end(line, 0);
+  line[0..end]
+}
+
+pub fn seg_eq(a: str, b: str) -> bool {
+  if a.len() != b.len() { return false }
+  loop (i: u64 = 0) {
+    if i >= a.len() { return true }
+    if a.byte(i) != b.byte(i) { return false }
+    continue(i + 1)
+  }
+  false
+}
+
+pub fn contains(hay: str, needle: str) -> bool {
+  if needle.len() == 0 { return true }
+  if needle.len() > hay.len() { return false }
+  let limit = hay.len() - needle.len();
+  loop (i: u64 = 0) {
+    if i > limit { return false }
+    if seg_eq_at(hay, i, needle) { return true }
+    continue(i + 1)
+  }
+  false
+}
+
+fn seg_eq_at(hay: str, start: u64, needle: str) -> bool {
+  loop (j: u64 = 0) {
+    if j >= needle.len() { return true }
+    if hay.byte(start + j) != needle.byte(j) { return false }
+    continue(j + 1)
+  }
+  false
+}
+
+pub fn parse_path(line: str) -> str {
+  let m_end = seg_end(line, 0);
+  if m_end >= line.len() { return "/" }
+  let start = m_end + 1;
+  let p_end = seg_end(line, start);
+  if p_end <= start { return "/" }
+  line[start..p_end]
+}
+
+pub fn format_response(status: u16, content_type: str, body: str) -> str {
+  let out = std.bytes.Bytes.new();
+  out.push_str("HTTP/1.1 ");
+  out.push_str(int_to_str(status));
+  out.push_str(" ");
+  out.push_str(status_text(status));
+  out.push_str("\r\nContent-Type: ");
+  out.push_str(content_type);
+  out.push_str("\r\nContent-Length: ");
+  out.push_str(u64_to_str(body.len()));
+  out.push_str("\r\nConnection: close\r\n\r\n");
+  out.push_str(body);
+  out.to_str() catch { _ => "" }
+}
+
+fn int_to_str(n: u16) -> str {
+  if n == 0 { return "0" }
+  let out = std.bytes.Bytes.new();
+  let digits = std.bytes.Bytes.new();
+  loop (v: u16 = n) {
+    if v == 0 { break }
+    let d = v % 10;
+    digits.push_byte(48u8 + d.to_u8());
+    continue(v / 10)
+  }
+  loop (i: u64 = digits.len()) {
+    if i == 0 { break }
+    let j = i - 1;
+    out.push_byte(digits.byte(j));
+    continue(j)
+  }
+  out.to_str() catch { _ => "" }
+}
+
+fn u64_to_str(n: u64) -> str {
+  if n == 0 { return "0" }
+  let digits = std.bytes.Bytes.new();
+  loop (v: u64 = n) {
+    if v == 0 { break }
+    let d = (v % 10).to_u8();
+    digits.push_byte(48 + d);
+    continue(v / 10)
+  }
+  let out = std.bytes.Bytes.new();
+  loop (i: u64 = digits.len()) {
+    if i == 0 { break }
+    let j = i - 1;
+    out.push_byte(digits.byte(j));
+    continue(j)
+  }
+  out.to_str() catch { _ => "" }
+}
+
 pub fn main() -> u8 {
-  // Scaffold: real HTTP adapter lands after pkg/http lock is working.
+  // Scaffold: real socket listen lands after pkg/http lock is working.
+  // This package currently provides pure HTTP parsing/formatting helpers.
   // Security defaults and PQ TLS plan: ../../docs/blood-security-pq.md
   0
 }

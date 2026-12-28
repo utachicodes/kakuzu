@@ -4,6 +4,8 @@ Kakuzu is a fullstack Rust web framework for developers coming from Hono, Expres
 
 Status: Phases 1 to 5 are done, and Phase 6 is partially done. Phase 6 shipped: benchmarks vs Axum and Actix-web, migration guides, rust-concepts guide, and the release checklist (PR #52, #56), plus the marketing home page (PR #49), the live components gallery (PR #53, closing #41), the getting-started page (PR #54), and the docs landing page (PR #55, closing #45). Outstanding: the #44 release itself (including crates.io publishing). There is no published crate yet, so run it from a clone: `cargo run --example hello`, `cargo run --example fullstack`, or `cargo run --example realtime`.
 
+Blood-native core work is in progress under `blood/` (scaffold, not feature-parity). Users install Kakuzu only; they do not install Blood separately.
+
 ## Quick start
 
 ```rust
