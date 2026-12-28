@@ -12,7 +12,8 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   contextual escaping, security headers on every response, same-site
   redirects, and one program that serves, lists routes or exports the site.
 - New icon, two glowing green eyes, used by the site, the README and the
-  Rust docs. The pair in the site footer blinks.
+  Rust docs. The pair in the site footer
+  blinks and follows the cursor, in CSS alone.
 - `bench/frameworks` measures the JavaScript nine frameworks ship for one
   heading and one paragraph.
 - `vercel.json` serves the exported site. The previous deployment had no

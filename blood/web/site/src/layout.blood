@@ -34,10 +34,11 @@ pub fn layout(title: str, about: str, body: kakuzu.Html) -> kakuzu.Response {
         </main>
         <footer class="night foot">
         ${snow()}
+        ${watch()}
         <div class="wrap foot-grid">
         <div>
         <p class="foot-line">You scrolled the whole page and nothing hydrated.</p>
-        <p>Kakuzu is MIT licensed and early pre-alpha. This site is a Kakuzu app. <a href="$REPO/tree/main/blood/web/site">Read its source</a>.</p>
+        <p>Kakuzu is MIT licensed, early pre-alpha and built on <a href="https://blood-lang.org">Blood</a>. This site is a Kakuzu app. <a href="$REPO/tree/main/blood/web/site">Read its source</a>.</p>
         </div>
         ${eyes()}
         </div>
@@ -51,6 +52,15 @@ pub fn layout(title: str, about: str, body: kakuzu.Html) -> kakuzu.Response {
 pub fn snow() -> kakuzu.Html {
     kakuzu.view"""
         <div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
+        """
+}
+
+/// An invisible 12 by 6 grid behind the footer. CSS sees which cell the cursor is in and turns the eyes to it.
+priv fn watch() -> kakuzu.Html {
+    let cells: Vec<kakuzu.Html> = []
+    for _i in 0..72 { cells.push(kakuzu.view"<i></i>") }
+    kakuzu.view"""
+        <div class="watch" aria-hidden="true">$cells</div>
         """
 }
 
