@@ -3,12 +3,14 @@
 ```sh
 blood run     # http://localhost:3000
 blood test
+blood run -- check    # also tries every query a page runs
 ```
 
 - `src/main.blood`: routes
 - `src/pages.blood`: pages
+- `src/notes.blood`: a form, a table and a list
 - `public/site.css`: the look. Files here are served only when `main.blood` names them.
-- `app.db`: accounts, created on first start. Back it up. Do not commit it.
+- `app.db`: accounts and notes, created on first start. Back it up. Do not commit it.
 
 To ship it, run `blood build -o ./starter-app --release`. Copy the program and `public/` to the
 server, start it there with `PORT` set, and put a proxy that does HTTPS, such as Caddy, in front.

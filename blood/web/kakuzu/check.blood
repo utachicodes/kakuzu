@@ -167,10 +167,25 @@ pub fn App.check_page(a: App, path: str, answer: Response) -> Vec<Fault> {
 }
 
 priv fn App.note(a: App, path: str, answer: Response, mut out: Vec<Fault>) {
-    if !answer.location.is_empty() || !answer.content_type.starts_with("text/html") { return }
+    if answer.task() is .NotFound || !answer.location.is_empty() || !answer.content_type.starts_with("text/html") { return }
+    if !(answer.task() is .Nothing) { return a.note(path, empty_handed(answer), mut out) }
     let page = std.text.from_utf8_slice(answer.body) catch { _ => "" }
     for what in a.faults(path, page) {
         let fault = Fault { page: path.clone(), what: what.clone() }
         if !out.contains(fault) { out.push(fault) }
+    }
+}
+
+/// What a page shows when its queries find nothing. `./app check` also runs the queries.
+priv fn empty_handed(answer: Response) -> Response {
+    match answer.task() {
+        .ReadOne { next, asked, .. } => { let run = next; run(move asked.clone(), Rows {}) }
+        .Read { queries, next, asked } => {
+            let none: Vec<Rows> = []
+            for _q in queries { none.push(Rows {}) }
+            let run = next
+            run(move asked.clone(), move none)
+        }
+        _ => redirect("/")
     }
 }

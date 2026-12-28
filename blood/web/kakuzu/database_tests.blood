@@ -1,0 +1,81 @@
+/// In their own file so that apps using Kakuzu do not run them: they open real host services.
+namespace kakuzu
+
+priv fn list(move r: Request) -> Response { read(kakuzu.sql"select id, title from notes where owner = ${r.me()}", listed, r) }
+priv fn listed(move r: Request, move found: Rows) -> Response {
+    page(kakuzu.view"<html lang=\"en\"><title>n</title><h1>${found.text(0, "title")}</h1></html>")
+}
+priv fn misnamed(move r: Request, move found: Rows) -> Response {
+    page(kakuzu.view"<html lang=\"en\"><title>n</title><h1>${found.text(0, "titel")}</h1></html>")
+}
+
+priv fn notes_app() -> App {
+    let a = app()
+    a.step("create table notes (id integer primary key, owner integer not null references kakuzu_users(id), title text not null, unique (owner, title))")
+    a.get("/notes", list)
+    a
+}
+
+priv fn why(a: App, mut d: bsqlite.Database) -> str needs { std.sys.Fs } { try { a.run_steps(mut d)?; "" } catch { e => e.why } }
+
+test "steps run once, in order, and an edited one is refused" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        let a = notes_app()
+        assert why(a, mut d) == ""
+        assert why(a, mut d) == ""
+        a.step("alter table notes add column done integer not null default 0")
+        assert why(a, mut d) == ""
+        assert why(notes_app(), mut d).contains("older version")
+        let edited = app()
+        edited.step("create table other (id integer)")
+        edited.step("select 1")
+        assert why(edited, mut d).contains("step 1 was edited")
+        a.step("create table half (id integer)")
+        a.step("create tabel oops (id integer)")
+        assert why(a, mut d).contains("step 4: SQL error near")
+        assert run_read(mut d, kakuzu.sql"select count(*) as n from kakuzu_steps")?.int(0, "n") == 3
+    }
+}
+
+test "changes are all or nothing" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        notes_app().run_steps(mut d)?
+        let _ = d.exec("insert into kakuzu_users (id, email, password, created) values (1, 'a@b.c', 'x', 0)")?
+        let nasty = "'); drop table notes; --"
+        let add = kakuzu.sql"insert into notes (owner, title) values (${1i64}, $nasty)"
+        assert run_write(mut d, [add.clone()])? == .Done
+        assert run_write(mut d, [kakuzu.sql"insert into notes (owner, title) values (${1i64}, ${"new"})", add.clone()])? == .Taken
+        let found = run_read(mut d, kakuzu.sql"select title from notes")?
+        assert found.len() == 1 && found.text(0, "title") == nasty
+        let nobody = try { let _ = run_write(mut d, [kakuzu.sql"insert into notes (owner, title) values (${9i64}, ${"secret"})"])?; "" } catch { e => e.why }
+        assert !nobody.is_empty() && !nobody.contains("secret")
+        let sneaky = try { let _ = run_read(mut d, kakuzu.sql"delete from notes")?; "" } catch { e => e.why }
+        assert sneaky.contains("takes one select")
+        assert run_read(mut d, kakuzu.sql"select title from notes")?.len() == 1
+    }
+}
+
+test "check runs the queries behind the pages" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        let a = notes_app()
+        a.run_steps(mut d)?
+        assert a.check_queries(mut d) == []
+        a.get("/typo/{id}", { move r => read(kakuzu.sql"select titel from notes where id = ${r.param(0)}", listed, r) })
+        a.get("/column", { move r => read(kakuzu.sql"select title from notes", misnamed, r) })
+        a.get("/quoted", { move r => read(kakuzu.sql"select title from notes where title = '${r.param(0)}'", listed, r) })
+        let faults = a.check_queries(mut d)
+        assert faults.len() == 3
+        assert faults[0].page == "/typo/{id}" && faults[0].what.contains("titel")
+        assert faults[1].what.contains("\"titel\", which its query does not select")
+        assert faults[2].what.contains("inside quotes")
+    }
+}

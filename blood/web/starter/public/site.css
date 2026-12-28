@@ -10,11 +10,23 @@ h1 { margin: 0 0 1.25rem; font-size: clamp(2rem, 7vw, 3.25rem); line-height: 1.0
 a, .link { color: inherit; text-underline-offset: .2em }
 li { margin-block: .5rem }
 code { padding: .1em .35em; border-radius: 4px; background: var(--soft); font-size: .92em }
-.card { display: grid; gap: 1.1rem; max-width: 26rem; margin-block: 1.5rem }
-.card label { display: grid; gap: .35rem; font-weight: 600 }
-input { width: 100%; min-height: 46px; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit }
-.button { display: inline-flex; justify-content: center; align-items: center; min-height: 46px; padding: .5rem 1.25rem; border: 0; border-radius: 8px; background: var(--go); color: #fff; font: 650 1rem/1.2 system-ui, sans-serif; text-decoration: none; cursor: pointer }
-.button:hover { filter: brightness(1.12) }
+.card, .form { display: grid; gap: 1.1rem; max-width: 26rem; margin-block: 1.5rem }
+.card label, .field { display: grid; gap: .35rem; font-weight: 600 }
+.field { font-weight: 400 }
+.field label { font-weight: 600 }
+.tick { grid-template-columns: auto 1fr; align-items: center }
+.tick input { width: 1.4rem; min-height: 1.4rem }
+.tick p { grid-column: 1 / -1 }
+.help, .error { margin: 0; font-size: .95rem }
+.error { color: var(--bad); font-weight: 600 }
+[aria-invalid] { border-color: var(--bad); border-width: 2px }
+.notes { padding: 0; list-style: none }
+.notes li { padding-block: 1.1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+.notes h2 { margin: 0; font-size: 1.2rem }
+.notes p { margin: .3rem 0; white-space: pre-wrap }
+input, select, textarea { width: 100%; min-height: 46px; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit }
+.button, .form button { display: inline-flex; justify-content: center; align-items: center; min-height: 46px; padding: .5rem 1.25rem; border: 0; border-radius: 8px; background: var(--go); color: #fff; font: 650 1rem/1.2 system-ui, sans-serif; text-decoration: none; cursor: pointer }
+.button:hover, .form button:hover { filter: brightness(1.12) }
 .link { padding: 0; border: 0; background: none; font: inherit; text-decoration: underline; cursor: pointer }
 .problem { padding: .7rem 1rem; border-left: 4px solid; color: var(--bad); font-weight: 600 }
 :focus-visible { outline: 3px solid var(--go); outline-offset: 3px }

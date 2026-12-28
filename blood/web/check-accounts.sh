@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the starter app and uses it over HTTP: once as a visitor, once as an attacker.
+# Runs the starter app and uses its accounts and notes over HTTP: once as a visitor, once as an attacker.
 set -eu
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
@@ -48,9 +48,34 @@ is "change password" "$(post /account "$two" --data-urlencode current=correct-ho
 three=$(cat "$tmp/cookie")
 is "other device signed out" "$(get /account "$one")" 303
 is "old session replaced" "$(get /account "$two")" 303
+is "notes need a user" "$(get /notes '')" 303
+is "nobody can post one signed out" "$(post /notes '' -d title=x)" "303 /login"
+is "save a note" "$(post /notes "$three" --data-urlencode "title='); drop table notes; --" --data-urlencode "body=<script>alert(1)</script>")" "303 /notes"
+is "notes page opens" "$(get /notes "$three")" 200
+is "SQL in a note is only text" "$(grep -c "drop table notes; --</h2>" "$tmp/body")" 1
+is "a script in a note is only text" "$(grep -c '<script' "$tmp/body" || true)" 0
+is "same title again" "$(post /notes "$three" --data-urlencode "title='); drop table notes; --" --data-urlencode "body=keep me")" "422 "
+is "it says why and keeps the text" "$(grep -cE 'already have a note|keep me' "$tmp/body")" 2
+is "no title" "$(post /notes "$three" -d 'title=+&body=kept')" "422 "
+is "that keeps the text too" "$(grep -c '^kept</textarea>' "$tmp/body")" 1
+is "a title over the limit" "$(post /notes "$three" -d "title=$(printf '%081d' 0)")" "422 "
+is "note from another site" "$(SITE=cross-site post /notes "$three" -d title=x)" "403 "
+is "a link cannot delete" "$(get /notes/1/delete "$three")" 405
+post /signup '' $(form eve@example.com correct-horse-battery) > /dev/null; eve=$(cat "$tmp/cookie")
+get /notes "$eve" > /dev/null
+is "someone else sees no notes" "$(grep -c 'No notes yet' "$tmp/body")" 1
+post /notes/1/delete "$eve" -d '' > /dev/null
+post /notes/1%20or%201=1/delete "$eve" -d '' > /dev/null
+get /notes "$three" > /dev/null
+is "and cannot delete them" "$(grep -c "drop table notes; --</h2>" "$tmp/body")" 1
 kill "$pid"; wait "$pid" 2>/dev/null || true
 start
 is "session survives a restart" "$(get /account "$three")" 200
+get /notes "$three" > /dev/null
+is "and so does the note" "$(grep -c "drop table notes; --</h2>" "$tmp/body")" 1
+is "delete it" "$(post /notes/1/delete "$three" -d '')" "303 /notes"
+get /notes "$three" > /dev/null
+is "it is gone" "$(grep -c 'No notes yet' "$tmp/body")" 1
 is "sign out" "$(post /signout "$three" -d '')" "303 /"
 is "signed-out session is dead" "$(get /account "$three")" 303
 for _ in 1 2 3 4 5 6 7 8 9 10; do post /login '' $(form ada@example.com wrong-horse-battery) > "$tmp/last"; done
@@ -58,5 +83,7 @@ is "guessing is stopped" "$(cat "$tmp/last")" "303 /login?problem=wait"
 is "even with the right password" "$(post /login '' $(form ada@example.com brand-new-battery))" "303 /login?problem=wait"
 is "database holds no password or session" "$(cat "$tmp"/app.db* | grep -acE "battery|$three" || true)" 0
 is "database is private to its owner" "$(ls -l "$tmp"/app.db* | cut -c1-10 | sort -u)" "-rw-------"
+is "check runs the queries" "$(cd "$tmp" && "$STARTER_BIN" check 2>&1)" "Every page is fine."
+is "export refuses pages with data" "$(cd "$tmp" && "$STARTER_BIN" export out 2>&1 | grep -c 'cannot become a file')" 1
 is "nothing logged" "$(grep -vc 'http://localhost' "$tmp/log" || true)" 0
 exit $bad

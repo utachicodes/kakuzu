@@ -1,0 +1,158 @@
+/// Forms from one definition: the HTML, the browser's own checks, the server's checks and the messages.
+namespace kakuzu
+
+priv enum Kind { Text, Email, Number { low: i64, high: i64 }, Long, Choice(Vec<str>), Tick }
+
+/// One field. Start with `field("title", "Title")` and add what is true of it.
+pub struct Field {
+    priv name: str
+    priv label: str
+    priv kind: Kind = .Text
+    priv needed: bool = false
+    priv most: u64 = 200
+    priv start: str = ""
+    priv note: str = ""
+}
+
+/// A line of text, at most 200 characters unless `max` says otherwise.
+pub fn field(name: str, label: str) -> Field { Field { name: name.clone(), label: label.clone() } }
+
+pub fn Field.required(move f: Field) -> Field { Field { needed: true, ..f } }
+pub fn Field.max(move f: Field, characters: u64) -> Field { Field { most: characters, ..f } }
+/// What the field holds before anyone types, such as the saved value on an edit page.
+pub fn Field.value(move f: Field, now: str) -> Field { Field { start: now.clone(), ..f } }
+/// A line of help under the field.
+pub fn Field.help(move f: Field, note: str) -> Field { Field { note: note.clone(), ..f } }
+pub fn Field.email(move f: Field) -> Field { Field { kind: .Email, most: 254, ..f } }
+/// A whole number from `low` to `high`, both included.
+pub fn Field.number(move f: Field, low: i64, high: i64) -> Field { Field { kind: .Number { low, high }, ..f } }
+/// Several lines of text, at most 5,000 characters unless `max` comes after it.
+pub fn Field.long(move f: Field) -> Field { Field { kind: .Long, most: 5000, ..f } }
+/// One of these and nothing else.
+pub fn Field.choice(move f: Field, options: Vec<str>) -> Field { Field { kind: .Choice(options.clone()), ..f } }
+/// A checkbox. Read it with `r.ticked(name)`.
+pub fn Field.tick(move f: Field) -> Field { Field { kind: .Tick, ..f } }
+
+priv fn letters(s: str) -> u64 {
+    let n = 0u64
+    for i in 0..s.len() { if s.byte(i) & 0xC0 != 0x80 { n = n + 1 } }
+    n
+}
+
+/// Why this value cannot be accepted, in words for the person who typed it.
+priv fn Field.refuse(f: Field, typed: str) -> Option<str> {
+    if typed.trim().is_empty() {
+        if !f.needed { return .None }
+        return .Some(match f.kind { .Tick => "Tick this to go on.", .Choice(_) => "Choose one.", _ => "Fill this in." })
+    }
+    if typed.contains("\0") { return .Some("This has a character that cannot be saved.") }
+    match f.kind {
+        .Number { low, high } => {
+            let n = std.num.parse_i64(typed.trim()) catch { _ => return .Some("Use a whole number.") }
+            if n < low || n > high { return .Some("Use a number from $low to $high.") }
+        }
+        .Choice(options) => { if !options.contains(typed) { return .Some("Choose one of the options.") } }
+        .Email => { if clean_email(typed).is_none() { return .Some("Use an email address, like ada@example.com.") } }
+        .Tick => {}
+        _ => {}
+    }
+    let n = letters(typed)
+    if n > f.most { return .Some("Use at most ${f.most} characters. This has $n.") }
+    .None
+}
+
+/// Checks what was submitted. Then ask `r.ok()`, and show the same page again when it is not.
+pub fn Request.validate(move r: Request, fields: Vec<Field>) -> Request {
+    let errors: Vec<(str, str)> = []
+    for f in fields { if f.refuse(r.form(f.name)) is .Some(why) { errors.push((f.name.clone(), why)) } }
+    Request { errors: move errors, ..r }
+}
+
+/// Adds an error only you can know about, such as a name that is taken.
+pub fn Request.refuse(move r: Request, name: str, why: str) -> Request {
+    let errors = r.errors.clone()
+    errors.push((name.clone(), why.clone()))
+    Request { errors: move errors, ..r }
+}
+
+pub fn Request.ok(r: Request) -> bool { r.errors.is_empty() }
+
+/// The message for one field. Empty when it is fine.
+pub fn Request.error(r: Request, name: str) -> str {
+    for e in r.errors { if e.0 == name { return e.1.clone() } }
+    ""
+}
+
+/// A submitted whole number. 0 when it is missing or is not one.
+pub fn Request.number(r: Request, name: str) -> i64 { std.num.parse_i64(r.form(name).trim()) catch { _ => 0 } }
+pub fn Request.ticked(r: Request, name: str) -> bool { !r.form(name).is_empty() }
+
+/// The whole form. After a refused submit it holds what was typed, says what is wrong next to each
+/// field, and puts the cursor in the first one to fix.
+pub fn form(r: Request, action: str, fields: Vec<Field>, button: str) -> Html {
+    let b = html.Buffer.new()
+    b.open("form", [("method", "post"), ("action", action.clone()), ("class", "form")])
+    let focused = false
+    for f in fields {
+        let why = r.error(f.name)
+        let focus = !why.is_empty() && !focused
+        if focus { focused = true }
+        draw(mut b, f, if r.ok() { f.start.clone() } else { r.form(f.name) }, why, focus)
+    }
+    b.element("button", [], button)
+    b.close("form")
+    trusted(b.to_str())
+}
+
+priv fn draw(mut b: html.Buffer, f: Field, now: str, why: str, focus: bool) {
+    let id = "field-${f.name}"
+    let attrs: Vec<(str, str)> = [("id", id.clone()), ("name", f.name.clone())]
+    if f.needed { attrs.push(("required", "")) }
+    if focus { attrs.push(("autofocus", "")) }
+    let about = ""
+    if !why.is_empty() { attrs.push(("aria-invalid", "true")); about = "$id-error" }
+    if !f.note.is_empty() { about = if about.is_empty() { "$id-help" } else { "$about $id-help" } }
+    if !about.is_empty() { attrs.push(("aria-describedby", about)) }
+    b.open("div", [("class", if f.kind is .Tick { "field tick" } else { "field" })])
+    b.element("label", [("for", id.clone())], f.label)
+    match f.kind {
+        .Long => {
+            attrs.push(("maxlength", "${f.most}"))
+            attrs.push(("rows", "5"))
+            b.open("textarea", attrs)
+            // A browser drops one line break right after the tag, so give it one to drop.
+            b.text("\n$now")
+            b.close("textarea")
+        }
+        .Choice(options) => {
+            b.open("select", attrs)
+            b.element("option", [("value", "")], "Choose")
+            for o in options {
+                if o == now { b.element("option", [("value", o.clone()), ("selected", "")], o) } else { b.element("option", [("value", o.clone())], o) }
+            }
+            b.close("select")
+        }
+        .Tick => {
+            attrs.push(("type", "checkbox"))
+            attrs.push(("value", "yes"))
+            if !now.is_empty() { attrs.push(("checked", "")) }
+            b.void_element("input", attrs)
+        }
+        .Number { low, high } => {
+            attrs.push(("type", "number"))
+            attrs.push(("min", "$low"))
+            attrs.push(("max", "$high"))
+            attrs.push(("value", now.clone()))
+            b.void_element("input", attrs)
+        }
+        _ => {
+            attrs.push(("type", if f.kind is .Email { "email" } else { "text" }))
+            attrs.push(("maxlength", "${f.most}"))
+            attrs.push(("value", now.clone()))
+            b.void_element("input", attrs)
+        }
+    }
+    if !f.note.is_empty() { b.element("p", [("id", "$id-help"), ("class", "help")], f.note) }
+    if !why.is_empty() { b.element("p", [("id", "$id-error"), ("class", "error")], why) }
+    b.close("div")
+}

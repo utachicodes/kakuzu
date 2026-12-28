@@ -1,0 +1,138 @@
+/// SQL that cannot be injected into: `kakuzu.sql"select title from notes where owner = $id"`.
+/// Every hole becomes a parameter. The value never becomes part of the statement.
+namespace kakuzu
+
+pub struct Sql {
+    priv text: str
+    priv values: Vec<bsqlite.OwnedVal> = []
+    /// Why it cannot run. Empty when it can.
+    priv wrong: str = ""
+}
+
+fn statement(move text: str, move values: Vec<bsqlite.OwnedVal>, move wrong: str) -> Sql { Sql { text, values, wrong } }
+
+/// What a hole accepts: text, numbers, true or false, and `Option` for null.
+pub trait Param { fn to_param(v: Self) -> bsqlite.OwnedVal }
+
+impl Param for str { fn to_param(v: str) -> bsqlite.OwnedVal { .Text(std.bytes.of_str(v)) } }
+impl Param for i64 { fn to_param(v: i64) -> bsqlite.OwnedVal { .Int(v) } }
+impl Param for bool { fn to_param(v: bool) -> bsqlite.OwnedVal { .Int(if v { 1 } else { 0 }) } }
+impl<T: Param> Param for Option<T> {
+    fn to_param(v: Option<T>) -> bsqlite.OwnedVal { match v { .Some(x) => x.to_param(), .None => .Null } }
+}
+
+/// The words of a statement outside quotes and comments, in lower case.
+priv fn words_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let word = ""
+    let i = 0u64
+    let n = text.len()
+    while i < n {
+        let b = text.byte(i)
+        if b == '\'' || b == '"' || b == '`' || b == '[' {
+            let end = if b == '[' { ']' } else { b }
+            i = i + 1
+            while i < n && text.byte(i) != end { i = i + 1 }
+        } else if text[i..n].starts_with("--") {
+            while i < n && text.byte(i) != '\n' { i = i + 1 }
+        } else if text[i..n].starts_with("/*") {
+            while i < n && !text[i..n].starts_with("*/") { i = i + 1 }
+        } else if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' {
+            let from = i
+            while i < n && ((text.byte(i) >= 'a' && text.byte(i) <= 'z') || (text.byte(i) >= 'A' && text.byte(i) <= 'Z') || (text.byte(i) >= '0' && text.byte(i) <= '9') || text.byte(i) == '_') { i = i + 1 }
+            out.push(std.text.ascii_lower_str(text[from..i].clone()))
+            continue
+        } else if b == ';' {
+            out.push(";")
+        }
+        i = i + 1
+    }
+    out
+}
+
+/// True for a statement that only reads. Pages may run these. Everything else needs `write`.
+fn Sql.only_reads(q: Sql) -> bool {
+    let words = words_of(q.text)
+    if words.is_empty() || (words[0] != "select" && words[0] != "with") { return false }
+    for i in 0..words.len() { if words[i] == ";" && i + 1 < words.len() { return false } }
+    for w in words { if w == "insert" || w == "update" || w == "delete" || w == "replace" && words[0] == "with" { return false } }
+    true
+}
+
+/// What a query found. Read a cell by row number and column name.
+pub struct Rows {
+    priv columns: Vec<str> = []
+    priv cells: Vec<Vec<bsqlite.OwnedVal>> = []
+}
+
+/// Rows for a test: `kakuzu.rows(["title"], [["Milk"], ["Eggs"]])`.
+pub fn rows(columns: Vec<str>, cells: Vec<Vec<str>>) -> Rows {
+    let out: Vec<Vec<bsqlite.OwnedVal>> = []
+    for line in cells {
+        let row: Vec<bsqlite.OwnedVal> = []
+        for c in line { row.push(c.to_param()) }
+        out.push(move row)
+    }
+    Rows { columns: columns.clone(), cells: move out }
+}
+
+pub fn Rows.len(r: Rows) -> u64 { r.cells.len() }
+pub fn Rows.is_empty(r: Rows) -> bool { r.cells.is_empty() }
+
+priv fn Rows.cell(r: Rows, row: u64, column: str) -> Option<bsqlite.OwnedVal> {
+    for i in 0..r.columns.len() {
+        if r.columns[i] == column {
+            if row >= r.cells.len() { return .Some(.Null) }
+            return r.cells[row].get_cloned(i)
+        }
+    }
+    .None
+}
+
+/// Shown in place of a column the query did not select, so it cannot be missed. `check` looks for it.
+const NO_COLUMN: str = "[no column "
+
+/// Text in a cell. Null is empty.
+pub fn Rows.text(r: Rows, row: u64, column: str) -> str {
+    match r.cell(row, column) {
+        .Some(.Text(b)) => std.text.from_utf8_slice(b) catch { _ => "" }
+        .Some(.Int(n)) => "$n"
+        .Some(.Real(x)) => "$x"
+        .Some(_) => ""
+        .None => if r.is_empty() { "" } else { "$NO_COLUMN$column]" }
+    }
+}
+
+/// A whole number in a cell. Null, and text that is not a number, are 0.
+pub fn Rows.int(r: Rows, row: u64, column: str) -> i64 {
+    match r.cell(row, column) {
+        .Some(.Int(n)) => n
+        .Some(.Text(b)) => std.num.parse_i64(std.text.from_utf8_slice(b) catch { _ => "" }) catch { _ => 0 }
+        _ => 0
+    }
+}
+
+pub fn Rows.is_null(r: Rows, row: u64, column: str) -> bool { r.cell(row, column) is .Some(.Null) }
+
+namespace kakuzu.sql
+
+pub struct Builder { priv text: str, priv values: Vec<bsqlite.OwnedVal>, priv quotes: u64, priv wrong: str }
+
+@interpolator
+pub fn begin(holes: u64, static_bytes: u64) -> Builder { Builder { text: "", values: [], quotes: 0, wrong: "" } }
+
+pub fn Builder.lit(mut b: Builder, chunk: str) {
+    for i in 0..chunk.len() { if chunk.byte(i) == '\'' { b.quotes = b.quotes + 1 } }
+    b.text = "${b.text}$chunk"
+}
+
+pub fn Builder.val<T: kakuzu.Param>(mut b: Builder, value: T) {
+    if b.quotes % 2 == 1 { b.wrong = "a value is inside quotes. Write $$name, not '$$name'" }
+    b.values.push(value.to_param())
+    b.text = "${b.text}?${b.values.len()}"
+}
+
+pub fn Builder.finish(move b: Builder) -> kakuzu.Sql {
+    let Builder { text, values, quotes, wrong } = b
+    kakuzu.statement(move text, move values, move wrong)
+}

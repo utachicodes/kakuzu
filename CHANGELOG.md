@@ -19,6 +19,15 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - Accounts for Kakuzu on Blood: sign up, sign in, private pages, change
   password and sign out, with Argon2id, hashed session tokens and a limit on
   guessing. `blood/web/starter` is a whole app that uses them.
+- Your own data in SQLite: `kakuzu.sql` keeps values out of the statement,
+  `read` and `write` run it, and `app.step` changes the tables once each.
+- Forms from one list of fields: the HTML, the browser's checks, the server's
+  checks and the messages. A refused form keeps what was typed.
+- `check` also runs every query behind every page against empty tables.
+- `run_with_accounts` is now `run_with_database`.
+- `export` refuses private pages and pages that read the database. It used to
+  write empty files for private ones.
+- The starter has private notes.
 - A restart on Linux no longer fails with "address already in use". The kernel
   can hold the port briefly after the old process exits, so Kakuzu waits for it.
 - Errors that stop the server say what failed.

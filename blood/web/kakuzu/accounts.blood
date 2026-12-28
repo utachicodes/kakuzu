@@ -1,5 +1,5 @@
 /// Accounts: sign up, sign in, sign out and change password, kept in one SQLite file.
-/// Handlers never see a hash or a session token. They return what should happen, and `App.run_with_accounts` does it.
+/// Handlers never see a hash or a session token. They return what should happen, and `App.run_with_database` does it.
 namespace kakuzu
 
 @derive(Eq, Show) pub struct User { pub id: i64, pub email: str }
@@ -11,6 +11,10 @@ enum Task {
     SignIn { email: str, password: str }
     ChangePassword { current: str, next: str }
     SignOut
+    Read { queries: Vec<Sql>, next: fn(move Request, move Vec<Rows>) -> Response, asked: Request }
+    ReadOne { query: Sql, next: fn(move Request, move Rows) -> Response, asked: Request }
+    Write { changes: Vec<Sql>, taken: Option<(fn(move Request) -> Response, Request)> }
+    NotFound
 }
 
 /// Why a form was refused. It travels as a short code, so a link cannot put words on your page.
@@ -40,19 +44,19 @@ pub fn Request.problem(r: Request) -> Option<Problem> {
 
 /// Creates the account, signs it in and goes to `then`. A refused form goes back to its own path.
 pub fn sign_up(email: str, password: str, then: str) -> Response {
-    Response { task: .SignUp { email: email.clone(), password: password.clone() }, ..redirect(then) }
+    Response { tasks: [.SignUp { email: email.clone(), password: password.clone() }], ..redirect(then) }
 }
 
 pub fn sign_in(email: str, password: str, then: str) -> Response {
-    Response { task: .SignIn { email: email.clone(), password: password.clone() }, ..redirect(then) }
+    Response { tasks: [.SignIn { email: email.clone(), password: password.clone() }], ..redirect(then) }
 }
 
 /// Changes the password and signs out every other device.
 pub fn change_password(current: str, next: str, then: str) -> Response {
-    Response { task: .ChangePassword { current: current.clone(), next: next.clone() }, ..redirect(then) }
+    Response { tasks: [.ChangePassword { current: current.clone(), next: next.clone() }], ..redirect(then) }
 }
 
-pub fn sign_out(then: str) -> Response { Response { task: .SignOut, ..redirect(then) } }
+pub fn sign_out(then: str) -> Response { Response { tasks: [.SignOut], ..redirect(then) } }
 
 /// Limits. The defaults follow OWASP for Argon2id: 19 MiB, two passes, one lane.
 @derive(Copy) pub struct Policy {
@@ -72,19 +76,25 @@ fn session_cookie(token: str, max_age: i64) -> str {
 
 @derive(Eq, Show) enum Outcome { SignedIn { token: str }, SignedOut, Refused(Problem), Failed }
 
-service Accounts {
+service Store {
     fn who(token: str) -> Option<User>
     fn settle(task: Task, user: Option<User>, token: str) -> Outcome
     fn session_secs() -> i64
+    fn read(query: Sql) -> Option<Rows>
+    fn write(changes: Vec<Sql>) -> Written
 }
 
-layer NoAccounts: Accounts {
+const NO_DATABASE: str = "a page asked for the database. Start the app with run_with_database"
+
+layer NoStore: Store needs { std.sys.Stdio } {
     fn who(token: str) -> Option<User> { .None }
     fn settle(task: Task, user: Option<User>, token: str) -> Outcome { .Failed }
     fn session_secs() -> i64 { 0 }
+    fn read(query: Sql) -> Option<Rows> { std.sys.Stdio.eprintln("kakuzu: $NO_DATABASE"); .None }
+    fn write(changes: Vec<Sql>) -> Written { std.sys.Stdio.eprintln("kakuzu: $NO_DATABASE"); .Failed }
 }
 
-layer SqliteAccounts(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, policy: Policy): Accounts needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+layer SqliteStore(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, policy: Policy): Store needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
     fn who(token: str) -> Option<User> {
         let now = seconds()
         try { std.sync.Shared.with_mutex(db) { mut d => find_session(mut d, token, now)? } } catch {
@@ -98,11 +108,23 @@ layer SqliteAccounts(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, poli
         }
     }
     fn session_secs() -> i64 { policy.session_secs }
+    fn read(query: Sql) -> Option<Rows> {
+        let now = std.sys.Clock.wall().ns
+        try { std.sync.Shared.with_mutex(db) { mut d => { d.set_clock_wall_ns(now); Option.Some(run_read(mut d, query)?) } } } catch {
+            e => { std.sys.Stdio.eprintln("kakuzu: ${e.why}"); .None }
+        }
+    }
+    fn write(changes: Vec<Sql>) -> Written {
+        let now = std.sys.Clock.wall().ns
+        try { std.sync.Shared.with_mutex(db) { mut d => { d.set_clock_wall_ns(now); run_write(mut d, changes)? } } } catch {
+            e => { std.sys.Stdio.eprintln("kakuzu: ${e.why}"); .Failed }
+        }
+    }
 }
 
 priv fn seconds() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
 
-priv struct Broken { why: str }
+struct Broken { why: str }
 
 fn sql(s: str) -> bsqlite.OwnedVal { .Text(std.bytes.of_str(s)) }
 
@@ -200,7 +222,7 @@ priv fn settle_in(mut d: bsqlite.Database, policy: Policy, task: Task, user: Opt
 
 fn settle_task(mut d: bsqlite.Database, policy: Policy, task: Task, user: Option<User>, token: str, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno, std.crypto.Argon2Error } {
     match task {
-        .Nothing => .Failed
+        .Nothing | .NotFound | .Read { .. } | .ReadOne { .. } | .Write { .. } => .Failed
         .SignOut => {
             d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
             .SignedOut
