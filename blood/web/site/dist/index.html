@@ -90,6 +90,61 @@
 </div>
 </section>
 
+<section class="night race" aria-labelledby="race">
+<div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="wrap">
+<h2 id="race">Then we raced them.</h2>
+<p class="lede">Same page, same laptop, each on its own production server. Kakuzu answered five times as many requests as second place, eight times as many as Astro and eleven times as many as Next.js. It used about 1% of the memory.</p>
+<table>
+<thead><tr><th scope="col">Framework</th><th scope="col"><span class="hide">Compared</span></th><th scope="col">Requests a second</th><th scope="col">Memory</th></tr></thead>
+<tbody>
+<tr>
+<th scope="row">Kakuzu</th>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="1000" height="10"/></svg></td>
+<td>114,576</td>
+<td>2.5 MB</td>
+</tr><tr>
+<th scope="row">SvelteKit</th>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="196" height="10"/></svg></td>
+<td>22,568</td>
+<td>241 MB</td>
+</tr><tr>
+<th scope="row">SolidStart</th>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="175" height="10"/></svg></td>
+<td>20,080</td>
+<td>199 MB</td>
+</tr><tr>
+<th scope="row">Angular</th>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="166" height="10"/></svg></td>
+<td>19,056</td>
+<td>209 MB</td>
+</tr><tr>
+<th scope="row">Astro</th>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="122" height="10"/></svg></td>
+<td>14,026</td>
+<td>286 MB</td>
+</tr><tr>
+<th scope="row">Next.js</th>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="84" height="10"/></svg></td>
+<td>9,710</td>
+<td>315 MB</td>
+</tr><tr>
+<th scope="row">React Router</th>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="52" height="10"/></svg></td>
+<td>6,072</td>
+<td>266 MB</td>
+</tr><tr>
+<th scope="row">Nuxt</th>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="51" height="10"/></svg></td>
+<td>5,851</td>
+<td>241 MB</td>
+</tr>
+</tbody>
+</table>
+<p class="fine">One heading and one paragraph, one process each, 32 connections, Apple M3 Pro. Astro and SvelteKit run their official Node servers. A real app waits on its database, so expect a smaller gap there. <a href="https://github.com/utachicodes/kakuzu/tree/main/bench/frameworks#servers">Method and raw numbers</a>.</p>
+</div>
+</section>
+
 <section class="ice proof" aria-labelledby="proof">
 <div class="wrap two">
 <div>
@@ -123,6 +178,7 @@
 <legend class="hide">Code examples</legend>
 <label><input type="radio" name="tab" checked> A whole app</label>
 <label><input type="radio" name="tab"> Routes</label>
+<label><input type="radio" name="tab"> Accounts</label>
 <label><input type="radio" name="tab"> An attack</label>
 <div class="panel"><pre tabindex="0" role="region" aria-label="A whole Kakuzu app"><code>namespace hello
 
@@ -146,6 +202,14 @@ app.get(&quot;/u/{name}&quot;, profile)
 app.post(&quot;/u/{name}&quot;, rename)
 app.asset(&quot;/site.css&quot;, &quot;public/site.css&quot;)
 app.not_found(lost)</code></pre></div>
+<div class="panel"><pre tabindex="0" role="region" aria-label="Accounts in Kakuzu"><code>fn sign_in(move r: kakuzu.Request) -&gt; kakuzu.Response {
+    kakuzu.sign_in(r.form(&quot;email&quot;), r.form(&quot;password&quot;), &quot;/account&quot;)
+}
+
+app.sign_in_page(&quot;/login&quot;)
+app.require_user(&quot;/account&quot;)
+app.post(&quot;/login&quot;, sign_in)
+app.run_with_accounts(&quot;app.db&quot;)?</code></pre></div>
 <div class="panel"><pre tabindex="0" role="region" aria-label="How Kakuzu escapes an attack"><code>let name = &quot;&lt;script&gt;steal()&lt;/script&gt;&quot;
 let link = &quot;javascript:steal()&quot;
 
@@ -168,6 +232,7 @@ kakuzu.view&quot;&quot;&quot;
 <div><dt>Escaping knows where it is</dt><dd>Text, attributes, links and CSS each have their own rules. A <code>javascript:</code> link comes out dead.</dd></div>
 <div><dt>Headers are not homework</dt><dd>Content policy, framing, sniffing, referrer and permissions are set on every response before you write a line.</dd></div>
 <div><dt>Redirects stay home</dt><dd>A redirect to another site becomes a redirect to <code>/</code>. Files are served by name, so there is no folder to climb out of.</dd></div>
+<div><dt>Login is not a weekend project</dt><dd>Passwords are hashed with Argon2id. Sessions are stored as hashes, so a stolen database signs nobody in. Guessing stops after ten tries. Your code never touches any of it.</dd></div>
 <div><dt>Ready for quantum computers, with an asterisk</dt><dd>This site is served with <code>X25519MLKEM768</code>, a post-quantum key exchange, to browsers that support it. Our host does that part. Kakuzu does not do its own TLS yet, and says so.</dd></div>
 </dl>
 </div>
@@ -183,6 +248,8 @@ kakuzu.view&quot;&quot;&quot;
 <li>Routes, parameters, 404 and 405</li>
 <li>Templates with contextual escaping</li>
 <li>Security headers on every response</li>
+<li>Accounts: sign up, sign in, private pages, change password, sign out</li>
+<li>Forms from other sites refused, with no token to remember</li>
 <li>One binary that serves or exports the site</li>
 <li>A build that stops if a page contains a script</li>
 </ul>
@@ -190,14 +257,15 @@ kakuzu.view&quot;&quot;&quot;
 <div>
 <h3>Not built yet</h3>
 <ul class="todo">
-<li>Accounts: password hashing, sessions, CSRF</li>
-<li>Forms, validation and a database layer</li>
+<li>Password reset by email, and sign in with other services</li>
+<li>Form validation and a database layer for your own data</li>
 <li>Interactive islands compiled to WebAssembly</li>
 <li>The same interface in a native window</li>
 <li>Our own post-quantum TLS, after an audit</li>
 </ul>
 </div>
 </div>
+<p class="goal">The goal: pages, login, forms, database and interface in one small program, with no JavaScript anywhere. Pages and login are done. The rest is not.</p>
 <h3>Do not use Kakuzu if</h3>
 <ul class="plain">
 <li>You need it to work the same way next month.</li>

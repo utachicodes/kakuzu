@@ -5,7 +5,18 @@ pub struct Request {
     pub path: str
     pub params: Vec<str> = []
     pub body: str = ""
+    pub query: str = ""
+    /// Who is signed in. Always `.None` unless the app runs with accounts.
+    pub user: Option<User> = .None
 }
+
+priv fn field(pairs: str, name: str) -> str { std.url.query_param(pairs, name) catch { _ => "" } }
+
+/// A field of the submitted form. Empty when missing or malformed.
+pub fn Request.form(r: Request, name: str) -> str { field(r.body, name) }
+
+/// A field of the query string. Empty when missing or malformed.
+pub fn Request.search(r: Request, name: str) -> str { field(r.query, name) }
 
 /// Route parameter `i`, in the order it appears in the pattern. Empty when missing.
 pub fn Request.param(r: Request, i: u64) -> str { r.params.get_cloned(i) ?? "" }
@@ -15,6 +26,7 @@ pub struct Response {
     pub content_type: str = "text/html; charset=utf-8"
     pub body: Vec<u8> = []
     pub location: str = ""
+    priv task: Task = .Nothing
 }
 
 /// Answers with a page.
@@ -47,6 +59,8 @@ pub struct App {
     priv loaded: Vec<Loaded> = []
     priv assets: Vec<Asset> = []
     priv missing: Option<fn(move Request) -> Response> = .None
+    priv guarded: Vec<str> = []
+    priv sign_in_page: str = "/"
 }
 
 pub fn app() -> App { App {} }
@@ -62,6 +76,36 @@ pub fn App.post(mut a: App, pattern: str, run: fn(move Request) -> Response) {
 /// Serves one file at one path. Kakuzu never maps a URL onto a folder, so there is nothing to traverse.
 pub fn App.asset(mut a: App, path: str, file: str) {
     a.assets.push(Asset { path: path.clone(), file: file.clone(), content_type: media_type(file) })
+}
+
+/// Everything at `path` and below it needs a signed-in user. Everyone else goes to the sign-in page.
+pub fn App.require_user(mut a: App, path: str) { a.guarded.push(path.clone()) }
+
+pub fn App.sign_in_page(mut a: App, path: str) { a.sign_in_page = path.clone() }
+
+/// Compares decoded segments, the way routes do, so `//account` and `/%61ccount` are guarded too.
+fn App.is_guarded(a: App, path: str) -> bool {
+    let have = segments(path)
+    for g in a.guarded {
+        let want = segments(g)
+        if want.len() > have.len() { continue }
+        let same = true
+        for i in 0..want.len() {
+            let value = ""
+            std.url.decode_segment(have[i], mut value) catch { _ => return true }
+            if value != want[i] { same = false }
+        }
+        if same { return true }
+    }
+    false
+}
+
+/// True when another site made the browser send this form. Checked on every POST, so forms need no token.
+/// Browsers set these headers and pages cannot change them. A client that sends neither is not a browser.
+pub fn cross_site(fetch_site: str, origin: str, host: str) -> bool {
+    if !fetch_site.is_empty() { return fetch_site != "same-origin" && fetch_site != "none" }
+    if origin.is_empty() { return false }
+    origin != "https://$host" && origin != "http://$host"
 }
 
 /// The page for paths that match nothing.
@@ -83,7 +127,7 @@ pub fn security_headers() -> Vec<(str, str)> {
     [
         ("Content-Security-Policy", CSP),
         ("X-Content-Type-Options", "nosniff"),
-        ("Referrer-Policy", "no-referrer"),
+        ("Referrer-Policy", "same-origin"),
         ("Cross-Origin-Opener-Policy", "same-origin"),
         ("Cross-Origin-Resource-Policy", "same-origin"),
         ("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"),
@@ -114,12 +158,18 @@ pub fn match_path(pattern: str, path: str) -> Option<Vec<str>> {
 
 /// Runs one request through the app without a socket. Tests, export and the server all use this.
 pub fn App.handle(a: App, method: Method, path: str, body: str) -> Response {
+    a.answer(method, Request { path: path.clone(), body: body.clone() })
+}
+
+pub fn App.answer(a: App, method: Method, r0: Request) -> Response {
+    let path = r0.path.clone()
+    if r0.user.is_none() && a.is_guarded(path) { return redirect(a.sign_in_page) }
     let other_method = false
     for r in a.routes {
         if match_path(r.pattern, path) is .Some(params) {
             if r.method == method {
                 let run = r.run
-                return run(move Request { path: path.clone(), params: params.clone(), body: body.clone() })
+                return run(move Request { params: params.clone(), ..r0.clone() })
             }
             other_method = true
         }
@@ -129,7 +179,7 @@ pub fn App.handle(a: App, method: Method, path: str, body: str) -> Response {
     }
     if other_method { return text("405 method not allowed\n").with_status(405) }
     match a.missing {
-        .Some(run) => run(move Request { path: path.clone() }).with_status(404)
+        .Some(run) => run(move r0.clone()).with_status(404)
         .None => text("404 not found\n").with_status(404)
     }
 }
@@ -153,4 +203,41 @@ test "unknown paths and wrong methods" {
     assert a.handle(.Get, "/", "").status == 200
     assert a.handle(.Post, "/", "").status == 405
     assert a.handle(.Get, "/nope", "").status == 404
+}
+
+test "guards cover a path, what is under it and odd spellings" {
+    let a = app()
+    a.sign_in_page("/login")
+    a.require_user("/account")
+    a.get("/account", { move _r => text("secret") })
+    a.get("/account/{page}", { move _r => text("secret") })
+    a.get("/accounts", { move _r => text("open") })
+    for p in ["/account", "/account/", "//account", "/account/keys", "/%61ccount", "/account/%zz"] {
+        let r = a.handle(.Get, p, "")
+        assert r.status == 303 && r.location == "/login"
+    }
+    assert a.handle(.Post, "/account", "").status == 303
+    assert a.handle(.Get, "/accounts", "").status == 200
+    let ada = User { id: 1, email: "ada@example.com" }
+    assert a.answer(.Get, Request { path: "/account", user: .Some(ada) }).status == 200
+}
+
+test "forms from other sites are refused" {
+    assert !cross_site("same-origin", "", "a.example")
+    assert !cross_site("none", "", "a.example")
+    assert cross_site("cross-site", "https://a.example", "a.example")
+    assert cross_site("same-site", "", "a.example")
+    assert !cross_site("", "https://a.example", "a.example")
+    assert cross_site("", "https://evil.example", "a.example")
+    assert cross_site("", "null", "a.example")
+    assert !cross_site("", "", "a.example")
+}
+
+test "form and query fields" {
+    let r = Request { path: "/", body: "email=ada%40example.com&password=a+b%26c", query: "problem=wrong&x=%zz" }
+    assert r.form("email") == "ada@example.com"
+    assert r.form("password") == "a b&c"
+    assert r.form("nope") == ""
+    assert r.problem() == .Some(Problem.Wrong)
+    assert Request { path: "/", query: "problem=<b>" }.problem() == .None
 }

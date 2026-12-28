@@ -1,0 +1,7 @@
+Package {
+    name: "hello"
+    version: "0.0.1"
+    entry: "hello.main"
+    src: "src"
+    deps: [Dep { name: "kakuzu", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }]
+}

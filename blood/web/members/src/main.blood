@@ -1,0 +1,89 @@
+/// Sign up, sign in, a private page, change password and sign out. The whole app.
+namespace members
+
+fn shell(title: str, r: kakuzu.Request, body: kakuzu.Html) -> kakuzu.Response {
+    let note = match r.problem() { .Some(p) => p.message(), .None => "" }
+    kakuzu.page(kakuzu.view"""
+        <!DOCTYPE html>
+        <html lang="en">
+        <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>$title</title></head>
+        <body><main>
+        <h1>$title</h1>
+        <p role="alert">$note</p>
+        $body
+        </main></body>
+        </html>
+        """)
+}
+
+fn home(move r: kakuzu.Request) -> kakuzu.Response {
+    let who = match r.user { .Some(u) => u.email.clone(), .None => "nobody" }
+    shell("Members", r, kakuzu.view"""
+        <p>Signed in as $who.</p>
+        <p><a href="/signup">Create an account</a> <a href="/login">Sign in</a> <a href="/account">Your account</a></p>
+        """)
+}
+
+fn sign_up_page(move r: kakuzu.Request) -> kakuzu.Response {
+    shell("Create an account", r, kakuzu.view"""
+        <form method="post">
+        <p><label>Email <input name="email" type="email" autocomplete="username" required></label></p>
+        <p><label>Password <input name="password" type="password" autocomplete="new-password" minlength="12" required></label></p>
+        <button>Create account</button>
+        </form>
+        """)
+}
+
+fn sign_up(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.sign_up(r.form("email"), r.form("password"), "/account")
+}
+
+fn sign_in_page(move r: kakuzu.Request) -> kakuzu.Response {
+    shell("Sign in", r, kakuzu.view"""
+        <form method="post">
+        <p><label>Email <input name="email" type="email" autocomplete="username" required></label></p>
+        <p><label>Password <input name="password" type="password" autocomplete="current-password" required></label></p>
+        <button>Sign in</button>
+        </form>
+        """)
+}
+
+fn sign_in(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.sign_in(r.form("email"), r.form("password"), "/account")
+}
+
+fn account(move r: kakuzu.Request) -> kakuzu.Response {
+    let who = match r.user { .Some(u) => u.email.clone(), .None => "" }
+    shell("Your account", r, kakuzu.view"""
+        <p>Hello $who.</p>
+        <form method="post">
+        <p><label>Current password <input name="current" type="password" autocomplete="current-password" required></label></p>
+        <p><label>New password <input name="next" type="password" autocomplete="new-password" minlength="12" required></label></p>
+        <button>Change password</button>
+        </form>
+        <form method="post" action="/signout"><button>Sign out</button></form>
+        """)
+}
+
+fn change(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.change_password(r.form("current"), r.form("next"), "/account")
+}
+
+fn sign_out(move _r: kakuzu.Request) -> kakuzu.Response { kakuzu.sign_out("/") }
+
+pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
+    provide { std.sys.Host } {
+        let app = kakuzu.app()
+        app.sign_in_page("/login")
+        app.require_user("/account")
+        app.get("/", home)
+        app.get("/signup", sign_up_page)
+        app.post("/signup", sign_up)
+        app.get("/login", sign_in_page)
+        app.post("/login", sign_in)
+        app.get("/account", account)
+        app.post("/account", change)
+        app.post("/signout", sign_out)
+        app.run_with_accounts("members.db")?
+    }
+}

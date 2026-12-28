@@ -4,7 +4,7 @@ namespace kakuzu
 /// Why a Kakuzu program stopped.
 @derive(Show) pub struct Stopped { pub why: str }
 
-priv layer Served(app: App): http.App {
+priv layer Served(app: App): http.App needs { Accounts } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/*rest", 2)?
@@ -17,12 +17,36 @@ priv layer Served(app: App): http.App {
         let path = std.text.from_utf8_slice(req.path()) catch { _ => "/" }
         let body = std.text.from_utf8_slice(req.body_bytes()) catch { _ => "" }
         let method = if req.route_id % 2 == 1 { Method.Post } else { Method.Get }
-        let r = app.handle(method, path, body)
+        let query = std.text.from_utf8_slice(req.query()) catch { _ => "" }
+        if method == .Post && cross_site(req.header("Sec-Fetch-Site") ?? "", req.header("Origin") ?? "", req.header("Host") ?? "") {
+            return dress(text("403 this form was sent from another site\n").with_status(403), "", true)
+        }
+        let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
+        let user: Option<User> = if token.is_empty() { .None } else { Accounts.who(token) }
+        let r = app.answer(method, Request { path: path.clone(), body, query, user: user.clone() })
+        let cookie = ""
+        if r.task is .Nothing {} else {
+            // A link must never change an account, so tasks only run on POST.
+            let outcome = if method == .Post { Accounts.settle(r.task, user, token) } else { Outcome.Failed }
+            match outcome {
+                .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Accounts.session_secs()) }
+                .SignedOut => { cookie = session_cookie("", 0) }
+                .Refused(p) => { r = redirect("$path?problem=${p.code()}") }
+                .Failed => { r = text("500 accounts are not available\n").with_status(500) }
+            }
+        }
+        dress(r, cookie, user.is_some() || !cookie.is_empty() || app.is_guarded(path))
+    }
+}
+
+/// Adds the headers every response carries. Pages made for one person are never stored by a cache.
+priv fn dress(r: Response, cookie: str, private_page: bool) -> http.Response {
         let out = http.Response.bytes(r.status, r.body.clone()).with_content_type(r.content_type)
         if !r.location.is_empty() { out = (move out).with_header("Location", r.location) }
+        if !cookie.is_empty() { out = (move out).with_added_header("Set-Cookie", cookie) }
+        if private_page { out = (move out).with_header("Cache-Control", "no-store") }
         for h in security_headers() { out = (move out).with_header(h.0, h.1) }
         out
-    }
 }
 
 /// Reads asset files once, at startup, and answers them from memory.
@@ -81,21 +105,43 @@ priv fn listen(port: u16) needs { http.App, std.sys.Net, std.sys.Poll, std.sys.C
 
 /// Runs the app from `main`. `PORT` picks the port, 3000 without it.
 pub fn App.run(move a: App) needs { std.sys.Host } fails { std.sys.IoError, Stopped } {
+    if a.start()? is .Some(port) { provide { Served(a), NoAccounts } { listen(port)? } }
+}
+
+/// `run`, with accounts kept in the SQLite file at `file`. It is created on first start.
+pub fn App.run_with_accounts(move a: App, file: str, policy: Policy = Policy {}) needs { std.sys.Host } fails { std.sys.IoError, Stopped } {
+    let .Some(port) = a.start()? else { return }
+    make_private(file)?
+    let db = bsqlite.Database.open_rw(file) catch { e => fail Stopped { why: "cannot open $file: $e" } }
+    try { create_tables(mut db)? } catch { e => { bsqlite.Database.close(move db); fail Stopped { why: "cannot prepare $file: $e" } } }
+    let shared = std.sync.Shared.new_mutex(move db)
+    defer std.sync.Shared.release_mutex_with(move shared, { move d => bsqlite.Database.close(move d) })
+    provide { Served(a), SqliteAccounts(shared, policy) } { listen(port)? }
+}
+
+/// Creates the file readable by its owner only. An existing file keeps the mode it has.
+priv fn make_private(file: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(file), .ReadWriteCreate, 0o600)?
+    std.sys.Fs.close_quiet(move fd)
+}
+
+/// Loads assets and does what the command line asked. Gives the port when that was `serve`.
+priv fn App.start(mut a: App) -> Option<u16> needs { std.sys.Host } fails { std.sys.IoError, Stopped } {
     load_assets(mut a)?
     let args = std.os.args()
     let verb = if args.len() > 0 { args[0].clone() } else { "serve" }
     if verb == "export" {
         a.export(if args.len() > 1 { args[1].clone() } else { "dist" })?
-        return
+        return .None
     }
     if verb == "routes" {
         for r in a.routes { std.sys.Stdio.write_out("${if r.method == .Get { "GET " } else { "POST" }} ${r.pattern}\n")? }
-        return
+        return .None
     }
     let port = 3000u16
     if std.sys.Env.var_non_empty("PORT") is .Some(p) { port = (std.num.parse_u64(p) catch { _ => 3000 }).to_u16() }
     std.sys.Stdio.eprintln("kakuzu: http://localhost:$port")
-    provide { Served(a) } { listen(port)? }
+    .Some(port)
 }
 
 test "a script tag is found whatever its case" {

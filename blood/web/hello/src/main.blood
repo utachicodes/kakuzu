@@ -1,0 +1,19 @@
+namespace hello
+
+fn home(move _r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.page(kakuzu.view"""
+        <!DOCTYPE html>
+        <html lang="en">
+        <head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Hello</title></head>
+        <body><main><h1>Hello</h1><p>A page with one heading and one paragraph.</p></main></body>
+        </html>
+        """)
+}
+
+pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
+    provide { std.sys.Host } {
+        let app = kakuzu.app()
+        app.get("/", home)
+        app.run()?
+    }
+}

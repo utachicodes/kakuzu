@@ -4,6 +4,7 @@ A web framework that renders HTML and sends the browser no JavaScript.
 Early pre-alpha: it works, and it will change.
 
 - `kakuzu/` is the framework: routes, templates, safe headers, serve and export.
+- `hello/` is the smallest app, used by the benchmark. `members/` is a whole app with accounts.
 - `site/` is https://kakuzu.utachi.website, a Kakuzu app. Its only dependency is `kakuzu`.
 
 ## Run the site
@@ -33,19 +34,49 @@ pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
 }
 ```
 
+## Accounts
+
+```blood
+fn sign_in(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.sign_in(r.form("email"), r.form("password"), "/account")
+}
+
+app.sign_in_page("/login")
+app.require_user("/account")       // this path and everything under it
+app.post("/login", sign_in)
+app.run_with_accounts("app.db")?   // instead of app.run()
+```
+
+Handlers say what should happen: `sign_up`, `sign_in`, `change_password` or `sign_out`.
+The server does it and goes to the path you gave. A refused form goes back to its own path,
+where `r.problem()` says why. `r.user` is whoever is signed in. `members/` has every page.
+
+- Passwords: at least 12 characters, hashed with Argon2id (19 MiB, 2 passes). `Policy` changes the limits.
+- Sessions: 256 random bits in a `__Host-` cookie, 30 days. The database keeps only a SHA-256 of it.
+- Changing the password signs out every other device.
+- Ten wrong passwords for one email in 15 minutes block that email until the window passes.
+  Someone who knows an email can therefore lock it out for a while.
+- Sign-up tells people when an email is taken, so it reveals who has an account.
+- The server is one thread. Everyone waits while one password is hashed.
+- Safari refuses the session cookie on `http://localhost`. Use Chrome or Firefox there.
+
+Kakuzu does not check that an email belongs to the person, and has no password reset, two-factor
+sign-in or sign-in with other services. Nobody outside the project has audited any of this.
+
 ## What is safe by default
 
 - Template holes are escaped for where they land: text, attribute, link or CSS.
   `kakuzu.trusted` turns that off for one string. Never give it user input.
 - Every response carries a content policy with `script-src 'none'`, plus the headers in `security_headers()`.
+- A form sent from another site is refused, on every POST. The browser's `Sec-Fetch-Site` and `Origin` headers decide, so forms need no token.
 - `kakuzu.redirect` only goes to paths on the same site.
 - Each file is served at one named path. URLs never map onto folders.
 - `export` stops if a page has a script element or a `javascript:` link.
 
 ## What is missing
 
-No auth, sessions, CSRF, form parsing, database layer, islands or native windows.
-Handlers get the path, parameters and body, not request headers or the query string yet.
+No form validation, database layer for your own data, file uploads, islands or native windows.
+Handlers get the path, parameters, form, query string and user, not request headers.
 There is no TLS: put a proxy in front. Blood's own cryptography is unaudited.
 
 Post-quantum key exchange on the website (`X25519MLKEM768`) comes from its host. Check it with:
@@ -64,7 +95,7 @@ Measured 2026-12-28 on an Apple M3 Pro, release build, one process, loopback.
 | Requests per second (`ab`, keep-alive, 32 connections) | about 33,600 |
 | Site program size | 0.9 MB |
 
-`ab` uses one thread and is probably the limit here. This is not a comparison with other servers.
+`ab` uses one thread and is probably the limit here. `bench/frameworks` compares servers with a faster client.
 
 ```sh
 blood build site.main -o site-bin --release && PORT=8080 ./site-bin &
@@ -76,5 +107,6 @@ ps -o rss= -p $!
 
 ```sh
 blood test
+./check-accounts.sh       # uses the members app as a visitor and as an attacker
 ./check-site.sh --write   # refreshes site/dist, which the host serves
 ```

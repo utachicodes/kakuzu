@@ -11,6 +11,13 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - `blood/web/kakuzu`: routes with parameters, `kakuzu.view` templates with
   contextual escaping, security headers on every response, same-site
   redirects, and one program that serves, lists routes or exports the site.
+- Accounts for Kakuzu on Blood: sign up, sign in, private pages, change
+  password and sign out, with Argon2id, hashed session tokens and a limit on
+  guessing. `blood/web/members` is a whole app that uses them.
+- A form sent from another site is refused on every POST. `Referrer-Policy`
+  is now `same-origin`, so older browsers send the header this needs.
+- `bench/frameworks/serve.mjs` compares eight production servers. The home
+  page shows the result.
 - New icon, two glowing green eyes, used by the site, the README and the
   Rust docs. The pair in the site footer
   blinks and follows the cursor, in CSS alone.
