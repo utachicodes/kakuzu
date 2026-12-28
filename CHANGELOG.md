@@ -4,6 +4,12 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Fixed
+
+- `cors()` middleware now adds CORS headers to error responses (handler
+  `Err`, 404/405, deferred build errors), so browsers no longer hide the
+  real error behind an opaque CORS failure (#73).
+
 ### CI
 
 - Auto-tag workflow: when the workspace version on `main` is not tagged yet,

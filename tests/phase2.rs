@@ -266,6 +266,39 @@ async fn cors_simple_and_preflight_and_specific_origin() {
 }
 
 #[tokio::test]
+async fn cors_headers_on_error_and_unmatched_responses() {
+    let mut app = App::new();
+    app.middleware(cors());
+    app.get("/boom", |_c: Context| async move {
+        Err::<Response, _>(Error::bad_request("nope"))
+    });
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+    let origin = [("Origin", "https://x.com")];
+
+    let err = request(&addr, "GET", "/boom", b"", &origin).await;
+    assert_eq!(err.status, 400);
+    assert_eq!(err.header("access-control-allow-origin"), Some("*"));
+    assert!(err.body.contains("nope"));
+
+    let missing = request(&addr, "GET", "/missing", b"", &origin).await;
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.header("access-control-allow-origin"), Some("*"));
+
+    let wrong_method = request(&addr, "POST", "/", b"", &origin).await;
+    assert_eq!(wrong_method.status, 405);
+    assert_eq!(
+        wrong_method.header("access-control-allow-origin"),
+        Some("*")
+    );
+
+    // No Origin header: no CORS headers, error still intact.
+    let plain = request(&addr, "GET", "/boom", b"", &[]).await;
+    assert_eq!(plain.status, 400);
+    assert_eq!(plain.header("access-control-allow-origin"), None);
+}
+
+#[tokio::test]
 async fn logger_middleware_smoke() {
     let mut app = App::new();
     app.middleware(logger());

@@ -55,6 +55,19 @@ impl Response {
         }
     }
 
+    /// Materialise an error as the standard error response, so
+    /// middleware can decorate it (e.g. CORS headers) instead of
+    /// letting it bypass them.
+    pub(crate) fn from_error(err: Error) -> Self {
+        let (status, headers, bytes) = err.into_response_parts();
+        Self {
+            status,
+            headers,
+            body: ResponseBody::Bytes(bytes),
+            deferred_error: None,
+        }
+    }
+
     /// The HTTP status code.
     pub fn status(&self) -> StatusCode {
         self.status
