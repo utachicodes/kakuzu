@@ -4,6 +4,14 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Fixed
+
+- `kakuzu dev` no longer loses edits saved while a rebuild is running (#70):
+  the file snapshot is taken before the build, so such an edit triggers
+  another rebuild. Symlinked directories under `src/` are no longer followed
+  (a link loop overflowed the stack), and `Cargo.lock` and `build.rs` are
+  now watched.
+
 ### CI
 
 - Auto-tag workflow: when the workspace version on `main` is not tagged yet,
