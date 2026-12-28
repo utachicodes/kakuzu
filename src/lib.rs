@@ -21,6 +21,7 @@ mod error;
 mod handler;
 mod middleware;
 mod next;
+mod plugin;
 mod response;
 mod routing;
 mod server;
@@ -50,6 +51,7 @@ pub use error::{Error, Result};
 pub use handler::{Handler, HandlerOutput, Middleware};
 pub use middleware::{Cors, Logger, StaticFiles, cors, logger, static_files};
 pub use next::Next;
+pub use plugin::Plugin;
 pub use response::{Response, ResponseResultExt, StatusBuilder};
 #[cfg(feature = "sse")]
 pub use sse::SseEvent;
@@ -82,7 +84,7 @@ pub mod prelude {
         Card, CardProps, Checkbox, CheckboxProps, Container, ContainerProps, Context, Cookie, Cors,
         Counter, CounterProps, CsrfConfig, Dialog, DialogProps, Element, Error, Handler,
         HandlerOutput, Input, InputProps, IntoAttrValue, IntoElement, IntoHtml, IntoProp, Layout,
-        LayoutProps, Logger, Middleware, Nav, NavLink, NavLinkProps, NavProps, Next, Radio,
+        LayoutProps, Logger, Middleware, Nav, NavLink, NavLinkProps, NavProps, Next, Plugin, Radio,
         RadioProps, RequireSession, Response, ResponseResultExt, Result, Router, SameSite, Select,
         SelectProps, SessionCookie, StaticFiles, StatusBuilder, Table, TableProps,
         TestRequestBuilder, TestResponse, Textarea, TextareaProps, Validate, constant_time_eq,

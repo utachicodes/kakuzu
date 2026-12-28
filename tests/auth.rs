@@ -80,7 +80,9 @@ async fn request_with_headers(
 
 #[tokio::test]
 async fn session_cookie_round_trip_and_clear() {
-    let session = SessionCookie::new("sid").secure(false).same_site(SameSite::Lax);
+    let session = SessionCookie::new("sid")
+        .secure(false)
+        .same_site(SameSite::Lax);
     let login_session = session.clone();
     let me_session = session.clone();
     let logout_session = session.clone();
@@ -150,7 +152,11 @@ async fn csrf_form_post_verification() {
 
     let addr = spawn(app).await;
     let form = request_with_headers(&addr, "GET", "/form", "", &[]).await;
-    assert!(form.header("set-cookie").unwrap().contains("kakuzu.csrf=tok"));
+    assert!(
+        form.header("set-cookie")
+            .unwrap()
+            .contains("kakuzu.csrf=tok")
+    );
 
     let ok = request_with_headers(
         &addr,
@@ -196,9 +202,7 @@ async fn require_session_middleware_blocks_missing_cookie() {
     let session = SessionCookie::new("sid");
     let mut app = App::new();
     app.middleware(require_session(session.clone()));
-    app.get("/private", |c: Context| async move {
-        c.text("secret")
-    });
+    app.get("/private", |c: Context| async move { c.text("secret") });
 
     let addr = spawn(app).await;
     let blocked = request_with_headers(&addr, "GET", "/private", "", &[]).await;
