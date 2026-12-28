@@ -222,6 +222,7 @@ pub fn static_files(root: impl Into<PathBuf>) -> StaticFiles {
         root: root.into(),
         prefix: "/".to_string(),
         cache_max_age_secs: 3600,
+        dotfiles: false,
     }
 }
 
@@ -230,6 +231,7 @@ pub struct StaticFiles {
     root: PathBuf,
     prefix: String,
     cache_max_age_secs: u64,
+    dotfiles: bool,
 }
 
 impl StaticFiles {
@@ -253,6 +255,16 @@ impl StaticFiles {
         self.cache_max_age_secs = secs;
         self
     }
+
+    /// Serve hidden paths (any component starting with `.`, such as
+    /// `.well-known/`). Default `false`: such requests fall through to
+    /// normal routing so `.env`, `.git/config` and friends are never
+    /// exposed by accident. A symlink that resolves to a hidden path
+    /// inside the root is treated the same way.
+    pub fn dotfiles(mut self, allow: bool) -> Self {
+        self.dotfiles = allow;
+        self
+    }
 }
 
 impl Middleware for StaticFiles {
@@ -264,6 +276,7 @@ impl Middleware for StaticFiles {
         let root = self.root.clone();
         let prefix = self.prefix.clone();
         let cache_max_age_secs = self.cache_max_age_secs;
+        let dotfiles = self.dotfiles;
         Box::pin(async move {
             let method_ok = c.method() == http::Method::GET || c.method() == http::Method::HEAD;
             if !method_ok {
@@ -291,12 +304,25 @@ impl Middleware for StaticFiles {
                 Ok(r) => r,
                 Err(_) => return next.run(c).await,
             };
+            if !dotfiles && has_hidden_component(&rel_decoded) {
+                return next.run(c).await;
+            }
             let candidate = root_canon.join(&rel_decoded);
             let canon = match candidate.canonicalize() {
                 Ok(p) => p,
                 Err(_) => return next.run(c).await,
             };
             if !canon.starts_with(&root_canon) || !canon.is_file() {
+                return next.run(c).await;
+            }
+            // A symlink may resolve to a hidden path inside the root.
+            if !dotfiles
+                && canon
+                    .strip_prefix(&root_canon)
+                    .ok()
+                    .and_then(|r| r.to_str())
+                    .is_none_or(has_hidden_component)
+            {
                 return next.run(c).await;
             }
 
@@ -315,6 +341,12 @@ impl Middleware for StaticFiles {
             res.resolve()
         })
     }
+}
+
+/// True when any `/`- or `\`-separated component starts with `.`
+/// (this also covers `.` and `..`).
+fn has_hidden_component(rel: &str) -> bool {
+    rel.split(['/', '\\']).any(|part| part.starts_with('.'))
 }
 
 fn mime_for(path: &Path) -> &'static str {
