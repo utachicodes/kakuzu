@@ -39,15 +39,15 @@ pub fn crossed_out() -> kakuzu.Html {
         <li class="rival fair">
         <span class="name">Astro</span>
         <span class="cost">0 B</span>
-        <span class="why">Also zero. Respect. We only crossed out its <s>node_modules</s>.</span>
+        <span class="why">Also zero. Respect. It installed 189 packages to send nothing.</span>
         </li>
         <li class="rival ours">
         <span class="name">Kakuzu</span>
         <span class="cost">0 B</span>
-        <span class="why">Zero here too, and no node_modules to cross out.</span>
+        <span class="why">Zero here too, with no npm, no Node and no node_modules.</span>
         </li>
         </ul>
-        <p class="fine">Fair is fair: SvelteKit can switch its runtime off per page, and every framework here does things Kakuzu cannot do yet. <a href="$REPO/tree/main/bench/frameworks">Method, versions and raw numbers</a>.</p>
+        <p class="fine">Fair is fair: SvelteKit, Nuxt and React Router can switch their JavaScript off, and every framework here does things Kakuzu cannot do yet. <a href="$REPO/tree/main/bench/frameworks">Method, versions and raw numbers</a>.</p>
         </div>
         </section>
         """

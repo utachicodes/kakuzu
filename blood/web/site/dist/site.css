@@ -174,8 +174,22 @@ details[open]::details-content { height: auto }
 summary { padding-block: .9rem; font-weight: 650; cursor: pointer }
 details p { padding-bottom: 1rem }
 
-.foot { position: relative; padding-block: 5rem }
+.foot { position: relative; padding-block: 6rem; background: linear-gradient(var(--pine), #04110f 70%) }
+.foot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 4rem 5rem; align-items: center }
 .foot-line { font: 800 clamp(1.6rem, 3.4vw, 2.6rem)/1.1 var(--display); max-width: 24ch; margin-bottom: 1.25rem }
+/* the eyes: they open as the footer scrolls in, look around, and blink */
+.eyes { display: block; width: min(100%, 30rem); margin-inline: auto; overflow: visible }
+.eyes g { transform-box: view-box; transform-origin: 50% 50% }
+.blink { animation: blink 7s 1s infinite }
+.halo { animation: dim 7s 1s infinite }
+.look { animation: look 14s 1s ease-in-out infinite }
+@keyframes blink { 0%, 42%, 45%, 47%, 50%, 91%, 95%, to { transform: none } 43.5%, 48.5%, 93% { transform: scaleY(.03) } }
+@keyframes dim { 0%, 42%, 50%, 91%, 95%, to { opacity: 1 } 43.5%, 48.5%, 93% { opacity: .15 } 70% { opacity: .7 } }
+@keyframes look { 0%, 22%, 58%, 100% { transform: none } 26%, 38% { transform: translate(-13px, 2px) } 44%, 54% { transform: translate(13px, 1px) } 75%, 88% { transform: translate(0, -4px) } }
+@supports (animation-timeline: view()) {
+  .eyes { animation: wake linear both; animation-timeline: view(); animation-range: entry 60% entry 130% }
+}
+@keyframes wake { from { opacity: 0; transform: scaleY(.03) } 40% { opacity: 1; transform: scaleY(.03) } }
 .lost { min-height: 80svh; display: grid; align-items: center }
 .lost .lede { margin-block: 1.5rem 2rem }
 

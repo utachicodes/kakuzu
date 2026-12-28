@@ -34,9 +34,12 @@ pub fn layout(title: str, about: str, body: kakuzu.Html) -> kakuzu.Response {
         </main>
         <footer class="night foot">
         ${snow()}
-        <div class="wrap">
+        <div class="wrap foot-grid">
+        <div>
         <p class="foot-line">You scrolled the whole page and nothing hydrated.</p>
-        <p>Kakuzu is MIT licensed, early pre-alpha, and made in Dakar. This site is a Kakuzu app. <a href="$REPO/tree/main/blood/web/site">Read its source</a>.</p>
+        <p>Kakuzu is MIT licensed and early pre-alpha. This site is a Kakuzu app. <a href="$REPO/tree/main/blood/web/site">Read its source</a>.</p>
+        </div>
+        ${eyes()}
         </div>
         </footer>
         </body>
@@ -48,6 +51,26 @@ pub fn layout(title: str, about: str, body: kakuzu.Html) -> kakuzu.Response {
 pub fn snow() -> kakuzu.Html {
     kakuzu.view"""
         <div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
+        """
+}
+
+/// Two eyes: red where white should be, green iris, no pupil.
+/// Both irises share one group so they look the same way. CSS does the blinking.
+pub fn eyes() -> kakuzu.Html {
+    kakuzu.view"""
+        <svg class="eyes" viewBox="0 0 240 64" role="img" aria-label="Two glowing green eyes in the dark. They blink.">
+        <defs>
+        <radialGradient id="iris"><stop stop-color="#f2fff6"/><stop offset=".35" stop-color="#8dffba"/><stop offset=".75" stop-color="#16e56e"/><stop offset="1" stop-color="#078a41"/></radialGradient>
+        <radialGradient id="halo"><stop stop-color="#1dff80" stop-opacity=".5"/><stop offset=".45" stop-color="#1dff80" stop-opacity=".14"/><stop offset="1" stop-color="#1dff80" stop-opacity="0"/></radialGradient>
+        <clipPath id="slit"><path d="M4 16Q34 2 66 18L100 46Q64 60 32 50Q8 40 4 16ZM236 16Q206 2 174 18L140 46Q176 60 208 50Q232 40 236 16Z"/></clipPath>
+        </defs>
+        <g class="halo"><ellipse cx="56" cy="32" rx="92" ry="66" fill="url(#halo)"/><ellipse cx="184" cy="32" rx="92" ry="66" fill="url(#halo)"/></g>
+        <g class="blink"><g clip-path="url(#slit)">
+        <path d="M0 0h240v64H0z" fill="#8f1226"/>
+        <g class="look"><circle cx="56" cy="32" r="38" fill="url(#halo)"/><circle cx="184" cy="32" r="38" fill="url(#halo)"/><circle cx="56" cy="32" r="18" fill="url(#iris)"/><circle cx="184" cy="32" r="18" fill="url(#iris)"/></g>
+        <path d="M4 16Q34 2 66 18L100 46M236 16Q206 2 174 18L140 46" fill="none" stroke="#020b0a" stroke-opacity=".6" stroke-width="9"/>
+        </g></g>
+        </svg>
         """
 }
 

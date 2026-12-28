@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="blood/web/site/public/icon.svg" width="112" alt="Two glowing green eyes">
+
 # Kakuzu
 
 **Write Blood. Ship the web.**
