@@ -46,7 +46,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         ${snow()}
         <div class="wrap">
         <h1>The web, minus the <span class="cut" data-t="JavaScript">JavaScript<i class="seam"></i></span></h1>
-        <p class="lede">Kakuzu is a web framework that renders HTML, ships as one binary and sends the browser nothing to run. It is snowing on this page. That is not JavaScript either.</p>
+        <p class="lede">Kakuzu is a web framework built on <a href="https://blood-lang.org">Blood</a>. It renders HTML, ships as one binary and sends the browser nothing to run. It is snowing on this page. That is not JavaScript either.</p>
         <p class="actions"><a class="button" href="/start">Build a page</a> <a class="quiet" href="#crossed">See who got crossed out</a></p>
         <p class="status"><strong>Early pre-alpha.</strong> It works, it will change, and nobody should run a bank on it.</p>
         </div>

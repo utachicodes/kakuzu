@@ -183,6 +183,35 @@ details p { padding-bottom: 1rem }
 .blink { animation: blink 7s 1s infinite }
 .halo { animation: dim 7s 1s infinite }
 .look { animation: look 14s 1s ease-in-out infinite }
+/* they follow the cursor: the grid cell under it sets --x and --y. Above the footer, they look up */
+.watch { display: none }
+@media (hover: hover) {
+  .watch { position: absolute; inset: 0; display: grid; grid-template: repeat(6, 1fr) / repeat(12, 1fr) }
+  .foot-grid { position: relative; pointer-events: none }
+  .foot-grid a { pointer-events: auto }
+  .look { transition: transform .22s ease-out }
+  .foot:has(a:hover) { --x: -18px; --y: 2px }
+  .foot:hover .look { animation: none; transform: translate(var(--x, 0), var(--y, 0)) }
+  body:has(main:hover) .look { animation: none; transform: translate(-6px, -9px) }
+  .foot:has(.watch i:nth-child(12n+1):hover) { --x: -18px }
+  .foot:has(.watch i:nth-child(12n+2):hover) { --x: -18px }
+  .foot:has(.watch i:nth-child(12n+3):hover) { --x: -18px }
+  .foot:has(.watch i:nth-child(12n+4):hover) { --x: -18px }
+  .foot:has(.watch i:nth-child(12n+5):hover) { --x: -18px }
+  .foot:has(.watch i:nth-child(12n+6):hover) { --x: -17px }
+  .foot:has(.watch i:nth-child(12n+7):hover) { --x: -12px }
+  .foot:has(.watch i:nth-child(12n+8):hover) { --x: -7px }
+  .foot:has(.watch i:nth-child(12n+9):hover) { --x: -2px }
+  .foot:has(.watch i:nth-child(12n+10):hover) { --x: 3px }
+  .foot:has(.watch i:nth-child(12n+11):hover) { --x: 8px }
+  .foot:has(.watch i:nth-child(12n+12):hover) { --x: 13px }
+  .foot:has(.watch i:nth-child(n+1):nth-child(-n+12):hover) { --y: -8px }
+  .foot:has(.watch i:nth-child(n+13):nth-child(-n+24):hover) { --y: -6px }
+  .foot:has(.watch i:nth-child(n+25):nth-child(-n+36):hover) { --y: -2px }
+  .foot:has(.watch i:nth-child(n+37):nth-child(-n+48):hover) { --y: 2px }
+  .foot:has(.watch i:nth-child(n+49):nth-child(-n+60):hover) { --y: 6px }
+  .foot:has(.watch i:nth-child(n+61):nth-child(-n+72):hover) { --y: 8px }
+}
 @keyframes blink { 0%, 42%, 45%, 47%, 50%, 91%, 95%, to { transform: none } 43.5%, 48.5%, 93% { transform: scaleY(.03) } }
 @keyframes dim { 0%, 42%, 50%, 91%, 95%, to { opacity: 1 } 43.5%, 48.5%, 93% { opacity: .15 } 70% { opacity: .7 } }
 @keyframes look { 0%, 22%, 58%, 100% { transform: none } 26%, 38% { transform: translate(-13px, 2px) } 44%, 54% { transform: translate(13px, 1px) } 75%, 88% { transform: translate(0, -4px) } }
