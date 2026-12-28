@@ -14,6 +14,9 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - Accounts for Kakuzu on Blood: sign up, sign in, private pages, change
   password and sign out, with Argon2id, hashed session tokens and a limit on
   guessing. `blood/web/members` is a whole app that uses them.
+- A restart on Linux no longer fails with "address already in use". The kernel
+  can hold the port briefly after the old process exits, so Kakuzu waits for it.
+- Errors that stop the server say what failed.
 - A form sent from another site is refused on every POST. `Referrer-Policy`
   is now `same-origin`, so older browsers send the header this needs.
 - `bench/frameworks/serve.mjs` compares eight production servers. The home
