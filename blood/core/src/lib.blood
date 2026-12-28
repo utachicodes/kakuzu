@@ -40,6 +40,16 @@ pub fn not_found() -> Response {
   Response { status: 404, content_type: "text/plain; charset=utf-8", body: "Not Found" }
 }
 
+pub fn html_page(move title: str, move body: str) -> str {
+  let out = std.bytes.Bytes.new()
+  out.push_str("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>")
+  out.push_str(escape_html(title))
+  out.push_str("</title></head><body>")
+  out.push_str(body)
+  out.push_str("</body></html>")
+  out.to_str() catch { _ => "" }
+}
+
 pub fn method_not_allowed() -> Response {
   Response { status: 405, content_type: "text/plain; charset=utf-8", body: "Method Not Allowed" }
 }
@@ -177,6 +187,39 @@ fn seg_end(s: str, start: u64) -> u64 {
     continue(i + 1)
   }
   start
+}
+
+pub fn path_param(pattern: str, path: str, name: str) -> str {
+  loop (pi: u64 = 0, si: u64 = 0) {
+    let p_done = pi >= pattern.len()
+    let s_done = si >= path.len()
+    if p_done || s_done { return "" }
+    let pend = seg_end(pattern, pi)
+    let send = seg_end(path, si)
+    let pseg_len = pend - pi
+    let sseg_len = send - si
+    let param = pseg_len > 0 && pattern.byte(pi) == 58
+    if param {
+      // compare param name after ':'
+      let mut_name_start = pi + 1
+      let name_len = if pseg_len > 0 { pseg_len - 1 } else { 0 }
+      let same = if name_len != name.len() { false } else {
+        loop (j: u64 = 0) {
+          if j >= name_len { break true }
+          if pattern.byte(mut_name_start + j) != name.byte(j) { break false }
+          continue(j + 1)
+        }
+      }
+      if same {
+        return path[si..send]
+      }
+    }
+    let next_p = if pend < pattern.len() { pend + 1 } else { pend }
+    let next_s = if send < path.len() { send + 1 } else { send }
+    if next_p == pend && next_s == send { return "" }
+    continue(next_p, next_s)
+  }
+  ""
 }
 
 pub fn match_path(pattern: str, path: str) -> bool {
