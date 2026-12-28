@@ -1,0 +1,327 @@
+/// Accounts: sign up, sign in, sign out and change password, kept in one SQLite file.
+/// Handlers never see a hash or a session token. They return what should happen, and `App.run_with_accounts` does it.
+namespace kakuzu
+
+@derive(Eq, Show) pub struct User { pub id: i64, pub email: str }
+
+/// What an accounts response asks the server to do.
+enum Task {
+    Nothing
+    SignUp { email: str, password: str }
+    SignIn { email: str, password: str }
+    ChangePassword { current: str, next: str }
+    SignOut
+}
+
+/// Why a form was refused. It travels as a short code, so a link cannot put words on your page.
+@derive(Copy, Eq, Show) pub enum Problem { Email, Short, Long, Taken, Wrong, Wait }
+
+pub fn Problem.code(p: Problem) -> str {
+    match p { .Email => "email", .Short => "short", .Long => "long", .Taken => "taken", .Wrong => "wrong", .Wait => "wait" }
+}
+
+pub fn Problem.message(p: Problem) -> str {
+    match p {
+        .Email => "That does not look like an email address."
+        .Short => "Use at least 12 characters."
+        .Long => "That password is too long."
+        .Taken => "That email already has an account."
+        .Wrong => "Wrong email or password."
+        .Wait => "Too many attempts. Wait 15 minutes."
+    }
+}
+
+/// The problem the last submit ran into, for the page that shows the form again.
+pub fn Request.problem(r: Request) -> Option<Problem> {
+    let code = r.search("problem")
+    for p in [Problem.Email, .Short, .Long, .Taken, .Wrong, .Wait] { if p.code() == code { return .Some(p) } }
+    .None
+}
+
+/// Creates the account, signs it in and goes to `then`. A refused form goes back to its own path.
+pub fn sign_up(email: str, password: str, then: str) -> Response {
+    Response { task: .SignUp { email: email.clone(), password: password.clone() }, ..redirect(then) }
+}
+
+pub fn sign_in(email: str, password: str, then: str) -> Response {
+    Response { task: .SignIn { email: email.clone(), password: password.clone() }, ..redirect(then) }
+}
+
+/// Changes the password and signs out every other device.
+pub fn change_password(current: str, next: str, then: str) -> Response {
+    Response { task: .ChangePassword { current: current.clone(), next: next.clone() }, ..redirect(then) }
+}
+
+pub fn sign_out(then: str) -> Response { Response { task: .SignOut, ..redirect(then) } }
+
+/// Limits. The defaults follow OWASP for Argon2id: 19 MiB, two passes, one lane.
+@derive(Copy) pub struct Policy {
+    pub mem_kib: u32 = 19456
+    pub passes: u32 = 2
+    pub session_secs: i64 = 2592000
+    pub max_failures: i64 = 10
+    pub window_secs: i64 = 900
+}
+
+/// The browser refuses this cookie unless it is Secure, host-only and for the whole site.
+pub const SESSION_COOKIE: str = "__Host-session"
+
+fn session_cookie(token: str, max_age: i64) -> str {
+    "$SESSION_COOKIE=$token; Path=/; Max-Age=$max_age; Secure; HttpOnly; SameSite=Lax"
+}
+
+@derive(Eq, Show) enum Outcome { SignedIn { token: str }, SignedOut, Refused(Problem), Failed }
+
+service Accounts {
+    fn who(token: str) -> Option<User>
+    fn settle(task: Task, user: Option<User>, token: str) -> Outcome
+    fn session_secs() -> i64
+}
+
+layer NoAccounts: Accounts {
+    fn who(token: str) -> Option<User> { .None }
+    fn settle(task: Task, user: Option<User>, token: str) -> Outcome { .Failed }
+    fn session_secs() -> i64 { 0 }
+}
+
+layer SqliteAccounts(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, policy: Policy): Accounts needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+    fn who(token: str) -> Option<User> {
+        let now = seconds()
+        try { std.sync.Shared.with_mutex(db) { mut d => find_session(mut d, token, now)? } } catch {
+            e => { std.sys.Stdio.eprintln("kakuzu: cannot read sessions: $e"); .None }
+        }
+    }
+    fn settle(task: Task, user: Option<User>, token: str) -> Outcome {
+        let now = seconds()
+        try { std.sync.Shared.with_mutex(db) { mut d => settle_in(mut d, policy, task, user, token, now)? } } catch {
+            e => { std.sys.Stdio.eprintln("kakuzu: accounts failed: ${e.why}"); .Failed }
+        }
+    }
+    fn session_secs() -> i64 { policy.session_secs }
+}
+
+priv fn seconds() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
+
+priv struct Broken { why: str }
+
+priv fn sql(s: str) -> bsqlite.OwnedVal { .Text(std.bytes.of_str(s)) }
+
+priv fn text_cell(rows: bsqlite.RowSet, column: u64) -> str {
+    match rows.cell(0, column) { .Some(.Text(b)) => std.text.from_utf8_slice(b) catch { _ => "" }, _ => "" }
+}
+
+priv fn int_cell(rows: bsqlite.RowSet, column: u64) -> i64 {
+    match rows.cell(0, column) { .Some(.Int(n)) => n, _ => 0 }
+}
+
+fn create_tables(mut d: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = d.exec("create table if not exists kakuzu_users (id integer primary key autoincrement, email text not null unique, password text not null, created integer not null)")?
+    let _ = d.exec("create table if not exists kakuzu_sessions (token blob primary key, user_id integer not null, expires integer not null)")?
+    let _ = d.exec("create table if not exists kakuzu_failures (email text not null, at integer not null)")?
+}
+
+/// 256 random bits. The database keeps only their hash, so a leaked file holds no usable session.
+priv fn new_token() -> str needs { std.sys.Random } fails { std.os.Errno } {
+    std.enc.base64_str(std.sys.Random.bytes(32)?, .UrlNoPad)
+}
+
+priv fn fingerprint(token: str) -> bsqlite.OwnedVal { .Blob(std.crypto.sha256(std.bytes.of_str(token)).to_vec()) }
+
+priv fn find_session(mut d: bsqlite.Database, token: str, now: i64) -> Option<User> needs { std.sys.Fs } fails { bsqlite.Error } {
+    if token.is_empty() { return .None }
+    let rows = d.query_params("select u.id, u.email from kakuzu_sessions s join kakuzu_users u on u.id = s.user_id where s.token = ?1 and s.expires > ?2", [fingerprint(token), .Int(now)])?
+    if rows.is_empty() { return .None }
+    .Some(User { id: int_cell(rows, 0), email: text_cell(rows, 1) })
+}
+
+priv fn open_session(mut d: bsqlite.Database, policy: Policy, user_id: i64, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno } {
+    let token = new_token()?
+    d.exec_params("delete from kakuzu_sessions where expires <= ?1", [.Int(now)])?
+    d.exec_params("insert into kakuzu_sessions (token, user_id, expires) values (?1, ?2, ?3)", [fingerprint(token), .Int(user_id), .Int(now + policy.session_secs)])?
+    .SignedIn { token }
+}
+
+/// Lower-cased address, or `.None` when it cannot be one.
+priv fn clean_email(raw: str) -> Option<str> {
+    let email = std.text.ascii_lower_str(raw.trim())
+    let at = 0u64
+    let ats = 0u64
+    for i in 0..email.len() {
+        let b = email.byte(i)
+        if b <= 32 || b == 127 { return .None }
+        if b == '@' { ats = ats + 1; at = i }
+    }
+    if ats != 1 || at == 0 || at + 1 == email.len() || email.len() > 254 { return .None }
+    .Some(email)
+}
+
+priv fn password_problem(password: str) -> Option<Problem> {
+    let letters = 0u64
+    for i in 0..password.len() { if password.byte(i) & 0xC0 != 0x80 { letters = letters + 1 } }
+    if letters < 12 { return .Some(.Short) }
+    if password.len() > 1024 { return .Some(.Long) }
+    .None
+}
+
+/// A PHC string: `$argon2id$v=19$m=..,t=..,p=1$salt$hash`.
+priv fn hash_password(password: str, policy: Policy) -> str needs { std.sys.Random } fails { std.os.Errno, std.crypto.Argon2Error } {
+    let salt = std.sys.Random.bytes(16)?
+    let tag = std.crypto.argon2id(std.bytes.of_str(password), salt, policy.mem_kib, policy.passes, 1, 32)?
+    "$$argon2id$$v=19$$m=${policy.mem_kib},t=${policy.passes},p=1$$${std.enc.base64_str(salt, .StandardNoPad)}$$${std.enc.base64_str(tag, .StandardNoPad)}"
+}
+
+priv fn number_after(part: str, prefix: str) -> u32 fails { std.Malformed, std.Overflow } {
+    if !part.starts_with(prefix) { fail std.Malformed { at: 0 } }
+    std.num.parse_u64(part[prefix.len()..part.len()])?.to_u32()
+}
+
+/// Uses the cost stored in the hash, so raising `Policy` later keeps old passwords working.
+priv fn check_password(password: str, stored: str) -> bool {
+    try {
+        let parts = stored.split("$$")
+        if parts.len() != 6 || parts[1] != "argon2id" || parts[2] != "v=19" { return false }
+        let cost = parts[3].split(",")
+        if cost.len() != 3 { return false }
+        let salt = std.enc.base64_decode_vec(std.bytes.of_str(parts[4]), .StandardNoPad)?
+        let want = std.enc.base64_decode_vec(std.bytes.of_str(parts[5]), .StandardNoPad)?
+        if want.len() != 32 { return false }
+        let got = std.crypto.argon2id(std.bytes.of_str(password), salt, number_after(cost[0], "m=")?, number_after(cost[1], "t=")?, number_after(cost[2], "p=")?, 32)?
+        std.crypto.ct_eq(got, want)
+    } catch { std.Malformed { .. } => false, _e => false }
+}
+
+priv fn settle_in(mut d: bsqlite.Database, policy: Policy, task: Task, user: Option<User>, token: str, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { Broken } {
+    try { settle_task(mut d, policy, task, user, token, now)? } catch {
+        std.os.Errno { .. } => fail Broken { why: "no randomness" }
+        std.crypto.Argon2Error.InvalidParallelism | std.crypto.Argon2Error.InvalidIterations | std.crypto.Argon2Error.MemoryTooSmall => fail Broken { why: "Policy is below what Argon2 allows" }
+        _ => fail Broken { why: "the database refused a query" }
+    }
+}
+
+priv fn settle_task(mut d: bsqlite.Database, policy: Policy, task: Task, user: Option<User>, token: str, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno, std.crypto.Argon2Error } {
+    match task {
+        .Nothing => .Failed
+        .SignOut => {
+            d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
+            .SignedOut
+        }
+        .SignUp { email, password } => {
+            let .Some(address) = clean_email(email) else { return .Refused(.Email) }
+            if password_problem(password) is .Some(p) { return .Refused(p) }
+            if !d.query_params("select 1 from kakuzu_users where email = ?1", [sql(address)])?.is_empty() { return .Refused(.Taken) }
+            let hash = hash_password(password, policy)?
+            d.exec_params("insert into kakuzu_users (email, password, created) values (?1, ?2, ?3)", [sql(address), sql(hash), .Int(now)])?
+            let id = d.last_insert_rowid()
+            d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
+            open_session(mut d, policy, id, now)?
+        }
+        .SignIn { email, password } => {
+            let address = clean_email(email) ?? ""
+            let .Some(id) = verify(mut d, policy, address, password, now)? else { return .Refused(if blocked(mut d, policy, address, now)? { Problem.Wait } else { Problem.Wrong }) }
+            d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
+            open_session(mut d, policy, id, now)?
+        }
+        .ChangePassword { current, next } => {
+            let .Some(who) = user else { return .Refused(.Wrong) }
+            if password_problem(next) is .Some(p) { return .Refused(p) }
+            let .Some(id) = verify(mut d, policy, who.email, current, now)? else { return .Refused(if blocked(mut d, policy, who.email, now)? { Problem.Wait } else { Problem.Wrong }) }
+            let hash = hash_password(next, policy)?
+            d.exec_params("update kakuzu_users set password = ?1 where id = ?2", [sql(hash), .Int(id)])?
+            d.exec_params("delete from kakuzu_sessions where user_id = ?1", [.Int(id)])?
+            open_session(mut d, policy, id, now)?
+        }
+    }
+}
+
+priv fn blocked(mut d: bsqlite.Database, policy: Policy, email: str, now: i64) -> bool needs { std.sys.Fs } fails { bsqlite.Error } {
+    let rows = d.query_params("select count(*) from kakuzu_failures where email = ?1 and at > ?2", [sql(email), .Int(now - policy.window_secs)])?
+    int_cell(rows, 0) >= policy.max_failures
+}
+
+/// The user id when the password is right. Unknown emails cost the same time as wrong passwords.
+priv fn verify(mut d: bsqlite.Database, policy: Policy, email: str, password: str, now: i64) -> Option<i64> needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno, std.crypto.Argon2Error } {
+    if blocked(mut d, policy, email, now)? { return .None }
+    let rows = d.query_params("select id, password from kakuzu_users where email = ?1", [sql(email)])?
+    let right = false
+    if password.len() <= 1024 {
+        if rows.is_empty() { let _ = hash_password(password, policy)? } else { right = check_password(password, text_cell(rows, 1)) }
+    }
+    if right {
+        d.exec_params("delete from kakuzu_failures where email = ?1", [sql(email)])?
+        return .Some(int_cell(rows, 0))
+    }
+    d.exec_params("delete from kakuzu_failures where at <= ?1", [.Int(now - policy.window_secs)])?
+    d.exec_params("insert into kakuzu_failures (email, at) values (?1, ?2)", [sql(email), .Int(now)])?
+    .None
+}
+
+priv const QUICK: Policy = Policy { mem_kib: 64, passes: 1, session_secs: 100, max_failures: 3, window_secs: 50 }
+
+priv fn token_of(o: Outcome) -> str { match o { .SignedIn { token } => token.clone(), _ => "" } }
+
+test "an account from sign up to password change" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        let good = "correct horse battery"
+        let up = Task.SignUp { email: " Ada@Example.com ", password: good.clone() }
+        let first = token_of(settle_task(mut d, QUICK, up, .None, "", 1000)?)
+        assert first.len() == 43
+        let ada = find_session(mut d, first, 1001)?
+        assert ada == .Some(User { id: 1, email: "ada@example.com" })
+        assert settle_task(mut d, QUICK, up, .None, "", 1000)? == .Refused(.Taken)
+        assert find_session(mut d, first, 1100)? == .None
+        assert find_session(mut d, "", 1001)? == .None
+
+        let second = token_of(settle_task(mut d, QUICK, .SignIn { email: "ADA@example.com", password: good.clone() }, .None, "", 1001)?)
+        assert second != first && !second.is_empty()
+        assert settle_task(mut d, QUICK, .ChangePassword { current: "not the password", next: "a much newer password" }, ada, second, 1002)? == .Refused(.Wrong)
+        let third = token_of(settle_task(mut d, QUICK, .ChangePassword { current: good.clone(), next: "a much newer password" }, ada, second, 1002)?)
+        assert find_session(mut d, first, 1003)? == .None
+        assert find_session(mut d, second, 1003)? == .None
+        assert find_session(mut d, third, 1003)? == ada
+        assert settle_task(mut d, QUICK, .SignIn { email: "ada@example.com", password: good.clone() }, .None, "", 1003)? == .Refused(.Wrong)
+        assert settle_task(mut d, QUICK, .SignOut, ada, third, 1004)? == .SignedOut
+        assert find_session(mut d, third, 1004)? == .None
+    }
+}
+
+test "guessing stops, then the wait ends" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        let good = Task.SignIn { email: "bo@example.com", password: "correct horse battery" }
+        let bad = Task.SignIn { email: "bo@example.com", password: "nope" }
+        let _ = settle_task(mut d, QUICK, .SignUp { email: "bo@example.com", password: "correct horse battery" }, .None, "", 1000)?
+        assert settle_task(mut d, QUICK, bad, .None, "", 1000)? == .Refused(.Wrong)
+        assert settle_task(mut d, QUICK, bad, .None, "", 1000)? == .Refused(.Wrong)
+        assert settle_task(mut d, QUICK, bad, .None, "", 1000)? == .Refused(.Wait)
+        assert settle_task(mut d, QUICK, good, .None, "", 1001)? == .Refused(.Wait)
+        assert !token_of(settle_task(mut d, QUICK, good, .None, "", 1051)?).is_empty()
+    }
+}
+
+test "the database never holds a token or a password" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        let token = token_of(settle_task(mut d, QUICK, .SignUp { email: "cy@example.com", password: "correct horse battery" }, .None, "", 1000)?)
+        assert d.query_params("select 1 from kakuzu_sessions where token = ?1", [sql(token)])?.is_empty()
+        let stored = text_cell(d.query("select password from kakuzu_users")?, 0)
+        assert stored.starts_with("$$argon2id$$v=19$$m=64,t=1,p=1$$")
+        assert !stored.contains("horse")
+        assert check_password("correct horse battery", stored)
+        assert !check_password("correct horse batterz", stored)
+        assert !check_password("", "") && !check_password("x", "$$argon2id$$v=19$$m=9,t=0,p=1$$AA$$AA")
+    }
+}
+
+test "emails and passwords that cannot be right" {
+    for bad in ["", "ada", "@x", "ada@", "a@b@c", "a b@c.d", "a@b\r\nSet-Cookie: x"] { assert clean_email(bad) == .None }
+    assert password_problem("elevenchars") == .Some(.Short)
+    assert password_problem("twelve chars") == .None
+    assert password_problem("éééééé") == .Some(.Short)
+}

@@ -25,6 +25,34 @@ Machine: Apple M3 Pro, 11 cores, 18 GiB RAM, darwin 27.0.0 arm64, Node v26.12.1,
 
 For the Vite apps, bundling alone took 0.42 s (react) and 0.43 s (vue). The rest is the type check. The machine was shared with other work, so treat build times as rough.
 
+## Servers
+
+The same page, from each framework's own production server. One server runs at a time.
+
+| Framework | Requests a second | p99, ms | Memory after, MB | Start to first page, ms |
+|---|---:|---:|---:|---:|
+| Kakuzu | 114,576 | < 1 | 2.5 | 15 |
+| SvelteKit | 22,568 | 2 | 241.2 | 178 |
+| SolidStart | 20,080 | 2 | 198.6 | 177 |
+| Angular SSR | 19,056 | 3 | 208.6 | 220 |
+| Astro | 14,026 | 4 | 285.9 | 210 |
+| Next.js | 9,710 | 6 | 315.1 | 358 |
+| React Router | 6,072 | 10 | 266.1 | 256 |
+| Nuxt | 5,851 | 15 | 240.8 | 207 |
+
+- Client: `autocannon` 8.0.0, 2 workers, 32 connections, HTTP/1.1 keep-alive, loopback. 2 s warm-up, then 4 s.
+- We ran it twice. The requests per second differed by less than 2%. The table is the second run.
+  Memory moved more: Astro used 244 MB in the first run. Kakuzu took 312 ms to start in the first run,
+  when macOS had not seen the file before.
+- Every server is one process with its default settings. More Node processes would answer more and use more memory.
+- Memory is the resident size of the server and its child processes, right after the load.
+- Next.js serves this page from its build cache (`x-nextjs-cache: HIT`). We did not check whether the others cache it.
+- Astro and SvelteKit are not in their starter setup here: `@astrojs/node` (standalone, `output: "server"`)
+  and `@sveltejs/adapter-node` replace the static and automatic defaults, because their preview servers are
+  not meant for production. React and Vue single-page apps are left out: any file server can host them.
+- Kakuzu is `blood/web/hello`, a release build. It sends six security headers with every answer. The other seven sent none.
+- The page does no work. An app that waits on a database will show a much smaller gap.
+
 ## With less JavaScript
 
 Four of these frameworks can ship this page with no JavaScript. Astro does it by default.
@@ -107,3 +135,10 @@ This needs Node 26, npm and Chrome. Set `CHROME` to the browser binary if it is 
 default macOS location. Steps can run alone: `install`, `page`, `time`, `report`. Use
 `--only=next,nuxt` to pick frameworks. Results go to `results.json`, which also lists every
 script file.
+
+For the servers, build Kakuzu and the two adapter versions first, in `astro-node` and `sveltekit-node`:
+
+```sh
+(cd ../../blood/web && blood build hello.main -o /tmp/hello --release)
+BENCH_DIR=/tmp/framework-bench KAKUZU_BIN=/tmp/hello node serve.mjs   # needs autocannon
+```

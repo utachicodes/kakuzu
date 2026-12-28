@@ -24,6 +24,15 @@ app.post("/u/{name}", rename)
 app.asset("/site.css", "public/site.css")
 app.not_found(lost)"#
 
+priv const ACCOUNTS: str = r#"fn sign_in(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.sign_in(r.form("email"), r.form("password"), "/account")
+}
+
+app.sign_in_page("/login")
+app.require_user("/account")
+app.post("/login", sign_in)
+app.run_with_accounts("app.db")?"#
+
 priv const ESCAPE: str = r#"let name = "<script>steal()</script>"
 let link = "javascript:steal()"
 
@@ -55,6 +64,8 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
 
         ${crossed_out()}
 
+        ${race()}
+
         <section class="ice proof" aria-labelledby="proof">
         <div class="wrap two">
         <div>
@@ -69,7 +80,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <div><dt>Memory to serve it 60,000 times</dt><dd>3.4 MB</dd></div>
         <div><dt>The whole server, as a file</dt><dd>0.9 MB</dd></div>
         </dl>
-        <p class="wrap fine">Memory and size measured on an Apple M3 Pro, one process, 32 connections, no failures. <a href="$REPO/tree/main/blood/web#numbers">Run it yourself</a>.</p>
+        <p class="wrap fine">The whole server is smaller than most photos on your phone. Don’t take our word for it. <a href="$REPO/tree/main/blood/web#numbers">Run it yourself</a>.</p>
         </section>
 
         <section class="field" aria-labelledby="looks">
@@ -80,9 +91,11 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <legend class="hide">Code examples</legend>
         <label><input type="radio" name="tab" checked> A whole app</label>
         <label><input type="radio" name="tab"> Routes</label>
+        <label><input type="radio" name="tab"> Accounts</label>
         <label><input type="radio" name="tab"> An attack</label>
         <div class="panel">${code("A whole Kakuzu app", HELLO)}</div>
         <div class="panel">${code("Kakuzu routes", PARAMS)}</div>
+        <div class="panel">${code("Accounts in Kakuzu", ACCOUNTS)}</div>
         <div class="panel">${code("How Kakuzu escapes an attack", ESCAPE)}</div>
         </fieldset>
         </div>
@@ -96,6 +109,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <div><dt>Escaping knows where it is</dt><dd>Text, attributes, links and CSS each have their own rules. A <code>javascript:</code> link comes out dead.</dd></div>
         <div><dt>Headers are not homework</dt><dd>Content policy, framing, sniffing, referrer and permissions are set on every response before you write a line.</dd></div>
         <div><dt>Redirects stay home</dt><dd>A redirect to another site becomes a redirect to <code>/</code>. Files are served by name, so there is no folder to climb out of.</dd></div>
+        <div><dt>Login is not a weekend project</dt><dd>Passwords are hashed with Argon2id. Sessions are stored as hashes, so a stolen database signs nobody in. Guessing stops after ten tries. Your code never touches any of it.</dd></div>
         <div><dt>Ready for quantum computers, with an asterisk</dt><dd>This site is served with <code>X25519MLKEM768</code>, a post-quantum key exchange, to browsers that support it. Our host does that part. Kakuzu does not do its own TLS yet, and says so.</dd></div>
         </dl>
         </div>
@@ -111,6 +125,8 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <li>Routes, parameters, 404 and 405</li>
         <li>Templates with contextual escaping</li>
         <li>Security headers on every response</li>
+        <li>Accounts: sign up, sign in, private pages, change password, sign out</li>
+        <li>Forms from other sites refused, with no token to remember</li>
         <li>One binary that serves or exports the site</li>
         <li>A build that stops if a page contains a script</li>
         </ul>
@@ -118,14 +134,15 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <div>
         <h3>Not built yet</h3>
         <ul class="todo">
-        <li>Accounts: password hashing, sessions, CSRF</li>
-        <li>Forms, validation and a database layer</li>
+        <li>Password reset by email, and sign in with other services</li>
+        <li>Form validation and a database layer for your own data</li>
         <li>Interactive islands compiled to WebAssembly</li>
         <li>The same interface in a native window</li>
         <li>Our own post-quantum TLS, after an audit</li>
         </ul>
         </div>
         </div>
+        <p class="goal">The goal: pages, login, forms, database and interface in one small program, with no JavaScript anywhere. Pages and login are done. The rest is not.</p>
         <h3>Do not use Kakuzu if</h3>
         <ul class="plain">
         <li>You need it to work the same way next month.</li>
