@@ -648,6 +648,9 @@ pub fn Table(props: TableProps) -> Element {
 pub struct DialogProps {
     pub children: Element,
     pub id: Option<String>,
+    /// Accessible name (`aria-label`). Set it unless the content has a
+    /// heading you label the dialog with yourself.
+    pub label: Option<String>,
 }
 
 /// A native `<dialog>` wrapper. Open it with the native
@@ -657,6 +660,9 @@ pub fn Dialog(props: DialogProps) -> Element {
     let mut attrs = vec![attr("class", "kk-dialog")];
     if let Some(id) = &props.id {
         attrs.push(attr("id", id.clone()));
+    }
+    if let Some(label) = &props.label {
+        attrs.push(attr("aria-label", label.clone()));
     }
     Element::tag("dialog", attrs, vec![props.children])
 }
@@ -676,7 +682,17 @@ pub struct CounterProps {
 /// with JavaScript disabled, buttons inert). Include
 /// [`islands_script`](crate::islands_script) on pages that use it
 /// and the buttons wire up in the browser. See docs/islands-spike.md.
+///
+/// Accessibility: the wrapper is a `role="group"` named by `label`
+/// (default "Counter"), and the value is a `role="status"` live
+/// region, so a screen reader announces each new value politely.
 pub fn Counter(props: CounterProps) -> Element {
+    // The group's accessible name: the label, or "Counter" without one.
+    let group_name = props
+        .label
+        .clone()
+        .filter(|l| !l.trim().is_empty())
+        .unwrap_or_else(|| "Counter".to_string());
     let mut children = Vec::new();
     if let Some(label) = &props.label {
         children.push(Element::text(label.clone()));
@@ -693,7 +709,9 @@ pub fn Counter(props: CounterProps) -> Element {
     ));
     children.push(Element::tag(
         "span",
-        vec![attr("data-counter-value", "")],
+        // A polite live region: a screen reader announces the new value
+        // when the island script updates it.
+        vec![attr("data-counter-value", ""), attr("role", "status")],
         vec![Element::text(props.initial.to_string())],
     ));
     children.push(Element::tag(
@@ -709,6 +727,8 @@ pub fn Counter(props: CounterProps) -> Element {
         "div",
         vec![
             attr("class", "kk-counter"),
+            attr("role", "group"),
+            attr("aria-label", group_name),
             attr("data-kakuzu-island", "counter"),
             attr("data-initial", props.initial.to_string()),
         ],
@@ -782,7 +802,44 @@ mod tests {
         .to_string();
         assert!(out.contains(r#"data-kakuzu-island="counter""#), "{out}");
         assert!(out.contains(r#"data-initial="2""#), "{out}");
-        assert!(out.contains(">2</span>"), "{out}");
+        assert!(out.contains(r#"role="status""#), "{out}");
+        assert!(out.contains(r#"role="group""#), "{out}");
+        assert!(out.contains(r#"aria-label="Counter""#), "{out}");
+        assert!(
+            out.contains(r#"<span data-counter-value="" role="status">2</span>"#),
+            "{out}"
+        );
+        // No-JS markup is otherwise unchanged: buttons, class, island hook.
+        assert!(out.contains(r#"class="kk-counter""#), "{out}");
+        assert!(out.contains(r#"data-counter-delta="-1""#), "{out}");
+    }
+
+    #[test]
+    fn counter_group_is_named_by_label() {
+        let out = Counter(CounterProps {
+            label: Some("Seats <2>".into()),
+            ..Default::default()
+        })
+        .to_string();
+        assert!(out.contains(r#"aria-label="Seats &lt;2&gt;""#), "{out}");
+        let blank = Counter(CounterProps {
+            label: Some("  ".into()),
+            ..Default::default()
+        })
+        .to_string();
+        assert!(blank.contains(r#"aria-label="Counter""#), "{blank}");
+    }
+
+    #[test]
+    fn dialog_label_is_optional() {
+        let plain = Dialog(DialogProps::default()).to_string();
+        assert!(!plain.contains("aria-label"), "{plain}");
+        let named = Dialog(DialogProps {
+            label: Some("Confirm".into()),
+            ..Default::default()
+        })
+        .to_string();
+        assert!(named.contains(r#"aria-label="Confirm""#), "{named}");
     }
 
     #[test]

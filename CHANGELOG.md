@@ -4,6 +4,15 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Accessibility
+
+- `Counter` island (#79): the value is a `role="status"` live region, so a
+  screen reader announces each change, and the wrapper is a `role="group"`
+  named by `label` (default "Counter"). The no-JavaScript render is otherwise
+  unchanged.
+- `Dialog` gains an optional `label` prop that sets `aria-label`; without it
+  the markup is unchanged. The components gallery dialog now sets it.
+
 ### CI
 
 - Auto-tag workflow: when the workspace version on `main` is not tagged yet,
