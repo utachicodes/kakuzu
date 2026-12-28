@@ -80,12 +80,22 @@ Open `http://localhost:3000` (or the port you passed with `--port`).
 
 - `kakuzu new my-app` create a project
 - `kakuzu dev` run locally
-- `kakuzu build` build for production
+- `kakuzu build` build for production (outputs `dist/<binary>` and `dist/assets/` when present)
 - `app.get("/path", handler)` define a route
 - `c.html(view { ... })` render server HTML
 - `<Counter initial={0} />` interactive island
 
 Full docs: https://kakuzu-vercel.vercel.app/#docs
+
+## Deploy
+
+Kakuzu apps are long-running server binaries. Build with `kakuzu build`, then
+run `./dist/<your-app>` on any host that runs persistent processes (VM,
+container platform, etc.). Set `PORT` to control the listen port.
+
+See [`docs/deploy.md`](docs/deploy.md) for the binary layout, a Docker example,
+reverse proxy config, and hosting notes (Vercel is not a fit for a long-running
+server binary).
 
 ## Benchmarks (local microbenchmarks)
 

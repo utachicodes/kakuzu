@@ -67,6 +67,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         );
     }
     println!("Run it with: ./dist/{bin}");
+    println!("  listens on $PORT (default 3000) for scaffolded apps");
     Ok(())
 }
 
