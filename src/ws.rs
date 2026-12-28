@@ -99,6 +99,63 @@ fn compute_accept(key: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(hasher.finalize())
 }
 
+/// Options for [`Context::web_socket_with`].
+///
+/// By default, inbound message and frame sizes are capped at the app's
+/// [`App::body_limit`](crate::App::body_limit) (1 MiB unless configured),
+/// and no `Origin` restriction is applied. For a cookie-authenticated
+/// browser route, set [`Self::allowed_origins`] to block cross-site
+/// WebSocket hijacking (browsers do not apply CORS to WebSockets).
+#[derive(Debug, Clone, Default)]
+pub struct WebSocketOptions {
+    allowed_origins: Vec<String>,
+    max_message_size: Option<usize>,
+    max_frame_size: Option<usize>,
+}
+
+impl WebSocketOptions {
+    /// Defaults: size limits follow `App::body_limit`; no `Origin` restriction.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Only accept upgrades whose `Origin` header exactly matches one of
+    /// `origins` (e.g. `"https://app.example.com"`, case-insensitive);
+    /// anything else gets a 403. Browsers always send `Origin` on
+    /// WebSocket handshakes and do not apply CORS to them, so set this on
+    /// any cookie-authenticated socket route to block cross-site hijacking.
+    /// A request with no `Origin` header (non-browser clients) is allowed;
+    /// authenticate those separately.
+    pub fn allowed_origins<I, S>(mut self, origins: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.allowed_origins = origins.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Maximum inbound message size in bytes after reassembly. Defaults to
+    /// `App::body_limit` when not set.
+    pub fn max_message_size(mut self, bytes: usize) -> Self {
+        self.max_message_size = Some(bytes);
+        self
+    }
+
+    /// Maximum inbound frame size in bytes. Defaults to `App::body_limit`
+    /// when not set.
+    pub fn max_frame_size(mut self, bytes: usize) -> Self {
+        self.max_frame_size = Some(bytes);
+        self
+    }
+}
+
+/// True when the comma-separated header value contains `token`
+/// (ASCII case-insensitive), e.g. `Connection: keep-alive, Upgrade`.
+fn header_has_token(value: Option<&str>, token: &str) -> bool {
+    value.is_some_and(|v| v.split(',').any(|t| t.trim().eq_ignore_ascii_case(token)))
+}
+
 impl Context {
     /// Upgrade this connection to a WebSocket and run `on_socket`
     /// with the connected socket in a background task. The handler
@@ -119,11 +176,57 @@ impl Context {
     /// });
     /// # }
     /// ```
+    ///
+    /// The handshake is validated (`Upgrade: websocket`,
+    /// `Connection: Upgrade`, `Sec-WebSocket-Version: 13`; a wrong
+    /// version gets 426) and inbound messages and frames are capped at
+    /// [`App::body_limit`](crate::App::body_limit) (default 1 MiB).
+    ///
+    /// This does not restrict `Origin`. For cookie-authenticated browser
+    /// routes, use [`Context::web_socket_with`] with
+    /// [`WebSocketOptions::allowed_origins`] to block cross-site
+    /// WebSocket hijacking.
     pub fn web_socket<F, Fut>(&self, on_socket: F) -> Result<Response>
     where
         F: FnOnce(WebSocket) -> Fut + Send + 'static,
         Fut: Future<Output = ()> + Send + 'static,
     {
+        self.web_socket_with(WebSocketOptions::default(), on_socket)
+    }
+
+    /// Like [`Context::web_socket`], with [`WebSocketOptions`] such as an
+    /// `Origin` allow-list.
+    pub fn web_socket_with<F, Fut>(
+        &self,
+        options: WebSocketOptions,
+        on_socket: F,
+    ) -> Result<Response>
+    where
+        F: FnOnce(WebSocket) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        if !header_has_token(self.header("upgrade"), "websocket")
+            || !header_has_token(self.header("connection"), "upgrade")
+        {
+            return Err(Error::bad_request(
+                "not a websocket request (needs Upgrade: websocket and Connection: Upgrade)",
+            ));
+        }
+        if self.header("sec-websocket-version").map(str::trim) != Some("13") {
+            return Ok(Response::new()
+                .status_u16(426)
+                .header("sec-websocket-version", "13")
+                .text("unsupported Sec-WebSocket-Version (expected 13)"));
+        }
+        if !options.allowed_origins.is_empty()
+            && let Some(origin) = self.header("origin")
+            && !options
+                .allowed_origins
+                .iter()
+                .any(|o| o.eq_ignore_ascii_case(origin.trim()))
+        {
+            return Err(Error::forbidden("websocket origin not allowed"));
+        }
         let key = self
             .header("sec-websocket-key")
             .ok_or_else(|| {
@@ -136,6 +239,8 @@ impl Context {
             )
         })?;
         let accept = compute_accept(&key);
+        let max_message_size = options.max_message_size.unwrap_or(self.body_limit);
+        let max_frame_size = options.max_frame_size.unwrap_or(self.body_limit);
 
         tokio::spawn(async move {
             match upgrade.await {
@@ -146,7 +251,11 @@ impl Context {
                     let stream = tokio_tungstenite::WebSocketStream::from_raw_socket(
                         hyper_util::rt::TokioIo::new(io),
                         tokio_tungstenite::tungstenite::protocol::Role::Server,
-                        None,
+                        Some(
+                            tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
+                                .max_message_size(Some(max_message_size))
+                                .max_frame_size(Some(max_frame_size)),
+                        ),
                     )
                     .await;
                     let (sink, stream) = stream.split();

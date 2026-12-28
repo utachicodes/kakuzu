@@ -15,6 +15,12 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ### Security
 
+- WebSocket upgrades (#78): inbound message/frame size is now capped at
+  `App::body_limit` (was the tungstenite default of 64 MiB/16 MiB); the
+  handshake requires `Upgrade: websocket`, `Connection: Upgrade` and
+  `Sec-WebSocket-Version: 13` (400 / 426 otherwise); new opt-in
+  `Context::web_socket_with(WebSocketOptions::new().allowed_origins([..]), ..)`
+  returns 403 for a foreign `Origin` (cross-site WebSocket hijacking).
 - Server read timeouts and a connection cap (#71). `App::listen`/`serve`
   now disconnect a client that takes more than 30 seconds to send its
   request head (this also bounds an idle keep-alive wait and a socket that
@@ -42,6 +48,11 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   error (500) instead of letting user-controlled text inject attributes.
   New `Cookie::validate()` exposes the same check; `to_header_value()` is
   unchanged and does not validate.
+- `static_files` no longer serves hidden paths by default (#69): any
+  request whose decoded path has a component starting with `.`
+  (`/.env`, `/.git/config`, `/sub/.hidden`, `/%2eenv`), or whose
+  symlink target resolves to one, falls through to normal routing.
+  New `StaticFiles::dotfiles(true)` opts back in (e.g. `.well-known/`).
 
 ### Fixed
 
@@ -84,6 +95,8 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 No releases yet. Features below are on `main`, unpublished.
 
+<<<<<<< HEAD
+=======
 ### Security
 
 - `static_files` no longer serves hidden paths by default (#69): any
@@ -104,6 +117,7 @@ No releases yet. Features below are on `main`, unpublished.
   change. Precompressed `.br`/`.gz` siblings are not part of this
   change.
 
+>>>>>>> origin/main
 ### Performance (#60 hotspot 3)
 
 - Single-pass response assembly: the `Response` header map is moved
