@@ -1,6 +1,6 @@
 [workspace]
 members = [".", "crates/kakuzu-macros", "crates/kakuzu-cli", "site"]
-resolver = "2"
+resolver = "3"
 
 [package]
 name = "kakuzu"
@@ -12,6 +12,9 @@ license = "MIT"
 repository = "https://github.com/utachicodes/kakuzu"
 keywords = ["web", "framework", "http", "hono", "fullstack"]
 categories = ["web-programming::http-server", "web-programming::async"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [features]
 default = ["sse", "ws"]
@@ -59,6 +62,11 @@ actix-service = ">=2.0, <2.1"
 bytestring = ">=1.5, <1.6"
 local-channel = ">=0.1.5, <0.1.6"
 local-waker = ">=0.1.4, <0.1.5"
+actix-codec = ">=0.5, <0.5.3"
+actix-utils = ">=3.0, <3.1"
+# actix-web turns on tokio's `parking_lot` feature; tokio 1.55 moved to a
+# parking_lot that needs rustc 1.95. Dev-only: users are not capped.
+tokio = ">=1, <1.55"
 tokio-tungstenite = "0.30"
 tower = { version = "0.5", features = ["util", "timeout"] }
 futures-util = "0.3"
