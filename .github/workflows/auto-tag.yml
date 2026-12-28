@@ -1,8 +1,9 @@
 name: Auto tag release
 
 # When the workspace version on main is not tagged yet, run full checks, create
-# the matching v* tag, and push it. The tag push triggers Release (release.yml),
-# which runs checks again before publishing.
+# the matching v* tag, and push it. This does NOT publish: GitHub does not
+# start workflows for a tag pushed with GITHUB_TOKEN. A maintainer publishes
+# by dispatching Release (release.yml) with the tag; see docs/release.md.
 
 on:
   push:
@@ -72,3 +73,9 @@ jobs:
           git tag -a "$tag" -m "$tag"
           git push origin "$tag"
           echo "Pushed $tag"
+          echo "::notice::$tag is tagged but not published. To publish: gh workflow run release.yml -f tag=$tag -f dry_run=false"
+          {
+            echo "Tagged \`$tag\`. It is **not published yet**. To publish:"
+            echo
+            echo "    gh workflow run release.yml -f tag=$tag -f dry_run=false"
+          } >> "$GITHUB_STEP_SUMMARY"

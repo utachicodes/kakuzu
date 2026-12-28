@@ -14,23 +14,29 @@ maintainer action (crates.io token decision), not an agent default.
 
 ## Release workflow (automated)
 
-- [x] `.github/workflows/release.yml` exists: triggers on `v*` tag
-      pushes and manual `workflow_dispatch` (`dry_run` input, default
-      `true`). Permissions are `contents: read` only (crates.io uses
-      the token secret, not OIDC).
-- [x] On a tag, the workflow fails unless the tag version matches the
-      `kakuzu` and `kakuzu-macros` versions in Cargo.toml (lockstep).
-- [x] The tagged commit must pass the ci.yml gates on stable and the
+- [x] `.github/workflows/release.yml` exists: runs on manual
+      `workflow_dispatch` (`dry_run` input, default `true`; `tag`
+      input) and on `v*` tags pushed by a person. Permissions are
+      `contents: read` only (crates.io uses the token secret, not
+      OIDC).
+- [x] A real publish needs either a person's `v*` tag push, or a
+      dispatch from `main` with `dry_run=false` and a `tag`. The rules
+      are in `.github/scripts/release-mode.sh`, tested by
+      `tests/release_mode.rs`.
+- [x] The tag version must match the `kakuzu` and `kakuzu-macros`
+      versions in Cargo.toml (lockstep).
+- [x] The released commit must pass the ci.yml gates on stable and the
       MSRV 1.88 toolchain (fmt, clippy `-D warnings`, tests,
       tower-compat feature test, docs). On the MSRV leg trybuild
       snapshots are skipped, as in ci.yml.
-- [x] `dry_run=true` dispatches run `cargo publish --dry-run` for
-      `kakuzu-macros`, then `kakuzu` (CLI and site are
-      `publish = false`).
-- [x] Real publishing runs only on a `v*` tag push (effective
-      `dry_run=false`): `cargo publish -p kakuzu-macros` first, then
-      `cargo publish -p kakuzu`, using `CARGO_REGISTRY_TOKEN`. A
-      dispatch with `dry_run=false` is refused rather than publishing.
+- [x] Dry runs cover `kakuzu-macros` and `kakuzu` in one command (CLI
+      and site are `publish = false`); real runs publish
+      `kakuzu-macros` first, then `kakuzu`.
+
+**Tags made by `auto-tag.yml` do not publish anything.** GitHub does
+not start a workflow for a tag pushed with `GITHUB_TOKEN`. That is why
+`v0.1.0` is tagged but not on crates.io (checked 2026-12-28).
+See the note under the publishing steps before releasing it.
 
 ## Before tagging
 
@@ -41,9 +47,8 @@ maintainer action (crates.io token decision), not an agent default.
 - [ ] README status line and roadmap table reflect the released phase
 - [ ] Examples build and run: `hello`, `fullstack`, `realtime`
 - [ ] Marketing site builds: `cargo run -p kakuzu-site`
-- [ ] `cargo publish --dry-run` passes for `kakuzu` and `kakuzu-macros`
-      (CLI and site are `publish = false`) — run the Release workflow
-      dispatch with `dry_run=true` (default) to rehearse this
+- [ ] `cargo publish --dry-run -p kakuzu-macros -p kakuzu` passes (or
+      run the Release workflow with `dry_run=true`, the default)
 
 ## Versioning policy (pre-1.0)
 
@@ -58,18 +63,23 @@ maintainer action (crates.io token decision), not an agent default.
 1. Close the owner decisions above (license, MSRV floor) and confirm
    the `CARGO_REGISTRY_TOKEN` secret is set.
 2. Bump versions in `Cargo.toml` and `crates/kakuzu-macros/Cargo.toml`
-   (keep them in lockstep; the core crate depends on the macros by path).
+   (keep them in lockstep, including the `kakuzu-macros` dependency
+   version in the root manifest).
 3. Rehearse: run the Release workflow manually with `dry_run=true`
-   (the default). The `kakuzu-macros` dry-run must pass; on the
-   first-ever release the `kakuzu` dry-run is expected to stop with
-   "no matching package named `kakuzu-macros` found" until
-   `kakuzu-macros` has really been published.
-4. Tag `vX.Y.Z`. The workflow verifies the tag matches the Cargo.toml
-   versions, re-runs the gates, then publishes `kakuzu-macros` and
-   `kakuzu` to crates.io in that order. (Manual fallback, if ever
-   needed: `cargo publish -p kakuzu-macros`, wait for index
-   propagation, update the core crate dependency if needed, then
-   `cargo publish -p kakuzu`.)
+   (the default).
+4. Merge to `main`; `auto-tag.yml` pushes `vX.Y.Z`. Then publish:
+
+   ```sh
+   gh workflow run release.yml -f tag=vX.Y.Z -f dry_run=false
+   ```
+
+   If `kakuzu-macros` publishes but `kakuzu` fails, rerunning stops at
+   the already-published macros crate; finish with
+   `cargo publish -p kakuzu` from a checkout of the tag.
+
+   Do not publish the existing `v0.1.0` tag: its tree fails the MSRV
+   1.88 gate on a fresh dependency resolve (checked 2026-12-28), so the
+   workflow would stop there. Release `0.1.1` or later.
 5. Write GitHub release notes from the CHANGELOG.
 6. Switch the `kakuzu new` templates from the git dependency to the
    crates.io version, and note it in the changelog.
