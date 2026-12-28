@@ -70,7 +70,9 @@ impl Error {
     /// 500 Internal Server Error.
     ///
     /// The message is for server logs. Clients only see
-    /// `{"error": "internal server error"}`.
+    /// `{"error": "internal server error"}`. The [`logger`](crate::logger)
+    /// middleware prints the message and the `source` chain of 5xx errors
+    /// to stderr; without it, the detail is not logged anywhere.
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(http::StatusCode::INTERNAL_SERVER_ERROR, message)
     }
