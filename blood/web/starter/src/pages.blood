@@ -55,7 +55,7 @@ fn home(move r: kakuzu.Request) -> kakuzu.Response {
         <ul>
         <li>Add a page: write a function, then give it a route in <code>src/main.blood</code>.</li>
         <li>Make a page private: put it under <code>/account</code>, or guard another path with <code>require_user</code>.</li>
-        <li>Save something: <code>src/notes.blood</code> has a form, a table and a list.</li>
+        <li>Save something: <code>src/notes.blood</code> has a form, a table and a list. Open it in two windows and add a note.</li>
         <li>Check your work: <code>blood test</code>. It also fails on dead links, fields without labels and images without alt text.</li>
         </ul>
         <p><a class="button" href="/signup">Try the login</a></p>

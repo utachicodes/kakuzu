@@ -6,9 +6,9 @@ namespace kakuzu
 @derive(Eq, Show) pub struct Fault { pub page: str, pub what: str }
 
 /// One tag, with its attributes decoded. `name` starts with `/` for a closing tag.
-priv struct Tag { name: str, attrs: Vec<(str, str)> }
+struct Tag { name: str, attrs: Vec<(str, str)> }
 
-priv fn Tag.get(t: Tag, name: str) -> Option<str> {
+fn Tag.get(t: Tag, name: str) -> Option<str> {
     for a in t.attrs { if a.0 == name { return .Some(a.1.clone()) } }
     .None
 }
@@ -19,7 +19,7 @@ priv fn is_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r
 
 /// Reads tags out of HTML that Kakuzu rendered, where text and attributes are already escaped.
 /// `words` gets the text before each tag.
-priv fn read_tags(page: str, mut words: Vec<str>) -> Vec<Tag> {
+fn read_tags(page: str, mut words: Vec<str>) -> Vec<Tag> {
     let tags: Vec<Tag> = []
     let n = page.len()
     let i = 0u64
@@ -152,40 +152,73 @@ pub fn App.check(a: App) -> Vec<Fault> {
     for r in a.routes {
         if r.method != .Get || r.pattern.contains("{") { continue }
         for user in [Option<User>.None, .Some(someone.clone())] {
-            a.note(r.pattern, a.answer(.Get, Request { path: r.pattern.clone(), user: user.clone() }), mut out)
+            a.note(r.pattern, a.answer(.Get, Request { path: r.pattern.clone(), user: user.clone() }), user, mut out)
         }
     }
-    if a.missing.is_some() { a.note("the 404 page", a.answer(.Get, Request { path: "/404/not/found" }), mut out) }
+    if a.missing.is_some() { a.note("the 404 page", a.answer(.Get, Request { path: "/404/not/found" }), .None, mut out) }
     out
 }
 
 /// What is wrong with one answer, such as a page with parameters.
 pub fn App.check_page(a: App, path: str, answer: Response) -> Vec<Fault> {
     let out: Vec<Fault> = []
-    a.note(path, answer, mut out)
+    a.note(path, answer, .Some(User { id: 1, email: "check@example.com" }), mut out)
     out
 }
 
-priv fn App.note(a: App, path: str, answer: Response, mut out: Vec<Fault>) {
-    if answer.task() is .NotFound || !answer.location.is_empty() || !answer.content_type.starts_with("text/html") { return }
-    if !(answer.task() is .Nothing) { return a.note(path, empty_handed(answer), mut out) }
-    let page = std.text.from_utf8_slice(answer.body) catch { _ => "" }
-    for what in a.faults(path, page) {
+priv fn App.note(a: App, path: str, answer: Response, user: Option<User>, mut out: Vec<Fault>) {
+    let done = empty_handed(answer)
+    if cut_live(std.text.from_utf8_slice(done.body) catch { _ => "" }) is .Some(c) {
+        a.note_page(path, done, .Some(empty_handed(a.ask_part(c, user))), mut out)
+    } else { a.note_page(path, done, .None, mut out) }
+}
+
+fn App.ask_part(a: App, c: Cut, user: Option<User>) -> Response {
+    a.answer(.Get, Request { path: c.path.clone(), query: c.query.clone(), user: user.clone() })
+}
+
+/// Lists what is wrong with a finished page, with its live part in place.
+fn App.note_page(a: App, path: str, done: Response, piece: Option<Response>, mut out: Vec<Fault>) {
+    // A part is read inside the page that shows it.
+    if done.part || !done.location.is_empty() || !done.content_type.starts_with("text/html") { return }
+    let page = std.text.from_utf8_slice(done.body) catch { _ => "" }
+    let wrong: Vec<str> = []
+    if cut_live(page) is .Some(c) {
+        let inside = ""
+        if piece is .Some(p) {
+            if p.part && p.status == 200 { inside = std.text.from_utf8_slice(p.body) catch { _ => "" } } else {
+                wrong.push(if !p.location.is_empty() { "its live part ${c.path} is private, but the page is not" } else { "its live part ${c.path} does not answer with kakuzu.part" })
+            }
+        }
+        if has_live(c.after) || has_live(inside) { wrong.push("it has more than one live part") }
+        let words: Vec<str> = []
+        for t in read_tags(inside, mut words) {
+            if t.get("id") is .Some(id) { wrong.push("its live part has the id \"$id\". Old versions stay on the page, so the id would repeat") }
+        }
+        page = "${c.before}$inside${c.after}"
+    }
+    for what in a.faults(path, page) { wrong.push(what.clone()) }
+    for what in wrong {
         let fault = Fault { page: path.clone(), what: what.clone() }
         if !out.contains(fault) { out.push(fault) }
     }
 }
 
 /// What a page shows when its queries find nothing. `./app check` also runs the queries.
-priv fn empty_handed(answer: Response) -> Response {
-    match answer.task() {
-        .ReadOne { next, asked, .. } => { let run = next; run(move asked.clone(), Rows {}) }
-        .Read { queries, next, asked } => {
-            let none: Vec<Rows> = []
-            for _q in queries { none.push(Rows {}) }
-            let run = next
-            run(move asked.clone(), move none)
+fn empty_handed(asked: Response) -> Response {
+    let answer = asked.clone()
+    for _i in 0..8 {
+        answer = match answer.task() {
+            .Nothing => return answer
+            .ReadOne { next, asked, .. } => { let run = next; run(move asked.clone(), Rows {}) }
+            .Read { queries, next, asked } => {
+                let none: Vec<Rows> = []
+                for _q in queries { none.push(Rows {}) }
+                let run = next
+                run(move asked.clone(), move none)
+            }
+            _ => return redirect("/")
         }
-        _ => redirect("/")
     }
+    redirect("/")
 }

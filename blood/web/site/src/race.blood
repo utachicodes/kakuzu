@@ -5,14 +5,14 @@ priv struct Racer { name: str, rps: u64, memory: str }
 /// Measured 2026-12-28 by bench/frameworks/serve.mjs, results in servers.json. Fastest first.
 priv fn racers() -> Vec<Racer> {
     [
-        Racer { name: "Kakuzu", rps: 114576, memory: "2.5 MB" },
-        Racer { name: "SvelteKit", rps: 22568, memory: "241 MB" },
-        Racer { name: "SolidStart", rps: 20080, memory: "199 MB" },
-        Racer { name: "Angular", rps: 19056, memory: "209 MB" },
-        Racer { name: "Astro", rps: 14026, memory: "286 MB" },
-        Racer { name: "Next.js", rps: 9710, memory: "315 MB" },
-        Racer { name: "React Router", rps: 6072, memory: "266 MB" },
-        Racer { name: "Nuxt", rps: 5851, memory: "241 MB" },
+        Racer { name: "Kakuzu", rps: 97840, memory: "2.7 MB" },
+        Racer { name: "SolidStart", rps: 19908, memory: "192 MB" },
+        Racer { name: "SvelteKit", rps: 19052, memory: "215 MB" },
+        Racer { name: "Angular", rps: 15808, memory: "207 MB" },
+        Racer { name: "Astro", rps: 13252, memory: "247 MB" },
+        Racer { name: "Next.js", rps: 8766, memory: "309 MB" },
+        Racer { name: "Nuxt", rps: 5789, memory: "238 MB" },
+        Racer { name: "React Router", rps: 4163, memory: "244 MB" },
     ]
 }
 
@@ -24,7 +24,7 @@ priv fn thousands(n: u64) -> str {
 
 /// The bar is an SVG width, because the page's own policy refuses inline styles.
 priv fn lane(r: Racer) -> kakuzu.Html {
-    let width = r.rps * 1000 / 114576
+    let width = r.rps * 1000 / 97840
     kakuzu.view"""
         <tr>
         <th scope="row">${r.name}</th>
@@ -43,7 +43,7 @@ pub fn race() -> kakuzu.Html {
         ${snow()}
         <div class="wrap">
         <h2 id="race">Then we raced them.</h2>
-        <p class="lede">Same page, same laptop, each on its own production server. Kakuzu answered five times as many requests as second place, eight times as many as Astro and eleven times as many as Next.js. It used about 1% of the memory.</p>
+        <p class="lede">Same page, same laptop, each on its own production server. Kakuzu answered almost five times as many requests as second place, seven times as many as Astro and eleven times as many as Next.js. It used about 1% of the memory.</p>
         <table>
         <thead><tr><th scope="col">Framework</th><th scope="col"><span class="hide">Compared</span></th><th scope="col">Requests a second</th><th scope="col">Memory</th></tr></thead>
         <tbody>
@@ -57,7 +57,7 @@ pub fn race() -> kakuzu.Html {
 }
 
 test "bars are scaled to the winner and numbers are readable" {
-    assert racers()[0].name == "Kakuzu" && racers()[0].rps == 114576
-    assert thousands(114576) == "114,576"
+    assert racers()[0].name == "Kakuzu" && racers()[0].rps == 97840
+    assert thousands(97840) == "97,840"
     assert thousands(6072) == "6,072"
 }

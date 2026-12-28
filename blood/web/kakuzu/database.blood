@@ -112,7 +112,7 @@ fn App.respond(a: App, method: Method, asked: Request) -> Response needs { Store
             .Write { changes, taken } => {
                 if method != .Post { return text("500 only a submitted form can change data\n").with_status(500) }
                 match Store.write(changes) {
-                    .Done => return redirect(r.location)
+                    .Done => return Response { changed: true, ..redirect(r.location) }
                     .Failed => return sorry()
                     .Taken => {
                         let .Some(again) = taken else { return text("409 that is already there\n").with_status(409) }
@@ -153,40 +153,47 @@ fn App.check_queries(a: App, mut d: bsqlite.Database) -> Vec<Fault> needs { std.
         if path.is_empty() { path = "/" }
         for user in [Option<User>.None, .Some(someone.clone())] {
             for full in [false, true] {
-                let answer = a.answer(.Get, Request { path: path.clone(), user: user.clone() })
-                let asked_any = false
-                for _i in 0..8 {
-                    let queries: Vec<Sql> = match answer.task() { .ReadOne { query, .. } => [query.clone()], .Read { queries, .. } => queries.clone(), _ => break }
-                    asked_any = true
-                    let all: Vec<Rows> = []
-                    let failed = false
-                    for q in queries {
-                        try {
-                            let found = run_read(mut d, q)?
-                            if full && found.is_empty() {
-                                let set = d.query_params(q.text, q.values) catch { e => fail broken(e, q.text) }
-                                all.push(example(found, set.columns))
-                            } else { all.push(move found) }
-                        } catch { e => { add(mut out, r.pattern, e.why); failed = true } }
-                    }
-                    if failed { answer = redirect("/"); break }
-                    answer = match answer.task() {
-                        .ReadOne { next, asked, .. } => { let run = next; run(move asked.clone(), move all[0].clone()) }
-                        .Read { next, asked, .. } => { let run = next; run(move asked.clone(), move all) }
-                        _ => break
-                    }
+                let asked = a.answer(.Get, Request { path: path.clone(), user: user.clone() })
+                let .Some(done) = answer_for_real(mut d, r.pattern, asked, full, mut out) else { continue }
+                let piece: Option<Response> = .None
+                if cut_live(std.text.from_utf8_slice(done.body) catch { _ => "" }) is .Some(c) {
+                    piece = answer_for_real(mut d, r.pattern, a.ask_part(c, user), full, mut out)
+                    if piece.is_none() { continue }
                 }
-                if !asked_any { continue }
-                for f in a.check_page(r.pattern, answer) { if !out.contains(f) { out.push(f.clone()) } }
-                let page = std.text.from_utf8_slice(answer.body) catch { _ => "" }
-                if page.contains(NO_COLUMN) {
-                    let parts = page.split(NO_COLUMN)
-                    for i in 1..parts.len() { add(mut out, r.pattern, "it uses the column \"${parts[i].split("]")[0]}\", which its query does not select") }
-                }
+                a.note_page(r.pattern, done, piece, mut out)
             }
         }
     }
     out
+}
+
+/// Runs the queries an answer waits for. `.None` when one of them is wrong, which goes in `out`.
+priv fn answer_for_real(mut d: bsqlite.Database, pattern: str, asked: Response, full: bool, mut out: Vec<Fault>) -> Option<Response> needs { std.sys.Fs } {
+    let answer = asked.clone()
+    for _i in 0..8 {
+        let queries: Vec<Sql> = match answer.task() { .ReadOne { query, .. } => [query.clone()], .Read { queries, .. } => queries.clone(), .Nothing => break, _ => return .Some(redirect("/")) }
+        let all: Vec<Rows> = []
+        for q in queries {
+            try {
+                let found = run_read(mut d, q)?
+                if full && found.is_empty() {
+                    let set = d.query_params(q.text, q.values) catch { e => fail broken(e, q.text) }
+                    all.push(example(found, set.columns))
+                } else { all.push(move found) }
+            } catch { e => { add(mut out, pattern, e.why); return .None } }
+        }
+        answer = match answer.task() {
+            .ReadOne { next, asked, .. } => { let run = next; run(move asked.clone(), move all[0].clone()) }
+            .Read { next, asked, .. } => { let run = next; run(move asked.clone(), move all) }
+            _ => break
+        }
+    }
+    let page = std.text.from_utf8_slice(answer.body) catch { _ => "" }
+    if page.contains(NO_COLUMN) {
+        let parts = page.split(NO_COLUMN)
+        for i in 1..parts.len() { add(mut out, pattern, "it uses the column \"${parts[i].split("]")[0]}\", which its query does not select") }
+    }
+    .Some(answer)
 }
 
 priv fn add(mut out: Vec<Fault>, page: str, what: str) {

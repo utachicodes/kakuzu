@@ -3,6 +3,8 @@ namespace site
 
 pub const REPO: str = "https://github.com/utachicodes/kakuzu"
 
+pub const SITE: str = "https://kakuzu.utachi.website"
+
 pub fn build() -> kakuzu.App {
     let app = kakuzu.app()
     app.get("/", home)
@@ -18,6 +20,7 @@ pub fn build() -> kakuzu.App {
     app.asset("/icon.svg", "public/icon.svg")
     app.asset("/new.sh", "public/new.sh")
     app.asset("/robots.txt", "public/robots.txt")
+    app.asset("/sitemap.xml", "public/sitemap.xml")
     app
 }
 

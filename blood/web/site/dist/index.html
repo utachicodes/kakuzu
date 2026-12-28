@@ -3,10 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kakuzu: the web framework without the JavaScript</title>
+<title>Kakuzu: a web framework for Blood, with no JavaScript</title>
 <meta name="description" content="Kakuzu renders HTML, ships as one binary and sends the browser no JavaScript. Early pre-alpha.">
 <meta name="theme-color" content="#0b302d">
-<meta property="og:title" content="Kakuzu: the web framework without the JavaScript">
+<link rel="canonical" href="https://kakuzu.utachi.website/">
+<meta property="og:site_name" content="Kakuzu">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kakuzu.utachi.website/">
+<meta property="og:title" content="Kakuzu: a web framework for Blood, with no JavaScript">
 <meta property="og:description" content="Kakuzu renders HTML, ships as one binary and sends the browser no JavaScript. Early pre-alpha.">
 <meta property="og:image" content="https://kakuzu.utachi.website/share.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -25,6 +29,7 @@
 </nav>
 <label class="snow-switch"><input type="checkbox" role="switch" id="snow" checked> <span>Snow</span></label>
 </header>
+<div itemscope itemtype="https://schema.org/WebSite"><meta itemprop="name" content="Kakuzu"><meta itemprop="url" content="https://kakuzu.utachi.website/"></div>
 <main id="main">
 <section class="night hero">
 <div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -94,50 +99,50 @@
 <div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
 <div class="wrap">
 <h2 id="race">Then we raced them.</h2>
-<p class="lede">Same page, same laptop, each on its own production server. Kakuzu answered five times as many requests as second place, eight times as many as Astro and eleven times as many as Next.js. It used about 1% of the memory.</p>
+<p class="lede">Same page, same laptop, each on its own production server. Kakuzu answered almost five times as many requests as second place, seven times as many as Astro and eleven times as many as Next.js. It used about 1% of the memory.</p>
 <table>
 <thead><tr><th scope="col">Framework</th><th scope="col"><span class="hide">Compared</span></th><th scope="col">Requests a second</th><th scope="col">Memory</th></tr></thead>
 <tbody>
 <tr>
 <th scope="row">Kakuzu</th>
 <td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="1000" height="10"/></svg></td>
-<td>114,576</td>
-<td>2.5 MB</td>
-</tr><tr>
-<th scope="row">SvelteKit</th>
-<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="196" height="10"/></svg></td>
-<td>22,568</td>
-<td>241 MB</td>
+<td>97,840</td>
+<td>2.7 MB</td>
 </tr><tr>
 <th scope="row">SolidStart</th>
-<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="175" height="10"/></svg></td>
-<td>20,080</td>
-<td>199 MB</td>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="203" height="10"/></svg></td>
+<td>19,908</td>
+<td>192 MB</td>
+</tr><tr>
+<th scope="row">SvelteKit</th>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="194" height="10"/></svg></td>
+<td>19,052</td>
+<td>215 MB</td>
 </tr><tr>
 <th scope="row">Angular</th>
-<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="166" height="10"/></svg></td>
-<td>19,056</td>
-<td>209 MB</td>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="161" height="10"/></svg></td>
+<td>15,808</td>
+<td>207 MB</td>
 </tr><tr>
 <th scope="row">Astro</th>
-<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="122" height="10"/></svg></td>
-<td>14,026</td>
-<td>286 MB</td>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="135" height="10"/></svg></td>
+<td>13,252</td>
+<td>247 MB</td>
 </tr><tr>
 <th scope="row">Next.js</th>
-<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="84" height="10"/></svg></td>
-<td>9,710</td>
-<td>315 MB</td>
-</tr><tr>
-<th scope="row">React Router</th>
-<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="52" height="10"/></svg></td>
-<td>6,072</td>
-<td>266 MB</td>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="89" height="10"/></svg></td>
+<td>8,766</td>
+<td>309 MB</td>
 </tr><tr>
 <th scope="row">Nuxt</th>
-<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="51" height="10"/></svg></td>
-<td>5,851</td>
-<td>241 MB</td>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="59" height="10"/></svg></td>
+<td>5,789</td>
+<td>238 MB</td>
+</tr><tr>
+<th scope="row">React Router</th>
+<td class="lane"><svg viewBox="0 0 1000 10" preserveAspectRatio="none" aria-hidden="true"><rect width="42" height="10"/></svg></td>
+<td>4,163</td>
+<td>244 MB</td>
 </tr>
 </tbody>
 </table>
@@ -164,8 +169,8 @@
 </div>
 <dl class="wrap weights">
 <div><dt>JavaScript on this page</dt><dd>0 B</dd></div>
-<div><dt>Memory to serve it 60,000 times</dt><dd>3.4 MB</dd></div>
-<div><dt>The whole server, as a file</dt><dd>0.9 MB</dd></div>
+<div><dt>Memory to serve it 60,000 times</dt><dd>2.8 MB</dd></div>
+<div><dt>The whole server, as a file</dt><dd>1.1 MB</dd></div>
 </dl>
 <p class="wrap fine">The whole server is smaller than most photos on your phone. Don’t take our word for it. <a href="https://github.com/utachicodes/kakuzu/tree/main/blood/web#numbers">Run it yourself</a>.</p>
 </section>
@@ -180,6 +185,7 @@
 <label><input type="radio" name="tab"> Routes</label>
 <label><input type="radio" name="tab"> Accounts</label>
 <label><input type="radio" name="tab"> Data</label>
+<label><input type="radio" name="tab"> Live</label>
 <label><input type="radio" name="tab"> An attack</label>
 <div class="panel"><pre tabindex="0" role="region" aria-label="A whole Kakuzu app"><code>namespace hello
 
@@ -223,6 +229,18 @@ fn add_note(move r: kakuzu.Request) -&gt; kakuzu.Response {
     let title = sent.form(&quot;title&quot;)
     kakuzu.write([kakuzu.sql&quot;insert into notes values (${sent.me()}, $title)&quot;], &quot;/notes&quot;)
 }</code></pre></div>
+<div class="panel"><pre tabindex="0" role="region" aria-label="A page that updates while it is open"><code>fn notes(move r: kakuzu.Request) -&gt; kakuzu.Response {
+    kakuzu.page(kakuzu.view&quot;&lt;h1&gt;Notes&lt;/h1&gt; ${kakuzu.live(&quot;/notes/list&quot;)}&quot;)
+}
+
+fn note_list(move r: kakuzu.Request) -&gt; kakuzu.Response {
+    kakuzu.read(kakuzu.sql&quot;select title from notes&quot;, lines, r)
+}
+
+fn lines(move _r: kakuzu.Request, move found: kakuzu.Rows) -&gt; kakuzu.Response {
+    kakuzu.part(kakuzu.view&quot;&lt;p&gt;${found.text(0, &quot;title&quot;)}&lt;/p&gt;&quot;)
+}
+// Someone saves a note. Every open window shows it.</code></pre></div>
 <div class="panel"><pre tabindex="0" role="region" aria-label="How Kakuzu escapes an attack"><code>let name = &quot;&lt;script&gt;steal()&lt;/script&gt;&quot;
 let link = &quot;javascript:steal()&quot;
 
@@ -263,6 +281,7 @@ kakuzu.view&quot;&quot;&quot;
 <li>Templates with contextual escaping</li>
 <li>Security headers on every response</li>
 <li>Accounts: sign up, sign in, private pages, change password, sign out</li>
+<li>Pages that update while they are open, with no script to do it</li>
 <li>Forms: one list of fields makes the page, the checks and the error messages</li>
 <li>A SQLite database for your own data, with every page's queries tried by <code>check</code></li>
 <li>Forms from other sites refused, with no token to remember</li>
@@ -275,7 +294,7 @@ kakuzu.view&quot;&quot;&quot;
 <h3>Not built yet</h3>
 <ul class="todo">
 <li>Password reset by email, and sign in with other services</li>
-<li>File uploads, and pages that update while you watch</li>
+<li>File uploads</li>
 <li>Interactive islands compiled to WebAssembly</li>
 <li>The same interface in a native window</li>
 <li>Our own post-quantum TLS, after an audit</li>

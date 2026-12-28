@@ -53,3 +53,23 @@ test "check opens every page, private ones and the 404 included" {
     assert faults[0].page == "/me" && faults[1].page == "the 404 page"
     assert a.check_page("/u/ada", a.handle(.Get, "/u/ada", "")).len() == 1
 }
+
+priv fn whole(markup: str) -> Response {
+    page(trusted("<!DOCTYPE html><html lang=\"en\"><head><title>t</title></head><body><h1>t</h1>$markup</body></html>"))
+}
+
+test "live parts are read inside the page that shows them" {
+    let a = app()
+    a.get("/good", { move _r => page(kakuzu.view"<html lang=\"en\"><title>t</title><h1>t</h1>${live("/piece")}</html>") })
+    a.get("/piece", { move _r => part(kakuzu.view"<p>Now</p>") })
+    a.get("/private", { move _r => part(kakuzu.view"<p>Now</p>") })
+    a.get("/bad", { move _r => part(kakuzu.view"<img src=\"/gone.png\"><p id=\"x\">Now</p>") })
+    a.require_user("/private")
+    assert a.check() == []
+    let both = a.check_page("/", whole("${live("/bad").as_str()}${live("/piece").as_str()}"))
+    let said = "$both"
+    assert said.contains("more than one live part") && said.contains("has the id") && said.contains("no alt text") && said.contains("/gone.png is linked")
+    assert "${a.check_page("/", whole(live("/good").as_str()))}".contains("does not answer with kakuzu.part")
+    a.get("/open", { move _r => page(kakuzu.view"<html lang=\"en\"><title>t</title><h1>t</h1>${live("/private")}</html>") })
+    assert "${a.check()}".contains("is private, but the page is not")
+}

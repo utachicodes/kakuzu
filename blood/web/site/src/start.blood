@@ -28,7 +28,7 @@ priv const SHIP: str = """
     """
 
 pub fn start(move _r: kakuzu.Request) -> kakuzu.Response {
-    layout("Start | Kakuzu", "One command makes a Kakuzu app with login, private notes and tests.", kakuzu.view"""
+    layout("/start", "Start | Kakuzu", "One command makes a Kakuzu app with login, private notes and tests.", kakuzu.view"""
         <section class="night top">
         ${snow()}
         <div class="wrap">

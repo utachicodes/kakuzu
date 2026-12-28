@@ -1,4 +1,4 @@
-/// Notes only their owner can see: a form, a table and a list.
+/// Notes only their owner can see: a form, a table and a list that updates while you watch.
 namespace starter
 
 /// The form, the browser's checks and the server's checks all come from this.
@@ -9,11 +9,21 @@ fn note_fields() -> Vec<kakuzu.Field> {
     ]
 }
 
+/// The form stays put. The list updates by itself, in every window that shows it.
 fn notes(move r: kakuzu.Request) -> kakuzu.Response {
-    kakuzu.read(kakuzu.sql"select id, title, body from notes where owner = ${r.me()} order by id desc limit 200", notes_page, r)
+    layout("Your notes", r, kakuzu.view"""
+        <h1>Your notes</h1>
+        ${kakuzu.form(r, "/notes", note_fields(), "Save note")}
+        ${kakuzu.live("/notes/list")}
+        """)
 }
 
-fn notes_page(move r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Response {
+fn note_list(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.read(kakuzu.sql"select id, title, body from notes where owner = ${r.me()} order by id desc limit 200", note_lines, r)
+}
+
+fn note_lines(move _r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Response {
+    if found.is_empty() { return kakuzu.part(kakuzu.view"<p>No notes yet.</p>") }
     let lines: Vec<kakuzu.Html> = []
     for i in 0..found.len() {
         let title = found.text(i, "title")
@@ -25,15 +35,8 @@ fn notes_page(move r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Respons
             </li>
             """)
     }
-    let list = if found.is_empty() { kakuzu.view"<p>No notes yet.</p>" } else {
-        kakuzu.view"""
-            <ul class="notes">${kakuzu.join(lines)}</ul>
-            """
-    }
-    layout("Your notes", r, kakuzu.view"""
-        <h1>Your notes</h1>
-        ${kakuzu.form(r, "/notes", note_fields(), "Save note")}
-        $list
+    kakuzu.part(kakuzu.view"""
+        <ul class="notes">${kakuzu.join(lines)}</ul>
         """)
 }
 

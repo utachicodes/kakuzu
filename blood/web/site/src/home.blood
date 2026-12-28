@@ -46,6 +46,19 @@ fn add_note(move r: kakuzu.Request) -> kakuzu.Response {
     kakuzu.write([kakuzu.sql"insert into notes values (${sent.me()}, $title)"], "/notes")
 }"#
 
+priv const LIVE: str = r#"fn notes(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.page(kakuzu.view"<h1>Notes</h1> ${kakuzu.live("/notes/list")}")
+}
+
+fn note_list(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.read(kakuzu.sql"select title from notes", lines, r)
+}
+
+fn lines(move _r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Response {
+    kakuzu.part(kakuzu.view"<p>${found.text(0, "title")}</p>")
+}
+// Someone saves a note. Every open window shows it."#
+
 priv const ESCAPE: str = r#"let name = "<script>steal()</script>"
 let link = "javascript:steal()"
 
@@ -61,7 +74,7 @@ kakuzu.view"""
 priv fn policy() -> str { "content-security-policy:\n  ${kakuzu.CSP.replace("; ", ";\n  ")}" }
 
 pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
-    layout("Kakuzu: the web framework without the JavaScript",
+    layout("/", "Kakuzu: a web framework for Blood, with no JavaScript",
         "Kakuzu renders HTML, ships as one binary and sends the browser no JavaScript. Early pre-alpha.",
         kakuzu.view"""
         <section class="night hero">
@@ -90,8 +103,8 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         </div>
         <dl class="wrap weights">
         <div><dt>JavaScript on this page</dt><dd>0 B</dd></div>
-        <div><dt>Memory to serve it 60,000 times</dt><dd>3.4 MB</dd></div>
-        <div><dt>The whole server, as a file</dt><dd>0.9 MB</dd></div>
+        <div><dt>Memory to serve it 60,000 times</dt><dd>2.8 MB</dd></div>
+        <div><dt>The whole server, as a file</dt><dd>1.1 MB</dd></div>
         </dl>
         <p class="wrap fine">The whole server is smaller than most photos on your phone. Don’t take our word for it. <a href="$REPO/tree/main/blood/web#numbers">Run it yourself</a>.</p>
         </section>
@@ -106,11 +119,13 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <label><input type="radio" name="tab"> Routes</label>
         <label><input type="radio" name="tab"> Accounts</label>
         <label><input type="radio" name="tab"> Data</label>
+        <label><input type="radio" name="tab"> Live</label>
         <label><input type="radio" name="tab"> An attack</label>
         <div class="panel">${code("A whole Kakuzu app", HELLO)}</div>
         <div class="panel">${code("Kakuzu routes", PARAMS)}</div>
         <div class="panel">${code("Accounts in Kakuzu", ACCOUNTS)}</div>
         <div class="panel">${code("A form that saves to a database", DATA)}</div>
+        <div class="panel">${code("A page that updates while it is open", LIVE)}</div>
         <div class="panel">${code("How Kakuzu escapes an attack", ESCAPE)}</div>
         </fieldset>
         </div>
@@ -142,6 +157,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <li>Templates with contextual escaping</li>
         <li>Security headers on every response</li>
         <li>Accounts: sign up, sign in, private pages, change password, sign out</li>
+        <li>Pages that update while they are open, with no script to do it</li>
         <li>Forms: one list of fields makes the page, the checks and the error messages</li>
         <li>A SQLite database for your own data, with every page's queries tried by <code>check</code></li>
         <li>Forms from other sites refused, with no token to remember</li>
@@ -154,7 +170,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <h3>Not built yet</h3>
         <ul class="todo">
         <li>Password reset by email, and sign in with other services</li>
-        <li>File uploads, and pages that update while you watch</li>
+        <li>File uploads</li>
         <li>Interactive islands compiled to WebAssembly</li>
         <li>The same interface in a native window</li>
         <li>Our own post-quantum TLS, after an audit</li>

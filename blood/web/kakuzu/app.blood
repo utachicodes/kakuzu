@@ -32,6 +32,10 @@ pub struct Response {
     pub body: Vec<u8> = []
     pub location: str = ""
     priv tasks: Vec<Task> = []
+    /// A piece of a page, for `live`.
+    priv part: bool = false
+    /// Data changed, so open pages may be behind.
+    priv changed: bool = false
 }
 
 /// What the server still has to do before this answer is ready.
@@ -125,6 +129,7 @@ priv fn media_type(file: str) -> str {
     if file.ends_with(".woff2") { return "font/woff2" }
     if file.ends_with(".svg") { return "image/svg+xml" }
     if file.ends_with(".png") { return "image/png" }
+    if file.ends_with(".xml") { return "application/xml; charset=utf-8" }
     if file.ends_with(".txt") || file.ends_with(".sh") { return "text/plain; charset=utf-8" }
     "application/octet-stream"
 }
@@ -183,6 +188,7 @@ pub fn App.answer(a: App, method: Method, r0: Request) -> Response {
             other_method = true
         }
     }
+    if path == LIVE_CSS_PATH { return Response { content_type: "text/css; charset=utf-8", body: std.bytes.of_str(LIVE_CSS) } }
     for f in a.loaded {
         if f.path == path { return Response { content_type: f.content_type.clone(), body: f.bytes.clone() } }
     }

@@ -4,7 +4,7 @@ namespace kakuzu
 /// Why a Kakuzu program stopped.
 @derive(Show) pub struct Stopped { pub why: str }
 
-priv layer Served(app: App): http.App needs { Store } {
+priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>): http.Exchange needs { Store, std.sys.Clock } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/*rest", 2)?
@@ -12,41 +12,83 @@ priv layer Served(app: App): http.App needs { Store } {
         b.add(.Post, "/*rest", 3)?
     }
 
-    fn handle(mut req: http.Request) -> http.Response {
-        if http.unmatched_response(req) is .Some(answer) { return answer }
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if http.unmatched_response(req) is .Some(answer) { return .Reply(answer) }
         let path = std.text.from_utf8_slice(req.path()) catch { _ => "/" }
         let body = std.text.from_utf8_slice(req.body_bytes()) catch { _ => "" }
         let method = if req.route_id % 2 == 1 { Method.Post } else { Method.Get }
         let query = std.text.from_utf8_slice(req.query()) catch { _ => "" }
         if method == .Post && cross_site(req.header("Sec-Fetch-Site") ?? "", req.header("Origin") ?? "", req.header("Host") ?? "") {
-            return dress(text("403 this form was sent from another site\n").with_status(403), "", true)
+            return .Reply(dress(text("403 this form was sent from another site\n").with_status(403), headers("", "", true)))
         }
         let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
         let user: Option<User> = if token.is_empty() { .None } else { Store.who(token) }
         let r = app.respond(method, Request { path: path.clone(), body, query, user: user.clone() })
         let cookie = ""
+        let changed = r.changed
         if r.task() is .Nothing {} else {
             // A link must never change an account, so tasks only run on POST.
             let outcome = if method == .Post { Store.settle(r.task(), user, token) } else { Outcome.Failed }
             match outcome {
-                .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Store.session_secs()) }
-                .SignedOut => { cookie = session_cookie("", 0) }
+                .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Store.session_secs()); changed = true }
+                .SignedOut => { cookie = session_cookie("", 0); changed = true }
                 .Refused(p) => { r = redirect("$path?problem=${p.code()}") }
                 .Failed => { r = text("500 this needs a database. Start the app with run_with_database\n").with_status(500) }
             }
         }
-        dress(r, cookie, user.is_some() || !cookie.is_empty() || app.is_guarded(path))
+        if changed { std.sync.Shared.with_mutex(viewers) { mut v => v.changed() } }
+        let private_page = user.is_some() || !cookie.is_empty() || app.is_guarded(path)
+        if r.location.is_empty() && r.content_type.starts_with("text/html") {
+            if r.live_cut() is .Some(c) {
+                std.sync.Shared.with_mutex(viewers) { mut v => v.add(meta.request_id, c, token) }
+                let head = http.ResponseHead.new(r.status)
+                for h in headers("", cookie, true) { let _ = try head.headers.set(h.0, h.1) }
+                let _ = try head.headers.set("Content-Type", r.content_type)
+                // Asks a proxy in front to pass each piece on as it comes.
+                let _ = try head.headers.set("X-Accel-Buffering", "no")
+                return .Pull { head: move head, flight: http.FlightId.new(meta.request_id) }
+            }
+        }
+        .Reply(dress(r, headers(r.location, cookie, private_page)))
+    }
+
+    fn pull(_meta: http.RequestMeta, flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
+        let now = std.sys.Clock.now() / 1000000
+        let id = flight.raw()
+        let .Some(w) = std.sync.Shared.with_mutex(viewers) { mut v => v.due(id, now) } else { return .Wait }
+        let who = "${w.token} ${w.path}?${w.query}"
+        let (known, changes) = std.sync.Shared.with_mutex(viewers) { mut v => {
+            if now >= v.ready_at + 1000 { v.ready = std.Map.new(); v.ready_at = now }
+            (v.ready.get_cloned(who), v.changes)
+        } }
+        let shown = known ?? app.look(w.path, w.query, w.token)
+        let (piece, done) = w.next(shown, changes, now)
+        out.push_str(piece)
+        std.sync.Shared.with_mutex(viewers) { mut v => {
+            let _ = v.ready.put(who, shown.clone())
+            if !done { let _ = v.open.put(id, move w) }
+        } }
+        if done { .Done } else { .Wait }
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        std.sync.Shared.with_mutex(viewers) { mut v => { let _ = v.open.remove(meta.request_id) } }
     }
 }
 
-/// Adds the headers every response carries. Pages made for one person are never stored by a cache.
-priv fn dress(r: Response, cookie: str, private_page: bool) -> http.Response {
-        let out = http.Response.bytes(r.status, r.body.clone()).with_content_type(r.content_type)
-        if !r.location.is_empty() { out = (move out).with_header("Location", r.location) }
-        if !cookie.is_empty() { out = (move out).with_added_header("Set-Cookie", cookie) }
-        if private_page { out = (move out).with_header("Cache-Control", "no-store") }
-        for h in security_headers() { out = (move out).with_header(h.0, h.1) }
-        out
+/// The headers every response carries. Pages made for one person are never stored by a cache.
+priv fn headers(location: str, cookie: str, private_page: bool) -> Vec<(str, str)> {
+    let out = security_headers()
+    if !location.is_empty() { out.push(("Location", location.clone())) }
+    if !cookie.is_empty() { out.push(("Set-Cookie", cookie.clone())) }
+    if private_page { out.push(("Cache-Control", "no-store")) }
+    out
+}
+
+priv fn dress(r: Response, extra: Vec<(str, str)>) -> http.Response {
+    let out = http.Response.bytes(r.status, r.body.clone()).with_content_type(r.content_type)
+    for h in extra { out = (move out).with_added_header(h.0, h.1) }
+    out
 }
 
 /// Reads asset files once, at startup, and answers them from memory.
@@ -85,14 +127,16 @@ priv fn App.stop_on_faults(a: App) needs { std.sys.Stdio } fails { Stopped } {
 }
 
 /// A file can hold a finished page, not a redirect or a question for the database.
-priv fn needs_server(r: Response) -> bool { !(r.task() is .Nothing) || !r.location.is_empty() }
+priv fn needs_server(r: Response) -> bool {
+    !(r.task() is .Nothing) || !r.location.is_empty() || r.part || has_live(std.text.from_utf8_slice(r.body) catch { _ => "" })
+}
 
 /// Renders every fixed route to a file and prints what each one costs a visitor.
 pub fn App.export(a: App, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Stopped } {
     a.stop_on_faults()?
     for r in a.routes {
         if r.method != .Get || r.pattern.contains("{") { continue }
-        if needs_server(a.handle(.Get, r.pattern, "")) { fail Stopped { why: "${r.pattern} is private or reads the database, so it cannot become a file. Serve this app instead" } }
+        if needs_server(a.handle(.Get, r.pattern, "")) { fail Stopped { why: "${r.pattern} is private, live or reads the database, so it cannot become a file. Serve this app instead" } }
     }
     for r in a.routes {
         if r.method != .Get || r.pattern.contains("{") { continue }
@@ -109,10 +153,13 @@ pub fn App.export(a: App, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { 
     }
 }
 
+/// Connections held at once. The rest wait their turn.
+priv const MAX_OPEN: u64 = 4096
+
 /// Linux can hold a port for a moment after the last server exits, so a restart waits up to three seconds for it.
-priv fn listen(port: u16) needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, Stopped } {
+priv fn listen(port: u16) needs { http.Exchange, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, Stopped } {
     for tries in 0..31 {
-        try { http.serve(port)?; return } catch {
+        try { provide { http.WorkerLane.None, http.PipeLane.None, http.SseHub.None } { serve_on(port)? }; return } catch {
             std.sys.IoError { path, kind } => {
                 if !port_taken(kind) { fail std.sys.IoError { path, kind } }
                 if tries == 30 { fail Stopped { why: "port $port is in use by another program. Set PORT to use a different one." } }
@@ -120,6 +167,26 @@ priv fn listen(port: u16) needs { http.App, std.sys.Net, std.sys.Poll, std.sys.C
             }
             e => fail Stopped { why: "two routes conflict: $e" }
         }
+    }
+}
+
+/// The server's loop. `http.serve_exchange` would do, but Blood 0.0.25 cannot compile its io_uring half.
+/// It wakes for every request, and four times a second so open pages get their heartbeat.
+priv fn serve_on(port: u16) needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
+    let router = http.compile_exchange()?
+    let listener = http.listen_on(http.LOOPBACK, port)?
+    defer { let _ = try std.sys.Net.close(move listener) }
+    std.sys.Net.set_nonblocking(listener, true)?
+    let raw = listener.borrow().raw_fd()
+    let sockets = http.SocketTransport { listener: raw }
+    let session = http.ExchangeSession.new()
+    defer session.close()
+    let r = http.Reactor.open(http.Config { queue_at_cap: true }, raw, MAX_OPEN)?
+    defer r.close_sockets(sockets)
+    let dates = http.DateCache.new()
+    while true {
+        r.wait_until(std.sys.Clock.now() / 1000000, .Some(TICK_MS))?
+        r.dispatch_exchange_sockets(sockets, router, session, dates.now())?
     }
 }
 
@@ -149,7 +216,10 @@ priv fn explain(path: str, kind: std.sys.IoKind) needs { std.sys.Stdio } {
 }
 
 priv fn App.serve_plain(move a: App) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, Stopped } {
-    if a.start()? is .Some(port) { provide { Served(a), NoStore } { listen(port)? } }
+    let .Some(port) = a.start()? else { return }
+    let viewers = std.sync.Shared.new_mutex(no_viewers())
+    defer std.sync.Shared.release_mutex(move viewers)
+    provide { Served(a, viewers), NoStore } { listen(port)? }
 }
 
 priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError, Stopped } {
@@ -165,7 +235,9 @@ priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys
     try { a.run_steps(mut db)? } catch { e => { bsqlite.Database.close(move db); fail Stopped { why: "$file: ${e.why}" } } }
     let shared = std.sync.Shared.new_mutex(move db)
     defer std.sync.Shared.release_mutex_with(move shared, { move d => bsqlite.Database.close(move d) })
-    provide { Served(a), SqliteStore(shared, policy) } { listen(port)? }
+    let viewers = std.sync.Shared.new_mutex(no_viewers())
+    defer std.sync.Shared.release_mutex(move viewers)
+    provide { Served(a, viewers), SqliteStore(shared, policy) } { listen(port)? }
 }
 
 /// For `check` and `export`: makes the tables in memory and tries every query a page can run.
@@ -215,6 +287,7 @@ priv fn App.start(mut a: App) -> Option<u16> needs { std.sys.Fs, std.sys.Env, st
 test "only finished pages can become files" {
     assert !needs_server(text("hi"))
     assert needs_server(redirect("/login"))
+    assert needs_server(page(live("/clock")))
     assert needs_server(read(kakuzu.sql"select 1", { move _r, move _found => text("hi") }, Request { path: "/" }))
 }
 
