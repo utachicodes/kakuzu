@@ -4,6 +4,13 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Fixed
+
+- `Counter` island is now accessible: the value span is a polite live
+  region (`role="status"`) so changes are announced, and the wrapper is
+  `role="group"` named by `label` (fallback "Counter"). No-JS render
+  otherwise unchanged (#79).
+
 ### CI
 
 - Auto-tag workflow: when the workspace version on `main` is not tagged yet,
