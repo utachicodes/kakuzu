@@ -271,6 +271,9 @@ details p { padding-bottom: 1rem }
   .cost { font-size: 1.2rem }
   pre { padding: 1.1rem; font-size: .82rem }
 }
+@media (max-width: 370px) {
+  .bar, .bar nav { gap: .55rem } .bar nav { font-size: .92rem; white-space: nowrap } .mark { font-size: 1.1rem }
+}
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto }
   *, *::before, *::after, ::details-content { animation: none !important; transition: none !important }
