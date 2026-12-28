@@ -4,6 +4,12 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Fixed
+
+- `logger()` now prints the message and `source` chain of 5xx errors to
+  stderr, so the detail documented as "for server logs" is actually
+  logged (#75).
+
 ### CI
 
 - Auto-tag workflow: when the workspace version on `main` is not tagged yet,

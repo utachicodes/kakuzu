@@ -6,13 +6,17 @@ use std::pin::Pin;
 use std::time::Instant;
 
 use crate::context::Context;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::handler::Middleware;
 use crate::next::Next;
 use crate::response::Response;
 
 /// Request logger middleware. Dependency-free: one line per request
 /// to stdout via `println!`.
+///
+/// For errors with a 5xx status the internal detail (the message and
+/// the `source` chain) is also written to stderr, since clients only
+/// see `internal server error`.
 ///
 /// ```rust,no_run
 /// use kakuzu::prelude::*;
@@ -42,11 +46,31 @@ impl Middleware for Logger {
             let elapsed = start.elapsed();
             match &res {
                 Ok(r) => println!("{method} {path} {} {elapsed:?}", r.status().as_u16()),
-                Err(e) => println!("{method} {path} {} {elapsed:?}", e.status().as_u16()),
+                Err(e) => {
+                    println!("{method} {path} {} {elapsed:?}", e.status().as_u16());
+                    if let Some(detail) = format_server_error(&method, &path, e) {
+                        eprintln!("{detail}");
+                    }
+                }
             }
             res
         })
     }
+}
+
+/// Format the internal detail of a 5xx error for the server log, or
+/// `None` for non-5xx errors (whose message is already client-visible).
+fn format_server_error(method: &http::Method, path: &str, e: &Error) -> Option<String> {
+    if !e.status().is_server_error() {
+        return None;
+    }
+    let mut out = format!("{method} {path} error: {}", e.message());
+    let mut src = std::error::Error::source(e);
+    while let Some(s) = src {
+        out.push_str(&format!("\n  caused by: {s}"));
+        src = s.source();
+    }
+    Some(out)
 }
 
 /// CORS middleware with explicit defaults.
@@ -343,5 +367,31 @@ fn mime_for(path: &Path) -> &'static str {
         "pdf" => "application/pdf",
         "xml" => "application/xml",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod log_tests {
+    use super::*;
+
+    #[test]
+    fn server_error_detail_includes_message_and_source_chain() {
+        let io = std::io::Error::other("connection refused");
+        let e = Error::with_source(
+            http::StatusCode::INTERNAL_SERVER_ERROR,
+            "db: query failed",
+            io,
+        );
+        let out = format_server_error(&http::Method::GET, "/x", &e).unwrap();
+        assert_eq!(
+            out,
+            "GET /x error: db: query failed\n  caused by: connection refused"
+        );
+    }
+
+    #[test]
+    fn client_errors_are_not_detailed() {
+        let e = Error::bad_request("name is required");
+        assert!(format_server_error(&http::Method::GET, "/x", &e).is_none());
     }
 }
