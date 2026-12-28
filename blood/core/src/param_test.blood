@@ -1,0 +1,9 @@
+test "path param" {
+  let v = path_param("/users/:id", "/users/42", "id")
+  assert seg_eq(v, "42") == true
+}
+
+test "path param missing" {
+  let v = path_param("/users/:id", "/users/42", "name")
+  assert seg_eq(v, "") == true
+}

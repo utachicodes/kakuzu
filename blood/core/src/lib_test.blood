@@ -1,0 +1,11 @@
+test "escape_html escapes dangerous chars" {
+  let got = escape_html("<script>\"'&")
+  assert got == "&lt;script&gt;&quot;&#39;&amp;"
+}
+
+test "text response defaults" {
+  let r = text("ok")
+  assert r.status == 200
+  assert r.content_type == "text/plain; charset=utf-8"
+  assert r.body == "ok"
+}

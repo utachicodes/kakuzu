@@ -1,0 +1,5 @@
+test "route_matches method and path" {
+  assert route_matches(Method.Get, "/users/:id", Method.Get, "/users/7") == true
+  assert route_matches(Method.Post, "/users/:id", Method.Get, "/users/7") == false
+  assert route_matches(Method.Get, "/users/:id", Method.Get, "/posts/7") == false
+}

@@ -1,0 +1,255 @@
+pub enum Method {
+  Get,
+  Post,
+  Put,
+  Patch,
+  Delete,
+  Head,
+  Options,
+}
+
+pub struct Response {
+  pub status: u16,
+  pub content_type: str,
+  pub body: str,
+}
+
+pub struct Request {
+  pub method: Method,
+  pub path: str,
+  pub body: str,
+}
+
+pub fn request(move method: Method, move path: str, move body: str) -> Request {
+  Request { method: method, path: path, body: body }
+}
+
+pub fn text(move body: str) -> Response {
+  Response { status: 200, content_type: "text/plain; charset=utf-8", body: body }
+}
+
+pub fn html(move body: str) -> Response {
+  Response { status: 200, content_type: "text/html; charset=utf-8", body: body }
+}
+
+pub fn json(move body: str) -> Response {
+  Response { status: 200, content_type: "application/json; charset=utf-8", body: body }
+}
+
+pub fn not_found() -> Response {
+  Response { status: 404, content_type: "text/plain; charset=utf-8", body: "Not Found" }
+}
+
+pub fn html_page(move title: str, move body: str) -> str {
+  let out = std.bytes.Bytes.new()
+  out.push_str("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>")
+  out.push_str(escape_html(title))
+  out.push_str("</title></head><body>")
+  out.push_str(body)
+  out.push_str("</body></html>")
+  out.to_str() catch { _ => "" }
+}
+
+pub fn method_not_allowed() -> Response {
+  Response { status: 405, content_type: "text/plain; charset=utf-8", body: "Method Not Allowed" }
+}
+
+pub struct Route {
+  pub method: Method,
+  pub pattern: str,
+  pub handler: fn(move Request) -> Response,
+}
+
+pub struct App {
+  pub routes: std.Vec<Route>,
+}
+
+pub fn app() -> App {
+  App { routes: std.Vec.new() }
+}
+
+pub fn App.route(mut a: App, method: Method, pattern: str, handler: fn(move Request) -> Response) {
+  a.routes.push(Route { method: method.clone(), pattern: pattern.clone(), handler: handler.clone() });
+}
+
+pub fn App.get(mut a: App, pattern: str, handler: fn(move Request) -> Response) {
+  a.route(Method.Get, pattern, handler);
+}
+
+pub fn App.post(mut a: App, pattern: str, handler: fn(move Request) -> Response) {
+  a.route(Method.Post, pattern, handler);
+}
+
+pub fn App.put(mut a: App, pattern: str, handler: fn(move Request) -> Response) {
+  a.route(Method.Put, pattern, handler);
+}
+
+pub fn App.patch(mut a: App, pattern: str, handler: fn(move Request) -> Response) {
+  a.route(Method.Patch, pattern, handler);
+}
+
+pub fn App.delete(mut a: App, pattern: str, handler: fn(move Request) -> Response) {
+  a.route(Method.Delete, pattern, handler);
+}
+
+pub fn App.dispatch(a: App, move req: Request) -> Response {
+  loop (i: u64 = 0, found_path: bool = false) {
+    if i >= a.routes.len() {
+      if found_path { return method_not_allowed() }
+      return not_found()
+    }
+    let r = a.routes.get(i) catch { _ => return not_found() };
+    if match_path(r.pattern, req.path) {
+      if method_eq(r.method, req.method) {
+        let h = r.handler;
+        return h(move req)
+      }
+      continue(i + 1, true)
+    }
+    continue(i + 1, found_path)
+  }
+  not_found()
+}
+
+pub fn method_eq(a: Method, b: Method) -> bool {
+  match a {
+    .Get => match b { .Get => true, _ => false },
+    .Post => match b { .Post => true, _ => false },
+    .Put => match b { .Put => true, _ => false },
+    .Patch => match b { .Patch => true, _ => false },
+    .Delete => match b { .Delete => true, _ => false },
+    .Head => match b { .Head => true, _ => false },
+    .Options => match b { .Options => true, _ => false },
+  }
+}
+
+pub fn route_matches(method: Method, pattern: str, req_method: Method, req_path: str) -> bool {
+  method_eq(method, req_method) && match_path(pattern, req_path)
+}
+
+pub fn method_from_str(s: str) -> Method {
+  if seg_eq(s, "GET") { return .Get }
+  if seg_eq(s, "POST") { return .Post }
+  if seg_eq(s, "PUT") { return .Put }
+  if seg_eq(s, "PATCH") { return .Patch }
+  if seg_eq(s, "DELETE") { return .Delete }
+  if seg_eq(s, "HEAD") { return .Head }
+  if seg_eq(s, "OPTIONS") { return .Options }
+  .Get
+}
+
+pub fn status_text(code: u16) -> str {
+  if code == 200 { return "OK" }
+  if code == 201 { return "Created" }
+  if code == 204 { return "No Content" }
+  if code == 301 { return "Moved Permanently" }
+  if code == 302 { return "Found" }
+  if code == 400 { return "Bad Request" }
+  if code == 401 { return "Unauthorized" }
+  if code == 403 { return "Forbidden" }
+  if code == 404 { return "Not Found" }
+  if code == 405 { return "Method Not Allowed" }
+  if code == 500 { return "Internal Server Error" }
+  "OK"
+}
+
+pub fn escape_html(input: str) -> str {
+  let out = std.bytes.Bytes.new()
+  let i: u64 = 0
+  loop (i: u64 = 0) {
+    if i >= input.len() { break }
+    let c = input.byte(i)
+    if c == 38 { out.push_str("&amp;") }
+    else if c == 60 { out.push_str("&lt;") }
+    else if c == 62 { out.push_str("&gt;") }
+    else if c == 34 { out.push_str("&quot;") }
+    else if c == 39 { out.push_str("&#39;") }
+    else { out.push_byte(c) }
+    continue(i + 1)
+  }
+  out.to_str() catch { _ => "" }
+}
+
+pub fn seg_eq(a: str, b: str) -> bool {
+  if a.len() != b.len() { return false }
+  loop (i: u64 = 0) {
+    if i >= a.len() { return true }
+    if a.byte(i) != b.byte(i) { return false }
+    continue(i + 1)
+  }
+  false
+}
+
+fn seg_end(s: str, start: u64) -> u64 {
+  loop (i: u64 = start) {
+    if i >= s.len() { return i }
+    if s.byte(i) == 47 { return i }
+    continue(i + 1)
+  }
+  start
+}
+
+pub fn path_param(pattern: str, path: str, name: str) -> str {
+  loop (pi: u64 = 0, si: u64 = 0) {
+    let p_done = pi >= pattern.len()
+    let s_done = si >= path.len()
+    if p_done || s_done { return "" }
+    let pend = seg_end(pattern, pi)
+    let send = seg_end(path, si)
+    let pseg_len = pend - pi
+    let sseg_len = send - si
+    let param = pseg_len > 0 && pattern.byte(pi) == 58
+    if param {
+      // compare param name after ':'
+      let mut_name_start = pi + 1
+      let name_len = if pseg_len > 0 { pseg_len - 1 } else { 0 }
+      let same = if name_len != name.len() { false } else {
+        loop (j: u64 = 0) {
+          if j >= name_len { break true }
+          if pattern.byte(mut_name_start + j) != name.byte(j) { break false }
+          continue(j + 1)
+        }
+      }
+      if same {
+        return path[si..send]
+      }
+    }
+    let next_p = if pend < pattern.len() { pend + 1 } else { pend }
+    let next_s = if send < path.len() { send + 1 } else { send }
+    if next_p == pend && next_s == send { return "" }
+    continue(next_p, next_s)
+  }
+  ""
+}
+
+pub fn match_path(pattern: str, path: str) -> bool {
+  loop (pi: u64 = 0, si: u64 = 0) {
+    let p_done = pi >= pattern.len()
+    let s_done = si >= path.len()
+    if p_done && s_done { return true }
+    if p_done || s_done { return false }
+
+    let pend = seg_end(pattern, pi)
+    let send = seg_end(path, si)
+
+    let pseg_len = pend - pi
+    let sseg_len = send - si
+    let param = pseg_len > 0 && pattern.byte(pi) == 58
+    if param {
+      if sseg_len == 0 { return false }
+    } else {
+      if pseg_len != sseg_len { return false }
+      loop (j: u64 = 0) {
+        if j >= pseg_len { break }
+        if pattern.byte(pi + j) != path.byte(si + j) { return false }
+        continue(j + 1)
+      }
+    }
+
+    let next_p = if pend < pattern.len() { pend + 1 } else { pend }
+    let next_s = if send < path.len() { send + 1 } else { send }
+    continue(next_p, next_s)
+  }
+  false
+}
+

@@ -19,6 +19,8 @@ The fullstack web framework for the AI era.
 
 > **Alpha.** Kakuzu is in active development. APIs and tooling may change. Do not use it for security-critical production workloads yet.
 
+Blood-native core work is in progress under `blood/` (scaffold, not feature-parity). Users install Kakuzu only; they do not install Blood separately.
+
 ## Why Kakuzu
 
 - **HTML by default.** Pages render on the server. They load fast, are indexable, and work without a client runtime.
