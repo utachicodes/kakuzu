@@ -84,6 +84,7 @@ Open `http://localhost:3000` (or the port you passed with `--port`).
 - `app.get("/path", handler)` define a route
 - `c.html(view { ... })` render server HTML
 - `<Counter initial={0} />` interactive island
+- `SessionCookie` / `CsrfConfig` small auth primitives (session-id cookie + CSRF check; no full auth provider)
 
 Full docs: https://kakuzu-vercel.vercel.app/#docs
 
@@ -96,6 +97,10 @@ container platform, etc.). Set `PORT` to control the listen port.
 See [`docs/deploy.md`](docs/deploy.md) for the binary layout, a Docker example,
 reverse proxy config, and hosting notes (Vercel is not a fit for a long-running
 server binary).
+
+## Auth primitives
+
+See [docs/auth.md](docs/auth.md) for session cookie and CSRF helpers (alpha, minimal).
 
 ## Benchmarks (local microbenchmarks)
 

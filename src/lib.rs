@@ -12,6 +12,7 @@
 
 mod app;
 mod assets;
+pub mod auth;
 mod components;
 mod context;
 mod cookie;
@@ -36,6 +37,7 @@ mod ws;
 
 pub use app::{App, Router};
 pub use assets::{default_stylesheet, islands_script};
+pub use auth::{CsrfConfig, RequireSession, SessionCookie, constant_time_eq, require_session};
 pub use components::{
     Alert, AlertKind, AlertProps, Badge, BadgeProps, Button, ButtonKind, ButtonProps, Card,
     CardProps, Checkbox, CheckboxProps, Container, ContainerProps, Counter, CounterProps, Dialog,
@@ -80,12 +82,13 @@ pub mod prelude {
     pub use super::{
         Alert, AlertKind, AlertProps, App, Badge, BadgeProps, Button, ButtonKind, ButtonProps,
         Card, CardProps, Checkbox, CheckboxProps, Container, ContainerProps, Context, Cookie, Cors,
-        Counter, CounterProps, Dialog, DialogProps, Element, Error, Handler, HandlerOutput, Input,
-        InputProps, IntoAttrValue, IntoElement, IntoHtml, IntoProp, Layout, LayoutProps, Logger,
-        Middleware, Nav, NavLink, NavLinkProps, NavProps, Next, Plugin, Radio, RadioProps,
-        Response, ResponseResultExt, Result, Router, SameSite, Select, SelectProps, StaticFiles,
-        StatusBuilder, Table, TableProps, TestRequestBuilder, TestResponse, Textarea,
-        TextareaProps, Validate, cors, default_stylesheet, islands_script, logger, static_files,
+        Counter, CounterProps, CsrfConfig, Dialog, DialogProps, Element, Error, Handler,
+        HandlerOutput, Input, InputProps, IntoAttrValue, IntoElement, IntoHtml, IntoProp, Layout,
+        LayoutProps, Logger, Middleware, Nav, NavLink, NavLinkProps, NavProps, Next, Plugin, Radio,
+        RadioProps, RequireSession, Response, ResponseResultExt, Result, Router, SameSite, Select,
+        SelectProps, SessionCookie, StaticFiles, StatusBuilder, Table, TableProps,
+        TestRequestBuilder, TestResponse, Textarea, TextareaProps, Validate, constant_time_eq,
+        cors, default_stylesheet, islands_script, logger, require_session, static_files,
     };
     #[cfg(feature = "ws")]
     pub use super::{WebSocket, WebSocketOptions, WsMessage};
