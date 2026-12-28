@@ -30,6 +30,11 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   get hyper's `graceful_shutdown()` (idle ones close at once), the 5 second
   grace period is a real deadline (`timeout_at`) after which stragglers are
   aborted, and SIGTERM is handled on unix alongside ctrl-c.
+- `kakuzu dev` no longer loses edits saved while a rebuild is running (#70):
+  the file snapshot is taken before the build, so such an edit triggers
+  another rebuild. Symlinked directories under `src/` are no longer followed
+  (a link loop overflowed the stack), and `Cargo.lock` and `build.rs` are
+  now watched.
 - `logger()` now prints the message and `source` chain of 5xx errors to
   stderr, so the detail documented as "for server logs" is actually
   logged (#75).

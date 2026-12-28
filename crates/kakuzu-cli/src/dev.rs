@@ -32,8 +32,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let binary = target.join("debug").join(&bin);
     let port = port.unwrap_or(3000);
 
-    let mut child: Option<Child> = build_and_run(&dir, &binary, port);
+    // Snapshot before building: a file saved during the build must differ
+    // from this snapshot so it triggers another rebuild.
     let mut snap = snapshot(&dir);
+    let mut child: Option<Child> = build_and_run(&dir, &binary, port);
     println!("kakuzu dev: watching for changes (app on http://localhost:{port})");
 
     loop {
@@ -48,17 +50,39 @@ pub fn run(args: &[String]) -> Result<(), String> {
             child = None;
         }
 
-        let now = snapshot(&dir);
-        if now != snap {
-            eprintln!("kakuzu dev: change detected, rebuilding");
-            if let Some(mut old) = child.take() {
-                let _ = old.kill();
-                let _ = old.wait();
-            }
-            child = build_and_run(&dir, &binary, port);
-            snap = snapshot(&dir);
+        let mut rebuilt = None;
+        if poll_changes(
+            &mut snap,
+            || snapshot(&dir),
+            || {
+                eprintln!("kakuzu dev: change detected, rebuilding");
+                if let Some(mut old) = child.take() {
+                    let _ = old.kill();
+                    let _ = old.wait();
+                }
+                rebuilt = Some(build_and_run(&dir, &binary, port));
+            },
+        ) {
+            child = rebuilt.flatten();
         }
     }
+}
+
+/// Compare a fresh snapshot with `snap`; on a difference, run `rebuild` and
+/// keep the snapshot taken *before* it. Edits saved while `rebuild` runs are
+/// then not in `snap`, so the next poll sees them. Returns whether it rebuilt.
+fn poll_changes<S: PartialEq>(
+    snap: &mut S,
+    take: impl FnOnce() -> S,
+    rebuild: impl FnOnce(),
+) -> bool {
+    let before = take();
+    if before == *snap {
+        return false;
+    }
+    rebuild();
+    *snap = before;
+    true
 }
 
 fn build_and_run(dir: &Path, binary: &Path, port: u16) -> Option<Child> {
@@ -95,8 +119,10 @@ fn snapshot(dir: &Path) -> Snapshot {
     let mut out = Snapshot::new();
     let src = dir.join("src");
     collect(&src, &mut out);
-    if let Ok(meta) = std::fs::metadata(dir.join("Cargo.toml")) {
-        out.insert(dir.join("Cargo.toml"), (meta.len(), meta.modified().ok()));
+    for name in ["Cargo.toml", "Cargo.lock", "build.rs"] {
+        if let Ok(meta) = std::fs::metadata(dir.join(name)) {
+            out.insert(dir.join(name), (meta.len(), meta.modified().ok()));
+        }
     }
     out
 }
@@ -107,12 +133,53 @@ fn collect(path: &Path, out: &mut Snapshot) {
     };
     for entry in entries.flatten() {
         let p = entry.path();
-        if p.is_dir() {
+        // `file_type` does not follow symlinks: a symlinked directory is
+        // skipped, so a link loop cannot recurse forever.
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
             collect(&p, out);
         } else if p.extension().is_some_and(|e| e == "rs")
             && let Ok(meta) = std::fs::metadata(&p)
         {
             out.insert(p, (meta.len(), meta.modified().ok()));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_during_rebuild_triggers_another_rebuild() {
+        let mut snap = 1;
+        // Disk changes to 2: poll sees it, and the "build" runs while the
+        // user saves again (disk becomes 3).
+        let disk = std::cell::Cell::new(2);
+        let rebuilt = poll_changes(&mut snap, || disk.get(), || disk.set(3));
+        assert!(rebuilt);
+        // The saved snapshot is the pre-build one, so the 3 is still news.
+        let rebuilt_again = poll_changes(&mut snap, || disk.get(), || {});
+        assert!(rebuilt_again, "edit made during the build was lost");
+        assert_eq!(snap, 3);
+        assert!(!poll_changes(&mut snap, || disk.get(), || {}));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn collect_skips_symlink_loops_and_sees_build_inputs() {
+        let dir = std::env::temp_dir().join(format!("kakuzu-dev-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/sub")).unwrap();
+        std::fs::write(dir.join("src/main.rs"), "fn main() {}").unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "").unwrap();
+        std::fs::write(dir.join("Cargo.lock"), "").unwrap();
+        std::fs::write(dir.join("build.rs"), "").unwrap();
+        std::os::unix::fs::symlink(dir.join("src"), dir.join("src/sub/loop")).unwrap();
+        let snap = snapshot(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(snap.len(), 4, "{snap:?}");
     }
 }
