@@ -56,12 +56,26 @@ async fn home_page_renders() {
         .unwrap_or_default();
     assert!(ct.contains("text/html"), "{ct}");
     assert!(body.starts_with("<!DOCTYPE html>"), "{}", &body[..80]);
-    // Hero headline is split by an accent span around "Hono", so check the
-    // contiguous parts rather than the full sentence as one substring.
+    // Hero should communicate the new value prop (no "Blood" branding).
     assert!(
-        body.contains("Write Rust like you write") && body.contains(">Hono<"),
+        body.contains("without the JavaScript tax")
+            && body.contains("fullstack framework")
+            && body.contains("server-rendered pages"),
         "hero missing"
     );
+    assert!(body.contains("Alpha"), "alpha status missing");
+    assert!(
+        body.contains("0 B JS on plain pages"),
+        "no-JS claim missing"
+    );
+    assert!(body.contains("674 B"), "island size missing");
+    assert!(body.contains("~22,532 req/s"), "benchmark missing");
+    assert!(body.contains("1 binary"), "deploy artifact missing");
+    assert!(
+        body.contains("Post-quantum transport"),
+        "security note missing"
+    );
+    assert!(body.contains("not audited"), "security caveat missing");
     assert!(body.contains("kakuzu.css"), "stylesheet link missing");
     assert!(body.contains("app.listen(3000)"), "code block missing");
     assert!(

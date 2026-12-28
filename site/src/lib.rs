@@ -144,6 +144,17 @@ nav.nav, .kk-nav {
 }
 .hero h1 { margin-bottom: 1.25rem; max-width: 760px; }
 .hero h1 .accent { color: var(--accent); }
+.accent-shimmer {
+  background: linear-gradient(90deg, var(--accent), #ff8a5c, var(--accent));
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: shimmer 3.2s linear infinite;
+}
+@keyframes shimmer { 0% { background-position: 0% center; } 100% { background-position: 200% center; } }
+.hero-line { animation: rise .7s ease both; }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
 .hero-sub {
   font-size: 1.15rem;
   line-height: 1.75;
@@ -248,6 +259,8 @@ nav.nav, .kk-nav {
 .btn-secondary:hover, .kk-button-secondary:hover { border-color: #9a9488; background: #f6f4f0; }
 .btn-ghost, .kk-button-ghost { background: transparent; color: var(--muted); border-color: transparent; padding-left: .2rem; padding-right: .2rem; }
 .btn-ghost:hover, .kk-button-ghost:hover { color: var(--text); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.btn:focus-visible, .kk-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 /* badges */
 .badge, .kk-badge {
@@ -295,6 +308,45 @@ nav.nav, .kk-nav {
 .gallery-section h2 { font-size: 1.2rem; margin-bottom: 1rem; }
 .gallery-demo { padding: 1.25rem; background: var(--bg-elev); border: 1px solid var(--line); border-radius: 12px 12px 0 0; }
 .gallery-section pre { border-radius: 0 0 12px 12px; border-top: 0; }
+
+/* notices / status */
+.notice {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 8px;
+  padding: 1rem 1.1rem;
+  color: #4f5963;
+  font-size: .94rem;
+  line-height: 1.7;
+  max-width: 860px;
+  margin: 0 auto;
+  text-align: left;
+}
+.notice strong { color: var(--text); }
+.notice + .notice { margin-top: .85rem; }
+.notice-muted { border-left-color: #b8b2a8; }
+.notice p { margin: 0; color: inherit; }
+.status-row { display: flex; gap: .6rem; flex-wrap: wrap; justify-content: center; margin-top: 1.25rem; }
+
+/* benchmark table */
+.bench-table {
+  width: min(860px, 100%);
+  margin: 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+  text-align: left;
+}
+.bench-table table { margin: 0; }
+.bench-table th { background: #fbfaf8; font-size: .8rem; letter-spacing: .02em; color: #4f5963; }
+.bench-table td { font-size: .92rem; color: #4f5963; vertical-align: top; }
+.bench-table td strong { color: var(--text); font-weight: 600; }
+.bench-table td.num { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); white-space: nowrap; }
+.caveats { max-width: 860px; margin: 1rem auto 0; font-size: .84rem; color: #6a737d; line-height: 1.75; text-align: left; }
+.caveats ul { margin: .4rem 0 0; padding-left: 1.1rem; }
+.caveats li { margin: .25rem 0; }
 
 /* forms/inputs in gallery */
 input, select, textarea {
@@ -356,16 +408,15 @@ const HELLO_CODE: &str = r##"use kakuzu::prelude::*;
 #[tokio::main]
 async fn main() -> Result<()> {
     let mut app = App::new();
-    app.middleware(logger());
-    app.middleware(cors());
 
     app.get("/", |c: Context| async move {
-        c.text("Hello!")
-    });
-
-    app.get("/users/:id", |c: Context| async move {
-        let id: u32 = c.param("id")?;
-        c.json(json!({ "id": id }))
+        c.html(html! {
+            <Layout title="Home">
+                <h1>{ "Hello from Kakuzu" }</h1>
+                <p>{ "Server-rendered. No JS by default." }</p>
+                <Counter initial=0 />
+            </Layout>
+        })
     });
 
     app.listen(3000).await
@@ -418,58 +469,59 @@ fn feature_card(icon: &str, title: &str, body: &str) -> Element {
 pub fn home_page() -> Element {
     let features = vec![
         feature_card(
-            "→",
-            "Familiar API",
-            "Routes, middleware, and a single Context. If you know Hono or Express, you already know the shape of a Kakuzu app.",
+            "◻",
+            "No JS by default",
+            "Pages render as HTML on the server. Plain pages ship 0 bytes of JavaScript. Forms work without a client runtime.",
         ),
         feature_card(
             "◈",
-            "Server-rendered pages",
-            "Build pages and components with html!. Layouts, forms, and API routes live in one project and one binary.",
+            "Islands when needed",
+            "Add interactivity only where it matters. A counter island loads 674 bytes of runtime, and only on pages that use it.",
         ),
         feature_card(
-            "!",
-            "Errors that make sense",
-            "Handlers return Result<Response, Error>. Use ? everywhere. Bad input becomes a clear 400, not a panic.",
-        ),
-        feature_card(
-            "◻",
-            "No JS by default",
-            "Pages render as HTML on the server. Forms work without client JavaScript. Ship interactivity only where you need it.",
+            "→",
+            "Familiar routing",
+            "Routes, middleware, and a single Context. Handlers return Result<Response, Error>, so failures are explicit.",
         ),
         feature_card(
             "⌁",
-            "One binary deploy",
-            "Powered by hyper and tokio, with HTTP/1.1 and HTTP/2 support. Build it, copy it, run it.",
+            "Server-rendered pages",
+            "Build pages and components with html!. Layouts, forms, and API routes live in one project.",
         ),
         feature_card(
             "⚡",
-            "Fast by default",
-            "Rust performance without a runtime tax. A small, predictable core you can read and reason about.",
+            "Fast, small core",
+            "Powered by hyper and tokio. A small, predictable Rust core with no GC pauses and no event-loop tuning.",
+        ),
+        feature_card(
+            "▣",
+            "One binary deploy",
+            "Build it, copy it, run it. Server, routes, and pages ship as one artifact.",
         ),
     ];
 
     html! {
-        <Layout title="Kakuzu - The Rust web framework that feels familiar" description="A fullstack Rust web framework for developers coming from Hono, Express, or Next.js. Familiar API, server-rendered pages, one binary.">
+        <Layout title="Kakuzu - Fullstack web framework in Rust" description="Kakuzu is an alpha fullstack web framework for Rust. Server-rendered pages, islands for interactivity, no JavaScript by default, and one deployable binary.">
             <div class="site-shell">
             <Container>
                 { site_nav("/") }
 
-                <section class="hero kk-hero">
+                <main id="main-content">
+                <section class="hero kk-hero" aria-labelledby="hero-title">
                     <div class="hero-copy">
-                        <div class="eyebrow fade-up">{ "The fullstack Rust framework" }</div>
-                        <h1 class="fade-up delay-1">{ "Write Rust like you write " }<span class="accent">{ "Hono" }</span>{ "." }</h1>
-                        <p class="hero-sub fade-up delay-2">{ "Kakuzu gives you a familiar web API, server-rendered pages, and a single deployable binary. Build APIs and websites in Rust without learning a new mental model first." }</p>
+                        <div class="eyebrow fade-up">{ "Alpha · Fullstack Rust web framework" }</div>
+                        <h1 id="hero-title" class="fade-up delay-1 hero-line">{ "The web, " }<span class="accent">{ "without the JavaScript tax" }</span>{ "." }</h1>
+                        <p class="hero-sub fade-up delay-2">{ "Kakuzu is a small fullstack framework for building fast apps with server-rendered pages, interactive islands, and a single deployable binary. Plain pages ship no JavaScript by default." }</p>
                         <div class="hero-actions fade-up delay-3">
                             <a class="btn btn-primary" href="/getting-started">{ "Get started" }</a>
                             <a class="btn btn-secondary" href="https://github.com/utachicodes/kakuzu">{ "View on GitHub" }</a>
                         </div>
                         <div class="hero-meta fade-up delay-4">
-                            <span>{ "No JS by default" }</span>
+                            <span>{ "0 B JS on plain pages" }</span>
+                            <span>{ "Islands when needed" }</span>
                             <span>{ "One binary" }</span>
-                            <span>{ "HTTP/1.1 + HTTP/2" }</span>
                         </div>
-                        <p class="fade-up delay-4" style="margin-top:1.25rem;font-size:.88rem;color:#6a737d;">{ "This website is coded with Kakuzu." }</p>
+                        <p class="fade-up delay-4" style="margin-top:1.25rem;font-size:.88rem;color:#6a737d;">{ "This site is built with Kakuzu and server-rendered by Rust." }</p>
                     </div>
                     <div class="hero-code fade-up delay-2">
                         <div class="code-head">
@@ -480,75 +532,90 @@ pub fn home_page() -> Element {
                     </div>
                 </section>
 
-                <section class="section">
+                <section class="section" aria-labelledby="status-title">
+                    <div class="section-head">
+                        <span class="section-label">{ "Status" }</span>
+                        <h2 id="status-title">{ "Alpha, in the open." }</h2>
+                        <p>{ "Kakuzu is usable for experiments and early projects. APIs and tooling may change before 1.0." }</p>
+                    </div>
+                    <div class="notice" role="note">
+                        <p><strong>{ "Alpha notice: " }</strong>{ "Kakuzu is in active development. Expect breaking changes and rough edges. Do not use it for security-critical production workloads yet." }</p>
+                    </div>
+                    <div class="notice notice-muted" style="margin-top:.85rem;">
+                        <p><strong>{ "Security note: " }</strong>{ "Security hardening is in progress. Post-quantum transport is a design goal and should be treated as experimental, not audited, and not a security guarantee until implemented and reviewed." }</p>
+                    </div>
+                </section>
+
+                <section class="section" aria-labelledby="why-title">
                     <div class="section-head">
                         <span class="section-label">{ "Why Kakuzu" }</span>
-                        <h2>{ "Familiar where it matters. Rust where it counts." }</h2>
-                        <p>{ "The framework should get out of your way. Kakuzu keeps the good parts of the web frameworks you already know, then gives you Rust's speed and safety underneath." }</p>
+                        <h2 id="why-title">{ "A small framework with a clear default." }</h2>
+                        <p>{ "Start with server-rendered HTML. Add islands only for the parts that need interactivity. Keep the whole app in one Rust project and deploy one binary." }</p>
                     </div>
                     <div class="grid-3">{ features }</div>
                 </section>
 
-                <section class="section">
+                <section class="section" aria-labelledby="bench-title">
                     <div class="section-head">
-                        <span class="section-label">{ "Speed" }</span>
-                        <h2>{ "Fast enough to forget about." }</h2>
-                        <p>{ "Kakuzu runs on hyper + tokio and serves ~22,500 JSON requests/sec on a single keep-alive connection. On the JSON route its confidence interval overlapped Axum and Actix-web in the last run — same ballpark, no JIT, one binary." }</p>
+                        <span class="section-label">{ "Measured numbers" }</span>
+                        <h2 id="bench-title">{ "Small outputs, fast local microbench." }</h2>
+                        <p>{ "These numbers are meant to be concrete, not promotional. Reproduce them on your own hardware before making decisions." }</p>
                     </div>
-                    <div class="grid-3" style="text-align:left;">
-                        <div class="card">
-                            <h3>{ "22,532 req/s" }</h3>
-                            <p>{ "JSON route, 1 sequential keep-alive connection, loopback (Apple M3 Pro, 2026-12-13)." }</p>
-                        </div>
-                        <div class="card">
-                            <h3>{ "44 µs mean latency" }</h3>
-                            <p>{ "Same run. Wide intervals on a shared dev machine — treat absolutes as this-run only and rerun before quoting." }</p>
-                        </div>
-                        <div class="card">
-                            <h3>{ "No runtime to tune" }</h3>
-                            <p>{ "No GC pauses, no event-loop tuning. Build the binary, ship the binary." }</p>
-                        </div>
+                    <div class="bench-table">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>{ "Measure" }</th>
+                                    <th>{ "Result" }</th>
+                                    <th>{ "Notes" }</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td><strong>{ "Plain page JavaScript" }</strong></td>
+                                    <td class="num">{ "0 B" }</td>
+                                    <td>{ "No client runtime on pages without islands." }</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>{ "Counter island runtime" }</strong></td>
+                                    <td class="num">{ "674 B" }</td>
+                                    <td>{ "Loaded only when an island is used." }</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>{ "JSON route throughput" }</strong></td>
+                                    <td class="num">{ "~22,532 req/s" }</td>
+                                    <td>{ "Local keep-alive microbench, single connection." }</td>
+                                </tr>
+                                <tr>
+                                    <td><strong>{ "Deploy artifact" }</strong></td>
+                                    <td class="num">{ "1 binary" }</td>
+                                    <td>{ "Server, routes, and pages ship together." }</td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
-                    <p class="chart-note">{ "Full method, CIs, and caveats (no concurrency/TLS/connection-churn claims): " }<a href="https://github.com/utachicodes/kakuzu/blob/main/docs/benchmarks.md">{ "docs/benchmarks.md" }</a>{ "." }</p>
+                    <div class="caveats">
+                        <p><strong>{ "Caveats" }</strong></p>
+                        <ul>
+                            <li>{ "The throughput figure is a local microbenchmark (Apple M3 Pro, 2026-12-13), not a production SLA." }</li>
+                            <li>{ "It uses a single keep-alive connection on loopback; it does not claim concurrency, TLS, or connection-churn performance." }</li>
+                            <li>{ "Run your own benchmarks for your workload and hardware. Method details live in " }<a href="https://github.com/utachicodes/kakuzu/blob/main/docs/benchmarks.md">{ "docs/benchmarks.md" }</a>{ "." }</li>
+                        </ul>
+                    </div>
                 </section>
 
-                <section class="section">
-                    <div class="section-head">
-                        <span class="section-label">{ "AI agent friendly" }</span>
-                        <h2>{ "Easy for humans. Easy for agents." }</h2>
-                        <p>{ "Kakuzu keeps APIs small and predictable so AI coding agents can read, generate, and refactor apps without guessing hidden conventions." }</p>
-                    </div>
-                    <div class="agent-grid">
-                        <div class="agent-item">
-                            <h3>{ "One obvious way" }</h3>
-                            <p>{ "Routes, middleware, handlers, and context follow one pattern. An agent doesn't need to pick between five abstractions." }</p>
-                        </div>
-                        <div class="agent-item">
-                            <h3>{ "Explicit errors" }</h3>
-                            <p>{ "Handlers return " }<code>{ "Result<Response, Error>" }</code>{ ". Failures are visible in types and messages, not hidden in magic." }</p>
-                        </div>
-                        <div class="agent-item">
-                            <h3>{ "Readable source" }</h3>
-                            <p>{ "Small core, clear docs, and examples in the repo. Good context for humans and LLMs." }</p>
-                        </div>
-                        <div class="agent-item">
-                            <h3>{ "Predictable project shape" }</h3>
-                            <p>{ "APIs, pages, forms, and assets live in one Rust project. Less glue code for an agent to wire up." }</p>
-                        </div>
-                    </div>
-                </section>
-
-                <section class="section">
+                <section class="section" aria-labelledby="start-title">
                     <div class="section-head">
                         <span class="section-label">{ "Quick start" }</span>
-                        <h2>{ "Up and running in a minute." }</h2>
-                        <p>{ "Kakuzu is not on crates.io yet. Clone the repo, run an example, and start building from real code." }</p>
+                        <h2 id="start-title">{ "Run it locally in a minute." }</h2>
+                        <p>{ "Kakuzu is not on crates.io yet. Clone the repo, run an example, and start from real code." }</p>
                     </div>
                     <div class="split" style="max-width:980px;margin:0 auto;">
                         <div style="text-align:left;">
-                            <p>{ "Run the hello example, then try the fullstack one." }</p>
-                            <div style="margin-top:1.25rem;">
-                                <a class="btn btn-secondary" href="/getting-started">{ "Read the guide" }</a>
+                            <p>{ "Start with the hello example, then try the fullstack example to see pages, forms, and islands together." }</p>
+                            <div style="margin-top:1.25rem;display:flex;gap:.75rem;flex-wrap:wrap;">
+                                <a class="btn btn-primary" href="/getting-started">{ "Read the guide" }</a>
+                                <a class="btn btn-secondary" href="/docs">{ "Browse docs" }</a>
                             </div>
                         </div>
                         <div class="cmd-block">
@@ -561,16 +628,17 @@ pub fn home_page() -> Element {
                     </div>
                 </section>
 
-                <section class="section" style="padding-top:2rem;">
+                <section class="section" style="padding-top:2rem;" aria-labelledby="proof-title">
                     <div class="section-head" style="max-width:760px;">
                         <span class="section-label">{ "Proof" }</span>
-                        <h2>{ "This website is coded with Kakuzu." }</h2>
-                        <p>{ "The page you're reading is server-rendered Rust components served by Kakuzu. No client-side framework." }</p>
+                        <h2 id="proof-title">{ "This website is built with Kakuzu." }</h2>
+                        <p>{ "The page you're reading is server-rendered Rust served by Kakuzu. The component gallery loads the small island runtime only because it includes a live island." }</p>
                     </div>
                 </section>
+                </main>
 
                 <footer class="footer">
-                    <div>{ "Kakuzu — a Rust web framework that feels familiar." }</div>
+                    <div>{ "Kakuzu — a small fullstack web framework for Rust." }</div>
                     <div class="footer-links">
                         <a href="/getting-started">{ "Get started" }</a>
                         <a href="/docs">{ "Docs" }</a>
@@ -581,16 +649,6 @@ pub fn home_page() -> Element {
             </Container>
             </div>
         </Layout>
-    }
-}
-
-fn gallery_section(title: &str, demo: Element, source: &str) -> Element {
-    html! {
-        <section class="gallery-section">
-            <h2>{ title.to_string() }</h2>
-            <div class="gallery-demo">{ demo }</div>
-            <pre>{ source.to_string() }</pre>
-        </section>
     }
 }
 
@@ -691,14 +749,16 @@ pub fn components_page() -> Element {
         <Layout title="Components - Kakuzu" description="Every built-in Kakuzu component, rendered live.">
             <Container>
                 { site_nav("/components") }
+                <main id="main-content">
                 <div class="page-head">
                     <span class="section-label">{ "Components" }</span>
                     <h1>{ "Built-in components, rendered live." }</h1>
                     <p>{ "These are Kakuzu's built-in UI components, rendered on the server with Rust. Each one is shown with the source that produced it." }</p>
                 </div>
                 { sections }
+                </main>
                 <footer class="footer">
-                    <div>{ "Kakuzu — a Rust web framework that feels familiar." }</div>
+                    <div>{ "Kakuzu — a small fullstack web framework for Rust." }</div>
                     <div class="footer-links">
                         <a href="/getting-started">{ "Get started" }</a>
                         <a href="/docs">{ "Docs" }</a>
@@ -711,15 +771,27 @@ pub fn components_page() -> Element {
     }
 }
 
+fn gallery_section(title: &str, demo: Element, source: &str) -> Element {
+    html! {
+        <section class="gallery-section">
+            <h2>{ title.to_string() }</h2>
+            <div class="gallery-demo">{ demo }</div>
+            <pre>{ source.to_string() }</pre>
+        </section>
+    }
+}
+
 const FIRST_API: &str = r##"use kakuzu::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let mut app = App::new();
+
     app.get("/users/:id", |c: Context| async move {
         let id: u32 = c.param("id")?;
         c.json(json!({ "id": id }))
     });
+
     app.listen(3000).await
 }"##;
 
@@ -728,6 +800,7 @@ const FIRST_PAGE: &str = r##"app.get("/", |c: Context| async move {
         <Layout title="Home">
             <Container>
                 <h1>{ "Welcome" }</h1>
+                <p>{ "Server-rendered HTML. No JS by default." }</p>
                 <form method="post" action="/add">
                     <Input name="entry" label="Say something" />
                     <Button label="Add" submit=true />
@@ -737,56 +810,79 @@ const FIRST_PAGE: &str = r##"app.get("/", |c: Context| async move {
     })
 });"##;
 
+const FIRST_ISLAND: &str = r##"app.get("/", |c: Context| async move {
+    c.html(html! {
+        <Layout title="Counter">
+            <h1>{ "Island example" }</h1>
+            <Counter initial=0 />
+            <script src="/assets/kakuzu-islands.js" defer></script>
+        </Layout>
+    })
+});"##;
+
 pub fn getting_started_page() -> Element {
     html! {
-        <Layout title="Getting started - Kakuzu" description="Clone Kakuzu, run the hello example, scaffold a project, and write your first route and page.">
+        <Layout title="Getting started - Kakuzu" description="Install Kakuzu from source, run an example, add routes, render pages, use islands, and build a release binary.">
             <Container>
                 { site_nav("/getting-started") }
+                <main id="main-content">
                 <div class="page-head">
                     <span class="section-label">{ "Get started" }</span>
                     <h1>{ "From zero to a running app." }</h1>
-                    <p>{ "Kakuzu is not on crates.io yet. Clone the repo, run an example, and you'll have a Rust web server responding in about a minute." }</p>
+                    <p>{ "Kakuzu is alpha and not on crates.io yet. Clone the repo, run an example, then build a small app with routes, pages, and islands." }</p>
                 </div>
 
-                <section class="prose-section">
-                    <h2>{ "1. Run the hello example" }</h2>
+                <section class="prose-section" aria-labelledby="gs-run">
+                    <h2 id="gs-run">{ "1. Run an example" }</h2>
                     <p>{ "Clone the repo and start the smallest example." }</p>
                     <pre>{ "git clone https://github.com/utachicodes/kakuzu\ncd kakuzu\ncargo run --example hello" }</pre>
-                    <p>{ "Then hit it from another terminal:" }</p>
+                    <p>{ "Then call it from another terminal:" }</p>
                     <pre>{ "curl http://localhost:3000/users/42\ncurl -X POST -H 'Content-Type: application/json' \\\n  -d '{\"name\":\"ada\"}' http://localhost:3000/users" }</pre>
                 </section>
 
-                <section class="prose-section">
-                    <h2>{ "2. Scaffold a project" }</h2>
+                <section class="prose-section" aria-labelledby="gs-scaffold">
+                    <h2 id="gs-scaffold">{ "2. Scaffold a project" }</h2>
                     <p>{ "Use the CLI to generate an API or a fullstack app." }</p>
                     <pre>{ "cargo run -p kakuzu-cli -- new my-app --api\ncargo run -p kakuzu-cli -- new my-site\ncd my-app && cargo run" }</pre>
-                    <p>{ "For the dev loop and release build:" }</p>
-                    <pre>{ "kakuzu dev    # rebuild and restart on change\nkakuzu build  # release binary into dist/" }</pre>
                 </section>
 
-                <section class="prose-section">
-                    <h2>{ "3. Your first API route" }</h2>
+                <section class="prose-section" aria-labelledby="gs-route">
+                    <h2 id="gs-route">{ "3. Add a route" }</h2>
+                    <p>{ "Handlers take one " }<code>{ "Context" }</code>{ ". Typed params and " }<code>{ "?" }</code>{ " make bad input an explicit error instead of a panic." }</p>
                     <pre>{ FIRST_API.to_string() }</pre>
-                    <p>{ "Handlers take one Context. Typed params and <code>?</code> errors are built in: a non-numeric id returns a clear 400." }</p>
                 </section>
 
-                <section class="prose-section">
-                    <h2>{ "4. Your first page" }</h2>
+                <section class="prose-section" aria-labelledby="gs-page">
+                    <h2 id="gs-page">{ "4. Render a page" }</h2>
+                    <p>{ "Pages are routes that return HTML. Forms post to normal routes and work without client JavaScript." }</p>
                     <pre>{ FIRST_PAGE.to_string() }</pre>
-                    <p>{ "Pages are routes that return components. Forms post to routes and work without JavaScript. The fullstack example shows the complete loop." }</p>
                 </section>
 
-                <section class="prose-section">
-                    <h2>{ "Next steps" }</h2>
-                    <p>{ "See the built-in components, or read the migration guides if you're coming from Next.js, Hono, or Express." }</p>
+                <section class="prose-section" aria-labelledby="gs-island">
+                    <h2 id="gs-island">{ "5. Add an island (only when needed)" }</h2>
+                    <p>{ "Use an island for interactive UI. Keep the rest of the page as server-rendered HTML. The island script is loaded only on pages that include it." }</p>
+                    <pre>{ FIRST_ISLAND.to_string() }</pre>
+                </section>
+
+                <section class="prose-section" aria-labelledby="gs-build">
+                    <h2 id="gs-build">{ "6. Build and deploy" }</h2>
+                    <p>{ "For local development, use the dev loop. For production, build a release binary and run it." }</p>
+                    <pre>{ "kakuzu dev    # rebuild and restart on change\nkakuzu build  # release binary into dist/\n./dist/my-app # run the binary" }</pre>
+                    <p>{ "The deploy artifact is a single binary. Put it behind your preferred reverse proxy or platform runtime." }</p>
+                </section>
+
+                <section class="prose-section" aria-labelledby="gs-next">
+                    <h2 id="gs-next">{ "Next steps" }</h2>
+                    <p>{ "Read the on-site docs for routes, pages, islands, and deployment notes, or browse the built-in components." }</p>
                     <div style="display:flex;gap:.75rem;flex-wrap:wrap;margin-top:1rem;justify-content:center;">
-                        <a class="btn btn-primary" href="/components">{ "Browse components" }</a>
-                        <a class="btn btn-secondary" href="/docs">{ "Read docs" }</a>
+                        <a class="btn btn-primary" href="/docs">{ "Read docs" }</a>
+                        <a class="btn btn-secondary" href="/components">{ "Browse components" }</a>
                     </div>
                 </section>
+                </main>
 
                 <footer class="footer">
-                    <div>{ "Kakuzu — a Rust web framework that feels familiar." }</div>
+                    <div>{ "Kakuzu — a small fullstack web framework for Rust." }</div>
                     <div class="footer-links">
                         <a href="/docs">{ "Docs" }</a>
                         <a href="/components">{ "Components" }</a>
@@ -798,9 +894,62 @@ pub fn getting_started_page() -> Element {
     }
 }
 
+const ROUTES_DOC: &str = r##"use kakuzu::prelude::*;
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let mut app = App::new();
+
+    app.get("/health", |c: Context| async move {
+        c.json(json!({ "ok": true }))
+    });
+
+    app.get("/users/:id", |c: Context| async move {
+        let id: u32 = c.param("id")?;
+        c.json(json!({ "id": id }))
+    });
+
+    app.listen(3000).await
+}"##;
+
+const PAGES_DOC: &str = r##"app.get("/", |c: Context| async move {
+    c.html(html! {
+        <Layout title="Home">
+            <Container>
+                <h1>{ "Hello from Kakuzu" }</h1>
+                <p>{ "Rendered on the server as HTML." }</p>
+            </Container>
+        </Layout>
+    })
+});"##;
+
+const ISLAND_DOC: &str = r##"app.get("/counter", |c: Context| async move {
+    c.html(html! {
+        <Layout title="Counter">
+            <h1>{ "Interactive when needed" }</h1>
+            <Counter initial=0 />
+            <script src="/assets/kakuzu-islands.js" defer></script>
+        </Layout>
+    })
+});"##;
+
+const BUILD_DOC: &str = r##"# development
+kakuzu dev
+
+# production build
+kakuzu build
+
+# run the produced binary
+./dist/my-app"##;
+
 pub fn docs_page() -> Element {
     let base = "https://github.com/utachicodes/kakuzu/blob/main";
     let guides: Vec<Element> = [
+        (
+            "Getting started (repo guide)",
+            "Clone, run examples, scaffold a project, and learn the basic loop.",
+            "README.md",
+        ),
         (
             "Coming from Next.js",
             "Pages, components, layouts, forms, and API routes, mapped with honest gaps.",
@@ -836,11 +985,6 @@ pub fn docs_page() -> Element {
             "What landed in each phase, newest first.",
             "CHANGELOG.md",
         ),
-        (
-            "Release checklist",
-            "Versioning policy and the steps before a first crates.io release.",
-            "docs/release.md",
-        ),
     ]
     .iter()
     .map(|(title, desc, path)| {
@@ -848,34 +992,81 @@ pub fn docs_page() -> Element {
             <div class="doc-card">
                 <h3>{ title.to_string() }</h3>
                 <p>{ desc.to_string() }</p>
-                <a class="doc-link" href={format!("{base}/{path}")}>{ "Read guide →" }</a>
+                <a class="doc-link" href={format!("{base}/{path}")}>{ "Read on GitHub →" }</a>
             </div>
         }
     })
     .collect();
 
     html! {
-        <Layout title="Docs - Kakuzu" description="Migration guides, Rust concepts, benchmarks, and the design doc.">
+        <Layout title="Docs - Kakuzu" description="Kakuzu docs: getting started, routes, pages, islands, build and deploy, plus status and security notes.">
             <Container>
                 { site_nav("/docs") }
+                <main id="main-content">
                 <div class="page-head">
                     <span class="section-label">{ "Documentation" }</span>
-                    <h1>{ "Learn Kakuzu." }</h1>
-                    <p>{ "Guides live in the repo so they version with the code. There is no hosted API reference yet, so generate rustdoc locally when you need it." }</p>
+                    <h1>{ "Build with Kakuzu." }</h1>
+                    <p>{ "The essentials, on one page: routes, server-rendered pages, islands, and a single-binary build. For deeper details, the repo guides are linked below." }</p>
                 </div>
-                <div class="prose-section">
-                    <h2>{ "API reference" }</h2>
-                    <p>{ "Generate the API docs from source:" }</p>
+
+                <section class="prose-section" aria-labelledby="docs-status">
+                    <h2 id="docs-status">{ "Status and security" }</h2>
+                    <div class="notice" role="note">
+                        <p><strong>{ "Alpha: " }</strong>{ "Kakuzu is in active development. APIs and tooling may change. Do not use it for security-critical production workloads yet." }</p>
+                    </div>
+                    <div class="notice notice-muted" style="margin-top:.85rem;">
+                        <p><strong>{ "Security note: " }</strong>{ "Security hardening is in progress. Post-quantum transport is a design goal and should be treated as experimental, not audited, and not a security guarantee until it is implemented and reviewed." }</p>
+                    </div>
+                </section>
+
+                <section class="prose-section" aria-labelledby="docs-getting-started">
+                    <h2 id="docs-getting-started">{ "Getting started" }</h2>
+                    <p>{ "Clone the repo, run an example, and use the CLI when you want a project skeleton." }</p>
+                    <pre>{ "git clone https://github.com/utachicodes/kakuzu\ncd kakuzu\ncargo run --example hello\n\n# scaffold a project\ncargo run -p kakuzu-cli -- new my-site\ncd my-site && cargo run" }</pre>
+                    <p>{ "Need the full walkthrough? See " }<a href="/getting-started">{ "the getting started guide" }</a>{ "." }</p>
+                </section>
+
+                <section class="prose-section" aria-labelledby="docs-routes">
+                    <h2 id="docs-routes">{ "Routes" }</h2>
+                    <p>{ "Define routes with " }<code>{ "app.get" }</code>{ ", " }<code>{ "app.post" }</code>{ ", and friends. Handlers receive a " }<code>{ "Context" }</code>{ " and return " }<code>{ "Result<Response, Error>" }</code>{ ". Typed params keep bad input explicit." }</p>
+                    <pre>{ ROUTES_DOC.to_string() }</pre>
+                </section>
+
+                <section class="prose-section" aria-labelledby="docs-pages">
+                    <h2 id="docs-pages">{ "Pages" }</h2>
+                    <p>{ "Pages are server-rendered HTML. Return " }<code>{ "c.html(html! { ... })" }</code>{ " from a route. Plain pages ship 0 bytes of JavaScript by default." }</p>
+                    <pre>{ PAGES_DOC.to_string() }</pre>
+                </section>
+
+                <section class="prose-section" aria-labelledby="docs-islands">
+                    <h2 id="docs-islands">{ "Islands" }</h2>
+                    <p>{ "When a page needs interactivity, add an island component and include the islands script on that page. The script is small (674 B for the counter island runtime) and only loaded where you use it." }</p>
+                    <pre>{ ISLAND_DOC.to_string() }</pre>
+                </section>
+
+                <section class="prose-section" aria-labelledby="docs-build">
+                    <h2 id="docs-build">{ "Build and deploy" }</h2>
+                    <p>{ "Develop locally with reload, then build a release binary. The deploy artifact is one binary containing the server, routes, and pages." }</p>
+                    <pre>{ BUILD_DOC.to_string() }</pre>
+                    <p>{ "Run the binary behind your preferred reverse proxy or platform. Configure the port with your app/environment as needed." }</p>
+                </section>
+
+                <section class="prose-section" aria-labelledby="docs-api-ref">
+                    <h2 id="docs-api-ref">{ "API reference" }</h2>
+                    <p>{ "There is no hosted API reference yet. Generate docs from source:" }</p>
                     <pre>{ "cargo doc --open" }</pre>
-                </div>
+                </section>
+
                 <div class="section-head" style="margin-top:1.5rem;">
-                    <span class="section-label">{ "Guides" }</span>
-                    <h2>{ "Start where you are." }</h2>
-                    <p>{ "Coming from a JS framework? Start with a migration guide. New to Rust? Read the concepts page first." }</p>
+                    <span class="section-label">{ "More guides" }</span>
+                    <h2>{ "Deeper reading in the repo." }</h2>
+                    <p>{ "Migration guides, design notes, and benchmarks live with the code." }</p>
                 </div>
                 <div class="docs-grid">{ guides }</div>
+                </main>
+
                 <footer class="footer">
-                    <div>{ "Kakuzu — a Rust web framework that feels familiar." }</div>
+                    <div>{ "Kakuzu — a small fullstack web framework for Rust." }</div>
                     <div class="footer-links">
                         <a href="/getting-started">{ "Get started" }</a>
                         <a href="/components">{ "Components" }</a>
