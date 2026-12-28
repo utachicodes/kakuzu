@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; --page: light-dark(#f3faf8, #071a18); --ink: light-dark(#0a2422, #e8f4f1); --soft: light-dark(#dcebe8, #12322e); --line: light-dark(#7d9994, #55776f); --go: #0b7a43; --bad: light-dark(#9b1229, #ff9aa8) }
+* { box-sizing: border-box }
+body { margin: 0; font: 1.0625rem/1.6 system-ui, sans-serif; color: var(--ink); background: var(--page) }
+header, main { width: min(44rem, 100% - 2.5rem); margin-inline: auto }
+header { display: flex; justify-content: space-between; align-items: center; padding-block: 1.25rem }
+.home img { display: block; border-radius: 10px }
+nav { display: flex; align-items: center; gap: 1.25rem }
+main { padding-block: 3rem 5rem }
+h1 { margin: 0 0 1.25rem; font-size: clamp(2rem, 7vw, 3.25rem); line-height: 1.08; letter-spacing: -.02em; text-wrap: balance }
+a, .link { color: inherit; text-underline-offset: .2em }
+li { margin-block: .5rem }
+code { padding: .1em .35em; border-radius: 4px; background: var(--soft); font-size: .92em }
+.card { display: grid; gap: 1.1rem; max-width: 26rem; margin-block: 1.5rem }
+.card label { display: grid; gap: .35rem; font-weight: 600 }
+input { width: 100%; min-height: 46px; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit }
+.button { display: inline-flex; justify-content: center; align-items: center; min-height: 46px; padding: .5rem 1.25rem; border: 0; border-radius: 8px; background: var(--go); color: #fff; font: 650 1rem/1.2 system-ui, sans-serif; text-decoration: none; cursor: pointer }
+.button:hover { filter: brightness(1.12) }
+.link { padding: 0; border: 0; background: none; font: inherit; text-decoration: underline; cursor: pointer }
+.problem { padding: .7rem 1rem; border-left: 4px solid; color: var(--bad); font-weight: 600 }
+:focus-visible { outline: 3px solid var(--go); outline-offset: 3px }

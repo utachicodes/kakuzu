@@ -24,4 +24,4 @@ jobs:
       - run: blood test
         working-directory: blood/web
       - run: blood/web/check-site.sh
-      - run: blood/web/check-accounts.sh
+      - run: blood/web/check-new.sh

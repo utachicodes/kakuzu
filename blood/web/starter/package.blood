@@ -1,7 +1,7 @@
 Package {
-    name: "members"
+    name: "starter"
     version: "0.0.1"
-    entry: "members.main"
+    entry: "starter.main"
     src: "src"
     deps: [Dep { name: "kakuzu", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }]
 }

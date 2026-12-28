@@ -4,18 +4,22 @@ A web framework that renders HTML and sends the browser no JavaScript.
 Early pre-alpha: it works, and it will change.
 
 - `kakuzu/` is the framework: routes, templates, safe headers, serve and export.
-- `hello/` is the smallest app, used by the benchmark. `members/` is a whole app with accounts.
+- `hello/` is the smallest app, used by the benchmark. `starter/` is what a new app looks like, with accounts.
 - `site/` is https://kakuzu.utachi.website, a Kakuzu app. Its only dependency is `kakuzu`.
 
-## Run the site
+## Make an app
 
 ```sh
-curl -fsSL https://blood-lang.org/install.sh | sh   # Blood 0.0.25
-cd blood/web/site
-blood run                                           # http://localhost:3000
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+curl -fsSL https://kakuzu.utachi.website/new.sh | sh -s my-app
+cd my-app && blood run     # http://localhost:3000
 ```
 
+You get `starter/`: a home page, sign up, sign in, a private page and tests.
+`site/public/new.sh` is the script. It pins the Kakuzu commit it downloaded.
+
 A built app has three commands: `serve` (the default), `routes` and `export DIR`.
+To run this website instead, clone the repository and use `blood run` in `blood/web/site`.
 
 ## Write an app
 
@@ -49,7 +53,7 @@ app.run_with_accounts("app.db")?   // instead of app.run()
 
 Handlers say what should happen: `sign_up`, `sign_in`, `change_password` or `sign_out`.
 The server does it and goes to the path you gave. A refused form goes back to its own path,
-where `r.problem()` says why. `r.user` is whoever is signed in. `members/` has every page.
+where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has every page.
 
 - Passwords: at least 12 characters, hashed with Argon2id (19 MiB, 2 passes). `Policy` changes the limits.
 - Sessions: 256 random bits in a `__Host-` cookie, 30 days. The database keeps only a SHA-256 of it.
@@ -107,6 +111,6 @@ ps -o rss= -p $!
 
 ```sh
 blood test
-./check-accounts.sh       # uses the members app as a visitor and as an attacker
+./check-new.sh            # makes a new app from your last commit, then uses it as a visitor and as an attacker
 ./check-site.sh --write   # refreshes site/dist, which the host serves
 ```
