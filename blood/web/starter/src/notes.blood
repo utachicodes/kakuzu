@@ -1,11 +1,11 @@
-/// Notes only their owner can see: a form, a table and a list that updates while you watch.
+/// Notes only their owner can see: a form, a table, and a list that updates while you watch.
 namespace starter
 
 /// The form, the browser's checks and the server's checks all come from this.
 fn note_fields() -> Vec<kakuzu.Field> {
     [
         kakuzu.field("title", "Title").required().max(80),
-        kakuzu.field("body", "Note").long().max(2000),
+        kakuzu.field("body", "Note").long().max(2000).help("Markdown works: **bold**, lists, links."),
     ]
 }
 
@@ -13,38 +13,49 @@ fn note_fields() -> Vec<kakuzu.Field> {
 fn notes(move r: kakuzu.Request) -> kakuzu.Response {
     layout("Your notes", r, kakuzu.view"""
         <h1>Your notes</h1>
+        ${kakuzu.notice(r)}
         ${kakuzu.form(r, "/notes", note_fields(), "Save note")}
-        ${kakuzu.live("/notes/list")}
+        ${kakuzu.live("/notes/list?page=${r.paging(20).number}")}
+        <p><a href="/notes.csv">Download all as a spreadsheet</a></p>
         """)
 }
 
 fn note_list(move r: kakuzu.Request) -> kakuzu.Response {
-    kakuzu.read(kakuzu.sql"select id, title, body from notes where owner = ${r.me()} order by id desc limit 200", note_lines, r)
+    let p = r.paging(20)
+    kakuzu.read_all([
+        kakuzu.sql"select id, title, body, saved from notes where owner = ${r.me()} order by id desc limit ${p.size} offset ${p.skip()}",
+        kakuzu.sql"select count(*) as total from notes where owner = ${r.me()}",
+    ], note_lines, r)
 }
 
-fn note_lines(move _r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Response {
-    if found.is_empty() { return kakuzu.part(kakuzu.view"<p>No notes yet.</p>") }
+fn note_lines(move r: kakuzu.Request, move answers: Vec<kakuzu.Rows>) -> kakuzu.Response {
+    let found = answers[0]
+    let total = answers[1].int(0, "total")
+    if total == 0 { return kakuzu.part(kakuzu.view"<p>No notes yet.</p>") }
     let lines: Vec<kakuzu.Html> = []
     for i in 0..found.len() {
         let title = found.text(i, "title")
         lines.push(kakuzu.view"""
             <li>
             <h2>$title</h2>
-            <p>${found.text(i, "body")}</p>
+            <p class="help">Saved ${kakuzu.when(found.int(i, "saved"), r.now)}</p>
+            <div>${kakuzu.markdown(found.text(i, "body"))}</div>
             <form method="post" action="/notes/${found.text(i, "id")}/delete"><button class="link" aria-label="Delete $title">Delete</button></form>
             </li>
             """)
     }
     kakuzu.part(kakuzu.view"""
+        <p>${kakuzu.count(total, "note")}</p>
         <ul class="notes">${kakuzu.join(lines)}</ul>
+        ${r.paging(20).links(total)}
         """)
 }
 
 fn add_note(move r: kakuzu.Request) -> kakuzu.Response {
     let checked = (move r).validate(note_fields())
     if !checked.ok() { return notes(move checked).with_status(422) }
-    let change = kakuzu.sql"insert into notes (owner, title, body) values (${checked.me()}, ${checked.form("title").trim().clone()}, ${checked.form("body")})"
-    kakuzu.write([change], "/notes").if_taken(title_taken, checked)
+    let change = kakuzu.sql"insert into notes (owner, title, body, saved) values (${checked.me()}, ${checked.form("title").trim().clone()}, ${checked.form("body")}, ${checked.now})"
+    kakuzu.write([change], "/notes").saying("Note saved.").if_taken(title_taken, checked)
 }
 
 fn title_taken(move r: kakuzu.Request) -> kakuzu.Response {
@@ -53,5 +64,11 @@ fn title_taken(move r: kakuzu.Request) -> kakuzu.Response {
 
 /// `owner` is in the query, so nobody can delete a note that is not theirs.
 fn delete_note(move r: kakuzu.Request) -> kakuzu.Response {
-    kakuzu.write([kakuzu.sql"delete from notes where id = ${r.param(0)} and owner = ${r.me()}"], "/notes")
+    kakuzu.write([kakuzu.sql"delete from notes where id = ${r.param(0)} and owner = ${r.me()}"], "/notes").saying("Note deleted.")
 }
+
+fn download_notes(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.read(kakuzu.sql"select title, body, datetime(saved, 'unixepoch') as saved from notes where owner = ${r.me()} order by id", notes_file, r)
+}
+
+fn notes_file(move _r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Response { kakuzu.csv(found, "notes.csv") }

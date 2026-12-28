@@ -17,10 +17,12 @@ pub fn build() -> kakuzu.App {
     app.post("/account", change_password)
 
     // Each step runs once. To change a table later, add another step.
-    app.step("create table notes (id integer primary key, owner integer not null references kakuzu_users(id), title text not null, body text not null, unique (owner, title))")
+    app.step("create table notes (id integer primary key, owner integer not null references kakuzu_users(id), title text not null, body text not null, saved integer not null, unique (owner, title))")
     app.require_user("/notes")
     app.get("/notes", notes)
     app.get("/notes/list", note_list)
+    app.require_user("/notes.csv")
+    app.get("/notes.csv", download_notes)
     app.post("/notes", add_note)
     app.post("/notes/{id}/delete", delete_note)
 
@@ -49,9 +51,9 @@ test "public pages open and private ones ask you to sign in" {
 
 test "a note is checked, escaped and kept when it is refused" {
     let ada = kakuzu.User { id: 1, email: "ada@example.com" }
-    let list = note_lines(move kakuzu.Request { path: "/notes/list", user: .Some(ada.clone()) }, move kakuzu.rows(["id", "title", "body"], [["4", "<b>Milk</b>", "Oat"]]))
+    let list = note_lines(move kakuzu.Request { path: "/notes/list", user: .Some(ada.clone()) }, move [kakuzu.rows(["id", "title", "body", "saved"], [["4", "<b>Milk</b>", "**Oat**", "0"]]), kakuzu.rows(["total"], [["1"]])])
     let page = std.text.from_utf8_slice(list.body)?
-    assert page.contains("&lt;b&gt;Milk&lt;/b&gt;") && page.contains("/notes/4/delete")
+    assert page.contains("&lt;b&gt;Milk&lt;/b&gt;") && page.contains("/notes/4/delete") && page.contains("<strong>Oat</strong>")
     let sent = kakuzu.Request { path: "/notes", body: "title=&body=keep+me", user: .Some(ada.clone()) }
     assert build().answer(.Post, sent).status == 422
     let good = build().answer(.Post, kakuzu.Request { path: "/notes", body: "title=Eggs", user: .Some(ada) })

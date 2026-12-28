@@ -10,6 +10,10 @@ pub struct Request {
     pub user: Option<User> = .None
     /// Filled by `validate`: a field's name and what is wrong with it.
     pub errors: Vec<(str, str)> = []
+    /// When the request arrived, in seconds since 1970. 0 in tests and exports unless you set it.
+    pub now: i64 = 0
+    /// What the last page asked this one to say. Show it with `kakuzu.notice(r)`.
+    pub notice: str = ""
 }
 
 /// The signed-in user's id, for queries. 0 for nobody, which no account has.
@@ -36,6 +40,10 @@ pub struct Response {
     priv part: bool = false
     /// Data changed, so open pages may be behind.
     priv changed: bool = false
+    /// A file name, when the browser should save the answer.
+    priv save_as: str = ""
+    /// For the next page to say.
+    priv say: str = ""
 }
 
 /// What the server still has to do before this answer is ready.
@@ -129,6 +137,9 @@ priv fn media_type(file: str) -> str {
     if file.ends_with(".woff2") { return "font/woff2" }
     if file.ends_with(".svg") { return "image/svg+xml" }
     if file.ends_with(".png") { return "image/png" }
+    if file.ends_with(".jpg") || file.ends_with(".jpeg") { return "image/jpeg" }
+    if file.ends_with(".webp") { return "image/webp" }
+    if file.ends_with(".pdf") { return "application/pdf" }
     if file.ends_with(".xml") { return "application/xml; charset=utf-8" }
     if file.ends_with(".txt") || file.ends_with(".sh") { return "text/plain; charset=utf-8" }
     "application/octet-stream"

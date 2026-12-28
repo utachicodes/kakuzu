@@ -26,6 +26,9 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - `check` also runs every query behind every page against empty tables.
 - Pages that update while they are open, with no JavaScript: `kakuzu.live` shows
   a `kakuzu.part` and sends it again when data changes. The starter's notes use it.
+- A standard library: safe Markdown, dates and "5 minutes ago", slugs, counts,
+  paging, one-time notices, spreadsheet downloads and JSON. The website shows
+  each one at `/library`, and the starter uses most of them.
 - The server runs on `epoll` or `kqueue`, no longer on `io_uring`.
 - The website has a sitemap, canonical addresses and a clearer title for search engines.
 - `run_with_accounts` is now `run_with_database`.

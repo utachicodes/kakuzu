@@ -112,7 +112,7 @@ fn App.respond(a: App, method: Method, asked: Request) -> Response needs { Store
             .Write { changes, taken } => {
                 if method != .Post { return text("500 only a submitted form can change data\n").with_status(500) }
                 match Store.write(changes) {
-                    .Done => return Response { changed: true, ..redirect(r.location) }
+                    .Done => return Response { changed: true, say: r.say.clone(), ..redirect(r.location) }
                     .Failed => return sorry()
                     .Taken => {
                         let .Some(again) = taken else { return text("409 that is already there\n").with_status(409) }
