@@ -9,8 +9,9 @@ trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 base=http://localhost:8798
 start() {
   (ln -sfn "$PWD/starter/public" "$tmp/public"; cd "$tmp" && PORT=8798 exec "$STARTER_BIN" 2>"$tmp/log") & pid=$!
-  for _ in 1 2 3 4 5 6 7 8 9 10; do curl -sf -o /dev/null $base/ && return; sleep 0.2; done
-  cat "$tmp/log"; exit 1
+  # The first start of a new program can take seconds while macOS scans it.
+  for _ in $(seq 50); do curl -sf -o /dev/null $base/ && return; sleep 0.2; done
+  echo "FAIL the app did not start in 10 seconds"; cat "$tmp/log"; exit 1
 }
 bad=0
 is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: wanted '$3', got '$2'"; bad=1; fi; }
