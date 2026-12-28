@@ -12,6 +12,14 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 No releases yet. Features below are on `main`, unpublished.
 
+### Security
+
+- `static_files` no longer serves hidden paths by default (#69): any
+  request whose decoded path has a component starting with `.`
+  (`/.env`, `/.git/config`, `/sub/.hidden`, `/%2eenv`), or whose
+  symlink target resolves to one, falls through to normal routing.
+  New `StaticFiles::dotfiles(true)` opts back in (e.g. `.well-known/`).
+
 ### Performance (#60 hotspot 3)
 
 - Single-pass response assembly: the `Response` header map is moved
