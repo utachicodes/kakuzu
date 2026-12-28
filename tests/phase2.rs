@@ -266,6 +266,104 @@ async fn cors_simple_and_preflight_and_specific_origin() {
 }
 
 #[tokio::test]
+async fn cors_headers_on_error_and_unmatched_responses() {
+    let mut app = App::new();
+    app.middleware(cors());
+    app.get("/boom", |_c: Context| async move {
+        Err::<Response, _>(Error::bad_request("nope"))
+    });
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+    let origin = [("Origin", "https://x.com")];
+
+    let err = request(&addr, "GET", "/boom", b"", &origin).await;
+    assert_eq!(err.status, 400);
+    assert_eq!(err.header("access-control-allow-origin"), Some("*"));
+    assert!(err.body.contains("nope"));
+
+    let missing = request(&addr, "GET", "/missing", b"", &origin).await;
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.header("access-control-allow-origin"), Some("*"));
+
+    let wrong_method = request(&addr, "POST", "/", b"", &origin).await;
+    assert_eq!(wrong_method.status, 405);
+    assert_eq!(
+        wrong_method.header("access-control-allow-origin"),
+        Some("*")
+    );
+
+    // No Origin header: no CORS headers, error still intact.
+    let plain = request(&addr, "GET", "/boom", b"", &[]).await;
+    assert_eq!(plain.status, 400);
+    assert_eq!(plain.header("access-control-allow-origin"), None);
+}
+
+#[tokio::test]
+async fn cors_wildcard_with_credentials_never_reflects_origin() {
+    let mut app = App::new();
+    app.middleware(cors().allow_origin("*").allow_credentials(true));
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+
+    let evil = &[("Origin", "https://evil.example")];
+    let simple = request(&addr, "GET", "/", b"", evil).await;
+    assert_ne!(
+        simple.header("access-control-allow-origin"),
+        Some("https://evil.example")
+    );
+    assert_eq!(simple.header("access-control-allow-credentials"), None);
+
+    let pre = request(
+        &addr,
+        "OPTIONS",
+        "/",
+        b"",
+        &[
+            ("Origin", "https://evil.example"),
+            ("Access-Control-Request-Method", "GET"),
+        ],
+    )
+    .await;
+    assert_ne!(
+        pre.header("access-control-allow-origin"),
+        Some("https://evil.example")
+    );
+    assert_eq!(pre.header("access-control-allow-credentials"), None);
+}
+
+#[tokio::test]
+async fn cors_credentials_with_explicit_origin_list_still_works() {
+    let mut app = App::new();
+    app.middleware(
+        cors()
+            .allow_origins(["https://ok.com", "https://also.com"])
+            .allow_credentials(true),
+    );
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+    let ok = request(&addr, "GET", "/", b"", &[("Origin", "https://also.com")]).await;
+    assert_eq!(
+        ok.header("access-control-allow-origin"),
+        Some("https://also.com")
+    );
+    assert_eq!(ok.header("access-control-allow-credentials"), Some("true"));
+}
+
+#[tokio::test]
+async fn cors_vary_origin_sent_for_disallowed_origins_on_explicit_lists() {
+    let mut app = App::new();
+    app.middleware(cors().allow_origin("https://ok.com"));
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+
+    let denied = request(&addr, "GET", "/", b"", &[("Origin", "https://evil.com")]).await;
+    assert_eq!(denied.header("access-control-allow-origin"), None);
+    assert_eq!(denied.header("vary"), Some("Origin"));
+    let no_origin = request(&addr, "GET", "/", b"", &[]).await;
+    assert_eq!(no_origin.header("vary"), Some("Origin"));
+}
+
+#[tokio::test]
 async fn logger_middleware_smoke() {
     let mut app = App::new();
     app.middleware(logger());
@@ -358,6 +456,243 @@ async fn static_files_denies_dotfiles_by_default() {
     let wk = request(&addr, "GET", "/.well-known/security.txt", b"", &[]).await;
     assert_eq!(wk.status, 200);
     assert_eq!(wk.body, "contact");
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn static_files_etag_304_range_and_streaming() {
+    let base = std::env::temp_dir().join(format!("kakuzu-cond-{}", std::process::id()));
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::write(base.join("digits.txt"), "0123456789").unwrap();
+    std::fs::write(base.join("empty.txt"), "").unwrap();
+    // 1 MiB + 3 bytes of ASCII, larger than one streaming chunk.
+    let big: String = (0..(1024 * 1024 + 3))
+        .map(|i| (b'a' + (i % 26) as u8) as char)
+        .collect();
+    std::fs::write(base.join("big.txt"), &big).unwrap();
+
+    let mut app = App::new();
+    app.middleware(static_files(&base));
+    let addr = spawn(app).await;
+
+    // Full response carries validators and Accept-Ranges.
+    let full = request(&addr, "GET", "/digits.txt", b"", &[]).await;
+    assert_eq!(full.status, 200);
+    assert_eq!(full.body, "0123456789");
+    assert_eq!(full.header("content-length"), Some("10"));
+    assert_eq!(full.header("accept-ranges"), Some("bytes"));
+    let etag = full.header("etag").expect("etag").to_string();
+    let lm = full
+        .header("last-modified")
+        .expect("last-modified")
+        .to_string();
+    assert!(etag.starts_with("W/\""));
+    assert!(lm.ends_with(" GMT"));
+
+    // Large file streams intact.
+    let bigres = request(&addr, "GET", "/big.txt", b"", &[]).await;
+    assert_eq!(bigres.status, 200);
+    assert_eq!(bigres.body.len(), big.len());
+    assert!(bigres.body == big);
+
+    // If-None-Match -> 304, no body, validators kept.
+    let c304 = request(
+        &addr,
+        "GET",
+        "/digits.txt",
+        b"",
+        &[("If-None-Match", &etag)],
+    )
+    .await;
+    assert_eq!(c304.status, 304);
+    assert_eq!(c304.body, "");
+    assert_eq!(c304.header("etag"), Some(etag.as_str()));
+    let star = request(&addr, "GET", "/digits.txt", b"", &[("If-None-Match", "*")]).await;
+    assert_eq!(star.status, 304);
+    let miss = request(
+        &addr,
+        "GET",
+        "/digits.txt",
+        b"",
+        &[("If-None-Match", "\"nope\"")],
+    )
+    .await;
+    assert_eq!(miss.status, 200);
+    assert_eq!(miss.body, "0123456789");
+
+    // If-Modified-Since: same date -> 304; older -> 200; ignored when INM present.
+    let ims = request(
+        &addr,
+        "GET",
+        "/digits.txt",
+        b"",
+        &[("If-Modified-Since", &lm)],
+    )
+    .await;
+    assert_eq!(ims.status, 304);
+    let old = request(
+        &addr,
+        "GET",
+        "/digits.txt",
+        b"",
+        &[("If-Modified-Since", "Thu, 01 Jan 1970 00:00:00 GMT")],
+    )
+    .await;
+    assert_eq!(old.status, 200);
+    let both = request(
+        &addr,
+        "GET",
+        "/digits.txt",
+        b"",
+        &[("If-None-Match", "\"nope\""), ("If-Modified-Since", &lm)],
+    )
+    .await;
+    assert_eq!(both.status, 200);
+    let junk = request(
+        &addr,
+        "GET",
+        "/digits.txt",
+        b"",
+        &[("If-Modified-Since", "junk")],
+    )
+    .await;
+    assert_eq!(junk.status, 200);
+
+    // Ranges.
+    let r = request(&addr, "GET", "/digits.txt", b"", &[("Range", "bytes=2-4")]).await;
+    assert_eq!(r.status, 206);
+    assert_eq!(r.body, "234");
+    assert_eq!(r.header("content-range"), Some("bytes 2-4/10"));
+    assert_eq!(r.header("content-length"), Some("3"));
+    let r = request(&addr, "GET", "/digits.txt", b"", &[("Range", "bytes=7-")]).await;
+    assert_eq!((r.status, r.body.as_str()), (206, "789"));
+    let r = request(&addr, "GET", "/digits.txt", b"", &[("Range", "bytes=-2")]).await;
+    assert_eq!((r.status, r.body.as_str()), (206, "89"));
+    assert_eq!(r.header("content-range"), Some("bytes 8-9/10"));
+    let r = request(
+        &addr,
+        "GET",
+        "/digits.txt",
+        b"",
+        &[("Range", "bytes=8-999")],
+    )
+    .await;
+    assert_eq!((r.status, r.body.as_str()), (206, "89"));
+    let r = request(&addr, "GET", "/digits.txt", b"", &[("Range", "bytes=10-")]).await;
+    assert_eq!(r.status, 416);
+    assert_eq!(r.header("content-range"), Some("bytes */10"));
+    assert_eq!(r.body, "");
+    // Multi-range, malformed and non-bytes ranges are ignored (full 200).
+    for bad in ["bytes=0-1,4-5", "bytes=x-y", "bytes=5-2", "items=0-1"] {
+        let r = request(&addr, "GET", "/digits.txt", b"", &[("Range", bad)]).await;
+        assert_eq!((r.status, r.body.as_str()), (200, "0123456789"), "{bad}");
+    }
+    // If-Range: stale date -> full body; matching date -> partial.
+    let r = request(
+        &addr,
+        "GET",
+        "/digits.txt",
+        b"",
+        &[
+            ("Range", "bytes=0-1"),
+            ("If-Range", "Thu, 01 Jan 1970 00:00:00 GMT"),
+        ],
+    )
+    .await;
+    assert_eq!((r.status, r.body.as_str()), (200, "0123456789"));
+    let r = request(
+        &addr,
+        "GET",
+        "/digits.txt",
+        b"",
+        &[("Range", "bytes=0-1"), ("If-Range", &lm)],
+    )
+    .await;
+    assert_eq!((r.status, r.body.as_str()), (206, "01"));
+    // Range into the middle of a large file.
+    let start = 1024 * 1024 - 5;
+    let r = request(
+        &addr,
+        "GET",
+        "/big.txt",
+        b"",
+        &[("Range", &format!("bytes={start}-"))],
+    )
+    .await;
+    assert_eq!(r.status, 206);
+    assert_eq!(r.body, &big[start..]);
+    // Empty file: any range is unsatisfiable, plain GET is fine.
+    let r = request(&addr, "GET", "/empty.txt", b"", &[("Range", "bytes=0-0")]).await;
+    assert_eq!(r.status, 416);
+    let r = request(&addr, "GET", "/empty.txt", b"", &[]).await;
+    assert_eq!((r.status, r.body.as_str()), (200, ""));
+
+    // HEAD: headers and length, no body, Range ignored.
+    let h = request(&addr, "HEAD", "/digits.txt", b"", &[("Range", "bytes=0-1")]).await;
+    assert_eq!(h.status, 200);
+    assert_eq!(h.header("content-length"), Some("10"));
+    assert_eq!(h.body, "");
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
+async fn static_files_head_conditional_and_range_edges() {
+    let base = std::env::temp_dir().join(format!("kakuzu-cond2-{}", std::process::id()));
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::write(base.join("digits.txt"), "0123456789").unwrap();
+    std::fs::write(base.join("empty.txt"), "").unwrap();
+
+    let mut app = App::new();
+    app.middleware(static_files(&base));
+    let addr = spawn(app).await;
+
+    let full = request(&addr, "GET", "/digits.txt", b"", &[]).await;
+    let etag = full.header("etag").expect("etag").to_string();
+    let lm = full
+        .header("last-modified")
+        .expect("last-modified")
+        .to_string();
+
+    // HEAD + If-None-Match -> 304, no body.
+    let h304 = request(
+        &addr,
+        "HEAD",
+        "/digits.txt",
+        b"",
+        &[("If-None-Match", &etag)],
+    )
+    .await;
+    assert_eq!(h304.status, 304);
+    assert_eq!(h304.body, "");
+    assert_eq!(h304.header("etag"), Some(etag.as_str()));
+
+    // HEAD + If-Modified-Since -> 304.
+    let hims = request(
+        &addr,
+        "HEAD",
+        "/digits.txt",
+        b"",
+        &[("If-Modified-Since", &lm)],
+    )
+    .await;
+    assert_eq!(hims.status, 304);
+    assert_eq!(hims.body, "");
+
+    // Single-byte range.
+    let r = request(&addr, "GET", "/digits.txt", b"", &[("Range", "bytes=0-0")]).await;
+    assert_eq!((r.status, r.body.as_str()), (206, "0"));
+    assert_eq!(r.header("content-range"), Some("bytes 0-0/10"));
+
+    // Open-ended from start on empty file is unsatisfiable.
+    let r = request(&addr, "GET", "/empty.txt", b"", &[("Range", "bytes=0-")]).await;
+    assert_eq!(r.status, 416);
+    assert_eq!(r.header("content-range"), Some("bytes */0"));
+
+    // Malformed/unknown range unit falls back to full body (explicit 200 choice).
+    let r = request(&addr, "GET", "/digits.txt", b"", &[("Range", "garbage")]).await;
+    assert_eq!((r.status, r.body.as_str()), (200, "0123456789"));
 
     let _ = std::fs::remove_dir_all(&base);
 }

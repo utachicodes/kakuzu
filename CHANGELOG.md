@@ -4,6 +4,15 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Accessibility
+
+- `Counter` island (#79): the value is a `role="status"` live region, so a
+  screen reader announces each change, and the wrapper is a `role="group"`
+  named by `label` (default "Counter"). The no-JavaScript render is otherwise
+  unchanged.
+- `Dialog` gains an optional `label` prop that sets `aria-label`; without it
+  the markup is unchanged. The components gallery dialog now sets it.
+
 ### Security
 
 - WebSocket upgrades (#78): inbound message/frame size is now capped at
@@ -12,6 +21,26 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   `Sec-WebSocket-Version: 13` (400 / 426 otherwise); new opt-in
   `Context::web_socket_with(WebSocketOptions::new().allowed_origins([..]), ..)`
   returns 403 for a foreign `Origin` (cross-site WebSocket hijacking).
+- Server read timeouts and a connection cap (#71). `App::listen`/`serve`
+  now disconnect a client that takes more than 30 seconds to send its
+  request head (this also bounds an idle keep-alive wait and a socket that
+  never sends a byte), answer 408 when a request body is not fully received
+  within 30 seconds (a deadline on the whole body, so trickled bytes do not
+  extend it), cap open connections at 10,000 (excess clients wait in the OS
+  accept queue), and back off exponentially instead of spinning when
+  `accept` fails with EMFILE and similar. HTTP/2 connections get keep-alive
+  pings. Tunable with `App::header_read_timeout`, `App::read_timeout` and
+  `App::max_connections`. Finished connection tasks are now reaped as they
+  end instead of accumulating until shutdown.
+- CORS: `allow_origin("*")` combined with `allow_credentials(true)` no
+  longer reflects every request `Origin` with
+  `Access-Control-Allow-Credentials: true` (#68). A wildcard policy now
+  always sends a literal `*` and never the credentials header; credentialed
+  CORS requires an explicit origin list. `Vary: Origin` is now sent
+  whenever the policy is not exactly `*`, including for disallowed or
+  absent origins, and is appended instead of replacing an existing `Vary`.
+  Behaviour change: apps that relied on the reflect-everything behavior must
+  list their origins explicitly.
 - Cookies: `Response::cookie` now validates the cookie before emitting
   `Set-Cookie` (#67). A `;`, space, `,`, `"` or control character in the
   value, a non-token name, a `;` in the path, a bad domain, or
@@ -24,6 +53,25 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   (`/.env`, `/.git/config`, `/sub/.hidden`, `/%2eenv`), or whose
   symlink target resolves to one, falls through to normal routing.
   New `StaticFiles::dotfiles(true)` opts back in (e.g. `.well-known/`).
+
+### Fixed
+
+- Graceful shutdown (#74): `App::listen`/`serve` no longer hang on ctrl-c
+  while a keep-alive, SSE or WebSocket connection is open. Connections now
+  get hyper's `graceful_shutdown()` (idle ones close at once), the 5 second
+  grace period is a real deadline (`timeout_at`) after which stragglers are
+  aborted, and SIGTERM is handled on unix alongside ctrl-c.
+- `kakuzu dev` no longer loses edits saved while a rebuild is running (#70):
+  the file snapshot is taken before the build, so such an edit triggers
+  another rebuild. Symlinked directories under `src/` are no longer followed
+  (a link loop overflowed the stack), and `Cargo.lock` and `build.rs` are
+  now watched.
+- `logger()` now prints the message and `source` chain of 5xx errors to
+  stderr, so the detail documented as "for server logs" is actually
+  logged (#75).
+- `cors()` middleware now adds CORS headers to error responses (handler
+  `Err`, 404/405, deferred build errors), so browsers no longer hide the
+  real error behind an opaque CORS failure (#73).
 
 ### CI
 
@@ -47,6 +95,29 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 No releases yet. Features below are on `main`, unpublished.
 
+<<<<<<< HEAD
+=======
+### Security
+
+- `static_files` no longer serves hidden paths by default (#69): any
+  request whose decoded path has a component starting with `.`
+  (`/.env`, `/.git/config`, `/sub/.hidden`, `/%2eenv`), or whose
+  symlink target resolves to one, falls through to normal routing.
+  New `StaticFiles::dotfiles(true)` opts back in (e.g. `.well-known/`).
+
+### Performance
+
+- `static_files` streams files from disk in 64 KiB chunks instead of
+  reading them whole into memory (#76), and adds a weak `ETag`
+  (length + mtime) and `Last-Modified`, `304 Not Modified` for
+  `If-None-Match` / `If-Modified-Since`, `Accept-Ranges: bytes`, and
+  single-range `Range` requests (`206`, `416` with `Content-Range:
+  bytes */len`; `If-Range` honored for HTTP dates). Multi-range and
+  malformed `Range` headers are ignored (full `200`). No public API
+  change. Precompressed `.br`/`.gz` siblings are not part of this
+  change.
+
+>>>>>>> origin/main
 ### Performance (#60 hotspot 3)
 
 - Single-pass response assembly: the `Response` header map is moved
