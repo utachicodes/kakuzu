@@ -13,6 +13,13 @@ impl html.Render for Html {
 /// Marks markup as safe without checking it. Never pass user input.
 pub fn trusted(markup: str) -> Html { Html { raw: html.Html.raw_trusted(markup.clone()) } }
 
+/// Several views in a row, such as the lines of a list.
+pub fn join(parts: Vec<Html>) -> Html {
+    let all: Vec<u8> = []
+    for p in parts { all.append_move(std.bytes.of_str(p.as_str())) }
+    trusted(std.text.from_utf8_slice(all) catch { _ => "" })
+}
+
 /// Templates. Every hole is escaped for the place it lands in: text, attribute, URL or CSS.
 /// A template that cannot be made safe renders nothing instead of something dangerous.
 namespace kakuzu.view

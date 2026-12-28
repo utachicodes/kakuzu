@@ -16,6 +16,13 @@ pub fn build() -> kakuzu.App {
     app.get("/account", account)
     app.post("/account", change_password)
 
+    // Each step runs once. To change a table later, add another step.
+    app.step("create table notes (id integer primary key, owner integer not null references kakuzu_users(id), title text not null, body text not null, unique (owner, title))")
+    app.require_user("/notes")
+    app.get("/notes", notes)
+    app.post("/notes", add_note)
+    app.post("/notes/{id}/delete", delete_note)
+
     app.not_found(lost)
     app.asset("/site.css", "public/site.css")
     app.asset("/icon.svg", "public/icon.svg")
@@ -23,8 +30,8 @@ pub fn build() -> kakuzu.App {
 }
 
 pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
-    // Accounts live in app.db. Use `run()` instead if you do not need them.
-    provide { std.sys.Host } { build().run_with_accounts("app.db")? }
+    // Accounts and notes live in app.db. Use `run()` instead if you need neither.
+    provide { std.sys.Host } { build().run_with_database("app.db")? }
 }
 
 test "no dead links, unlabelled fields or missing alt text" {
@@ -37,6 +44,17 @@ test "public pages open and private ones ask you to sign in" {
     let private_page = app.handle(.Get, "/account", "")
     assert private_page.status == 303 && private_page.location == "/login"
     assert app.handle(.Get, "/nope", "").status == 404
+}
+
+test "a note is checked, escaped and kept when it is refused" {
+    let ada = kakuzu.User { id: 1, email: "ada@example.com" }
+    let list = notes_page(move kakuzu.Request { path: "/notes", user: .Some(ada.clone()) }, move kakuzu.rows(["id", "title", "body"], [["4", "<b>Milk</b>", "Oat"]]))
+    let page = std.text.from_utf8_slice(list.body)?
+    assert page.contains("&lt;b&gt;Milk&lt;/b&gt;") && page.contains("/notes/4/delete")
+    let sent = kakuzu.Request { path: "/notes", body: "title=&body=keep+me", user: .Some(ada.clone()) }
+    assert build().answer(.Post, sent).status == 422
+    let good = build().answer(.Post, kakuzu.Request { path: "/notes", body: "title=Eggs", user: .Some(ada) })
+    assert good.status == 303 && good.location == "/notes"
 }
 
 test "the account page greets whoever is signed in" {

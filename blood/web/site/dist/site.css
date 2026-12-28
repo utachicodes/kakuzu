@@ -144,7 +144,8 @@ pre { background: var(--pine-deep); color: #dcefeb; padding: 1.5rem; border-radi
 .tabs:has(label:nth-of-type(1) :checked) .panel:nth-of-type(1),
 .tabs:has(label:nth-of-type(2) :checked) .panel:nth-of-type(2),
 .tabs:has(label:nth-of-type(3) :checked) .panel:nth-of-type(3),
-.tabs:has(label:nth-of-type(4) :checked) .panel:nth-of-type(4) { display: block; animation: settle .35s ease-out }
+.tabs:has(label:nth-of-type(4) :checked) .panel:nth-of-type(4),
+.tabs:has(label:nth-of-type(5) :checked) .panel:nth-of-type(5) { display: block; animation: settle .35s ease-out }
 @keyframes settle { from { opacity: 0; translate: 0 -8px } }
 
 /* drifts: snow settles on the lower edge of every night section */

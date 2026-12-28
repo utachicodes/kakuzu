@@ -31,7 +31,20 @@ priv const ACCOUNTS: str = r#"fn sign_in(move r: kakuzu.Request) -> kakuzu.Respo
 app.sign_in_page("/login")
 app.require_user("/account")
 app.post("/login", sign_in)
-app.run_with_accounts("app.db")?"#
+app.run_with_database("app.db")?"#
+
+priv const DATA: str = r#"app.step("create table notes (owner integer, title text)")
+
+fn fields() -> Vec<kakuzu.Field> {
+    [kakuzu.field("title", "Title").required().max(80)]
+}
+
+fn add_note(move r: kakuzu.Request) -> kakuzu.Response {
+    let sent = (move r).validate(fields())
+    if !sent.ok() { return new_note(move sent) }
+    let title = sent.form("title")
+    kakuzu.write([kakuzu.sql"insert into notes values (${sent.me()}, $title)"], "/notes")
+}"#
 
 priv const ESCAPE: str = r#"let name = "<script>steal()</script>"
 let link = "javascript:steal()"
@@ -92,10 +105,12 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <label><input type="radio" name="tab" checked> A whole app</label>
         <label><input type="radio" name="tab"> Routes</label>
         <label><input type="radio" name="tab"> Accounts</label>
+        <label><input type="radio" name="tab"> Data</label>
         <label><input type="radio" name="tab"> An attack</label>
         <div class="panel">${code("A whole Kakuzu app", HELLO)}</div>
         <div class="panel">${code("Kakuzu routes", PARAMS)}</div>
         <div class="panel">${code("Accounts in Kakuzu", ACCOUNTS)}</div>
+        <div class="panel">${code("A form that saves to a database", DATA)}</div>
         <div class="panel">${code("How Kakuzu escapes an attack", ESCAPE)}</div>
         </fieldset>
         </div>
@@ -109,6 +124,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <div><dt>Escaping knows where it is</dt><dd>Text, attributes, links and CSS each have their own rules. A <code>javascript:</code> link comes out dead.</dd></div>
         <div><dt>Headers are not homework</dt><dd>Content policy, framing, sniffing, referrer and permissions are set on every response before you write a line.</dd></div>
         <div><dt>Redirects stay home</dt><dd>A redirect to another site becomes a redirect to <code>/</code>. Files are served by name, so there is no folder to climb out of.</dd></div>
+        <div><dt>SQL injection has nowhere to go</dt><dd>Values in <code>kakuzu.sql</code> travel apart from the statement. Only a submitted form can change data, so a link never deletes anything.</dd></div>
         <div><dt>Login is not a weekend project</dt><dd>Passwords are hashed with Argon2id. Sessions are stored as hashes, so a stolen database signs nobody in. Guessing stops after ten tries. Your code never touches any of it.</dd></div>
         <div><dt>Ready for quantum computers, with an asterisk</dt><dd>This site is served with <code>X25519MLKEM768</code>, a post-quantum key exchange, to browsers that support it. Our host does that part. Kakuzu does not do its own TLS yet, and says so.</dd></div>
         </dl>
@@ -126,24 +142,26 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <li>Templates with contextual escaping</li>
         <li>Security headers on every response</li>
         <li>Accounts: sign up, sign in, private pages, change password, sign out</li>
+        <li>Forms: one list of fields makes the page, the checks and the error messages</li>
+        <li>A SQLite database for your own data, with every page's queries tried by <code>check</code></li>
         <li>Forms from other sites refused, with no token to remember</li>
         <li>One binary that serves or exports the site</li>
         <li>A build that stops for a script, a dead link, a field with no label or an image with no alt text</li>
-        <li>A new app in one command, with login working</li>
+        <li>A new app in one command, with login and private notes working</li>
         </ul>
         </div>
         <div>
         <h3>Not built yet</h3>
         <ul class="todo">
         <li>Password reset by email, and sign in with other services</li>
-        <li>Form validation and a database layer for your own data</li>
+        <li>File uploads, and pages that update while you watch</li>
         <li>Interactive islands compiled to WebAssembly</li>
         <li>The same interface in a native window</li>
         <li>Our own post-quantum TLS, after an audit</li>
         </ul>
         </div>
         </div>
-        <p class="goal">The goal: pages, login, forms, database and interface in one small program, with no JavaScript anywhere. Pages and login are done. The rest is not.</p>
+        <p class="goal">The goal: pages, login, forms, database and interface in one small program, with no JavaScript anywhere. Pages, login, forms and data work today. The interface is next.</p>
         <h3>Do not use Kakuzu if</h3>
         <ul class="plain">
         <li>You need it to work the same way next month.</li>

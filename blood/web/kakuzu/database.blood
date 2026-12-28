@@ -1,0 +1,195 @@
+/// Your own data. Handlers say what to read or change, and the server does it.
+/// Reading works on any page. Changing works only for a submitted form, so a link can never delete anything.
+namespace kakuzu
+
+/// Runs one query and hands what it found to `next`, along with the request.
+pub fn read(query: Sql, next: fn(move Request, move Rows) -> Response, r: Request) -> Response {
+    Response { tasks: [.ReadOne { query: query.clone(), next, asked: r.clone() }] }
+}
+
+/// `read` for a page that needs several queries. The answers come in the same order.
+pub fn read_all(queries: Vec<Sql>, next: fn(move Request, move Vec<Rows>) -> Response, r: Request) -> Response {
+    Response { tasks: [.Read { queries: queries.clone(), next, asked: r.clone() }] }
+}
+
+/// Makes every change or none of them, then goes to `then`.
+pub fn write(changes: Vec<Sql>, then: str) -> Response {
+    Response { tasks: [.Write { changes: changes.clone(), taken: .None }], ..redirect(then) }
+}
+
+/// Answers with `run` when a `unique` rule refused the change, usually to show the form again.
+pub fn Response.if_taken(move w: Response, run: fn(move Request) -> Response, r: Request) -> Response {
+    let changes: Vec<Sql> = match w.task() { .Write { changes, .. } => changes.clone(), _ => return w }
+    Response { tasks: [.Write { changes: move changes, taken: .Some((run, r.clone())) }], ..w }
+}
+
+/// The app's own 404 page, for a row that is not there.
+pub fn not_found() -> Response { Response { status: 404, tasks: [.NotFound] } }
+
+/// One step in the life of your tables, usually a `create table`. Steps run once each, in order, when the
+/// app starts. Never edit one that has run. Add another.
+pub fn App.step(mut a: App, statement: str) { a.steps.push(statement.clone()) }
+
+@derive(Copy, Eq, Show) enum Written { Done, Taken, Failed }
+
+/// A database error with the statement it came from. Values are left out: they belong to people.
+priv fn broken(e: bsqlite.Error, statement: str) -> Broken {
+    match e {
+        .Sql { at } => {
+            let from = if at < statement.len() { at } else { 0 }
+            Broken { why: "SQL error near \"${statement[from..statement.len()].trim()}\" in: ${statement.trim()}" }
+        }
+        _ => Broken { why: "$e in: ${statement.trim()}" }
+    }
+}
+
+fn run_read(mut d: bsqlite.Database, q: Sql) -> Rows needs { std.sys.Fs } fails { Broken } {
+    if !q.wrong.is_empty() { fail Broken { why: "${q.wrong}, in: ${q.text.trim()}" } }
+    if !q.only_reads() { fail Broken { why: "`read` takes one select. Use `write` to change data: ${q.text.trim()}" } }
+    let set = d.query_params(q.text, q.values) catch { e => fail broken(e, q.text) }
+    let columns: Vec<str> = []
+    for c in set.columns { columns.push(c.name.clone()) }
+    let cells: Vec<Vec<bsqlite.OwnedVal>> = []
+    for line in set.rows { cells.push(line.vals.clone()) }
+    Rows { columns: move columns, cells: move cells }
+}
+
+fn run_write(mut d: bsqlite.Database, changes: Vec<Sql>) -> Written needs { std.sys.Fs } fails { Broken } {
+    for q in changes { if !q.wrong.is_empty() { fail Broken { why: "${q.wrong}, in: ${q.text.trim()}" } } }
+    let last = ""
+    try {
+        d.transaction_immediate { mut t => { for q in changes { last = q.text.clone(); let _ = t.exec_params(q.text, q.values)? } } }?
+        .Done
+    } catch {
+        bsqlite.Error.Constraint => {
+            match d.last_constraint_kind() {
+                .Some(.Unique) | .Some(.PrimaryKey) | .Some(.RowId) => .Taken
+                _ => fail broken(.Constraint, last)
+            }
+        }
+        e => fail broken(e, last)
+    }
+}
+
+/// Brings the tables up to date. Each step and the note that it ran are saved together.
+fn App.run_steps(a: App, mut d: bsqlite.Database) needs { std.sys.Fs } fails { Broken } {
+    let _ = d.exec("pragma foreign_keys = on") catch { e => fail broken(e, "pragma foreign_keys") }
+    let _ = d.exec("create table if not exists kakuzu_steps (step integer primary key, statement text not null)") catch { e => fail broken(e, "kakuzu_steps") }
+    let done = run_read(mut d, kakuzu.sql"select statement from kakuzu_steps order by step")?
+    if done.len() > a.steps.len() { fail Broken { why: "this database has been through ${done.len()} steps and the app knows ${a.steps.len()}. Is this an older version of the app?" } }
+    for i in 0..a.steps.len() {
+        let statement = a.steps[i]
+        if i < done.len() {
+            if done.text(i, "statement") != statement { fail Broken { why: "step ${i + 1} was edited after it ran. Put it back and add a new step instead" } }
+            continue
+        }
+        try {
+            d.transaction_immediate { mut t => {
+                let _ = t.exec(statement)?
+                let _ = t.exec_params("insert into kakuzu_steps (step, statement) values (?1, ?2)", [.Int(i.to_i64() + 1), .Text(std.bytes.of_str(statement))])?
+            } }?
+        } catch { e => fail Broken { why: "step ${i + 1}: ${broken(e, statement).why}" } }
+    }
+}
+
+/// Answers a request, reading and writing as the handlers ask.
+fn App.respond(a: App, method: Method, asked: Request) -> Response needs { Store } {
+    let r = a.answer(method, asked)
+    let status = r.status
+    for _i in 0..8 {
+        match r.task() {
+            .ReadOne { query, next, asked: with } => {
+                let .Some(found) = Store.read(query) else { return sorry() }
+                let run = next
+                r = run(move with.clone(), move found)
+            }
+            .Read { queries, next, asked: with } => {
+                let all: Vec<Rows> = []
+                for q in queries { let .Some(found) = Store.read(q) else { return sorry() }; all.push(move found) }
+                let run = next
+                r = run(move with.clone(), move all)
+            }
+            .Write { changes, taken } => {
+                if method != .Post { return text("500 only a submitted form can change data\n").with_status(500) }
+                match Store.write(changes) {
+                    .Done => return redirect(r.location)
+                    .Failed => return sorry()
+                    .Taken => {
+                        let .Some(again) = taken else { return text("409 that is already there\n").with_status(409) }
+                        let run = again.0
+                        r = run(move again.1.clone())
+                        status = 422
+                    }
+                }
+            }
+            .NotFound => return a.lost(asked)
+            _ => return if r.status == 200 { r.with_status(status) } else { r }
+        }
+    }
+    text("500 a page asked for data more than eight times\n").with_status(500)
+}
+
+priv fn sorry() -> Response { text("500 something went wrong on our side\n").with_status(500) }
+
+/// A row that could come back from a query, to see what a page does with one.
+priv fn example(found: Rows, set: Vec<bsqlite.ColSpec>) -> Rows {
+    let row: Vec<bsqlite.OwnedVal> = []
+    for c in set {
+        let kind = std.text.ascii_lower_str(c.decl.clone())
+        row.push(if kind.contains("int") { .Int(1) } else { .Text(std.bytes.of_str("1")) })
+    }
+    Rows { columns: found.columns.clone(), cells: [move row] }
+}
+
+/// Runs every query behind every page against empty tables made from your steps, then reads the pages twice:
+/// with no rows and with one.
+fn App.check_queries(a: App, mut d: bsqlite.Database) -> Vec<Fault> needs { std.sys.Fs } {
+    let out: Vec<Fault> = []
+    let someone = User { id: 1, email: "check@example.com" }
+    for r in a.routes {
+        if r.method != .Get { continue }
+        let path = ""
+        for s in segments(r.pattern) { path = if s.starts_with("{") { "$path/1" } else { "$path/$s" } }
+        if path.is_empty() { path = "/" }
+        for user in [Option<User>.None, .Some(someone.clone())] {
+            for full in [false, true] {
+                let answer = a.answer(.Get, Request { path: path.clone(), user: user.clone() })
+                let asked_any = false
+                for _i in 0..8 {
+                    let queries: Vec<Sql> = match answer.task() { .ReadOne { query, .. } => [query.clone()], .Read { queries, .. } => queries.clone(), _ => break }
+                    asked_any = true
+                    let all: Vec<Rows> = []
+                    let failed = false
+                    for q in queries {
+                        try {
+                            let found = run_read(mut d, q)?
+                            if full && found.is_empty() {
+                                let set = d.query_params(q.text, q.values) catch { e => fail broken(e, q.text) }
+                                all.push(example(found, set.columns))
+                            } else { all.push(move found) }
+                        } catch { e => { add(mut out, r.pattern, e.why); failed = true } }
+                    }
+                    if failed { answer = redirect("/"); break }
+                    answer = match answer.task() {
+                        .ReadOne { next, asked, .. } => { let run = next; run(move asked.clone(), move all[0].clone()) }
+                        .Read { next, asked, .. } => { let run = next; run(move asked.clone(), move all) }
+                        _ => break
+                    }
+                }
+                if !asked_any { continue }
+                for f in a.check_page(r.pattern, answer) { if !out.contains(f) { out.push(f.clone()) } }
+                let page = std.text.from_utf8_slice(answer.body) catch { _ => "" }
+                if page.contains(NO_COLUMN) {
+                    let parts = page.split(NO_COLUMN)
+                    for i in 1..parts.len() { add(mut out, r.pattern, "it uses the column \"${parts[i].split("]")[0]}\", which its query does not select") }
+                }
+            }
+        }
+    }
+    out
+}
+
+priv fn add(mut out: Vec<Fault>, page: str, what: str) {
+    let f = Fault { page: page.clone(), what: what.clone() }
+    if !out.contains(f) { out.push(f) }
+}

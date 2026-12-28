@@ -1,0 +1,31 @@
+namespace kakuzu
+
+test "values never join the statement" {
+    let name = "x'; drop table notes; --"
+    let nobody: Option<i64> = .None
+    let q = kakuzu.sql"select id from notes where owner = ${7i64} and title = $name and gone = $nobody"
+    assert q.text == "select id from notes where owner = ?1 and title = ?2 and gone = ?3"
+    assert q.values.len() == 3 && q.wrong.is_empty()
+    assert !(kakuzu.sql"select id from notes where title = '$name'").wrong.is_empty()
+}
+
+test "only statements that read count as reading" {
+    assert (kakuzu.sql"select 1").only_reads()
+    assert (kakuzu.sql"  -- delete\n SELECT 'delete', replace(a, 'b', 'c') from t").only_reads()
+    assert (kakuzu.sql"with a as (select 1) select * from a").only_reads()
+    assert !(kakuzu.sql"delete from notes").only_reads()
+    assert !(kakuzu.sql"with a as (select 1) delete from notes").only_reads()
+    assert !(kakuzu.sql"/* select */ insert into t values (1)").only_reads()
+    assert !(kakuzu.sql"pragma foreign_keys = off").only_reads()
+    assert !(kakuzu.sql"").only_reads()
+    assert !(kakuzu.sql"select 1; drop table notes").only_reads()
+    assert (kakuzu.sql"select ';' ;").only_reads()
+}
+
+test "cells by name" {
+    let r = rows(["id", "title"], [["4", "Milk"], ["5", ""]])
+    assert r.len() == 2 && r.int(0, "id") == 4 && r.text(0, "title") == "Milk"
+    assert r.text(0, "titel") == "[no column titel]"
+    assert r.text(9, "title") == "" && r.int(0, "title") == 0
+    assert (Rows {}).text(0, "anything") == ""
+}

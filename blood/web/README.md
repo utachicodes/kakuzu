@@ -4,7 +4,7 @@ A web framework that renders HTML and sends the browser no JavaScript.
 Early pre-alpha: it works, and it will change.
 
 - `kakuzu/` is the framework: routes, templates, safe headers, serve and export.
-- `hello/` is the smallest app, used by the benchmark. `starter/` is what a new app looks like, with accounts.
+- `hello/` is the smallest app, used by the benchmark. `starter/` is what a new app looks like, with accounts and private notes.
 - `site/` is https://kakuzu.utachi.website, a Kakuzu app. Its only dependency is `kakuzu`.
 
 ## Make an app
@@ -15,7 +15,7 @@ curl -fsSL https://kakuzu.utachi.website/new.sh | sh -s my-app
 cd my-app && blood run     # http://localhost:3000
 ```
 
-You get `starter/`: a home page, sign up, sign in, a private page and tests.
+You get `starter/`: a home page, sign up, sign in, private notes and tests.
 `site/public/new.sh` is the script. It pins the Kakuzu commit it downloaded.
 
 A built app has four commands: `serve` (the default), `check`, `routes` and `export DIR`.
@@ -48,7 +48,7 @@ fn sign_in(move r: kakuzu.Request) -> kakuzu.Response {
 app.sign_in_page("/login")
 app.require_user("/account")       // this path and everything under it
 app.post("/login", sign_in)
-app.run_with_accounts("app.db")?   // instead of app.run()
+app.run_with_database("app.db")?   // instead of app.run()
 ```
 
 Handlers say what should happen: `sign_up`, `sign_in`, `change_password` or `sign_out`.
@@ -67,6 +67,55 @@ where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has e
 Kakuzu does not check that an email belongs to the person, and has no password reset, two-factor
 sign-in or sign-in with other services. Nobody outside the project has audited any of this.
 
+## Your own data
+
+```blood
+app.step("create table notes (id integer primary key, owner integer not null, title text not null, unique (owner, title))")
+
+fn notes(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.read(kakuzu.sql"select id, title from notes where owner = ${r.me()}", notes_page, r)
+}
+
+fn notes_page(move r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Response {
+    kakuzu.page(kakuzu.view"<h1>${found.text(0, "title")}</h1>")
+}
+```
+
+The database is SQLite, in the file you give `run_with_database`. There is nothing else to install.
+
+- Values in `kakuzu.sql"..."` are sent apart from the statement, so nobody can inject SQL through one.
+  A value inside quotes is refused.
+- `read` takes one `select`. `read_all` takes several. The next function gets the request and the rows.
+- `write([..], "/path")` makes every change or none, then goes to the path. It works only for a submitted
+  form, so a link cannot change anything. Add `.if_taken(page, r)` to answer when a `unique` rule says no.
+- `app.step` changes the tables. Each step runs once, when the app starts. Edit one that has run and the
+  app refuses to start. Add another instead. Back up the file before you deploy one.
+- `kakuzu.not_found()` answers with your 404 page when a row is not there.
+- A failed query answers 500 and prints the statement, never the values.
+- `r.me()` is the id of whoever is signed in, 0 for nobody. Put it in the query. Kakuzu cannot know which rows are private.
+
+One connection does everything, one query at a time. There is no other database and no typed rows:
+`found.text(i, "title")` and `found.int(i, "id")` look a column up by name.
+
+## Forms
+
+```blood
+fn fields() -> Vec<kakuzu.Field> { [kakuzu.field("title", "Title").required().max(80)] }
+
+kakuzu.form(r, "/notes", fields(), "Save")          // in the page
+
+let checked = (move r).validate(fields())           // when it is submitted
+if !checked.ok() { return notes(move checked).with_status(422) }
+```
+
+One list of fields makes the form, the browser's checks and the server's checks. A refused form keeps what
+was typed, says what is wrong next to each field, ties the message to the field for screen readers and puts
+the cursor in the first one to fix.
+
+A field is a line of text until you add `.email()`, `.number(1, 9)`, `.long()`, `.choice([..])` or `.tick()`.
+`r.refuse("title", "That is taken.")` adds an error of your own. There are no file, date or password fields.
+`starter/src/notes.blood` uses all of this.
+
 ## Check
 
 `./app check` opens every page, signed out and signed in, and lists what is wrong. `export` runs it first
@@ -78,8 +127,12 @@ It finds:
 - images without `alt`, fields without a label, pages without a title, a language or exactly one `<h1>`
 - skipped heading levels, repeated ids and scripts
 
-It does not follow links to other sites, judge colours or read alt text. Pages with `{parameters}` need
-real data: use `check_page` in a test. Passing it does not make a page accessible. Failing it means it is not.
+In an app with a database it also builds the tables in memory from your steps and runs every query behind
+every page, with no rows and with one. A misspelled table or column is found before anyone visits. It does
+not try `write`, and it sees a wrong column name only when you read it with `text`.
+
+It does not follow links to other sites, judge colours or read alt text. Pages with `{parameters}`
+need real data: use `check_page` in a test. Passing it does not make a page accessible. Failing it means it is not.
 
 ## What is safe by default
 
@@ -92,7 +145,7 @@ real data: use `check_page` in a test. Passing it does not make a page accessibl
 
 ## What is missing
 
-No form validation, database layer for your own data, file uploads, islands or native windows.
+No file uploads, live updates, islands or native windows. SQLite is the only database.
 Handlers get the path, parameters, form, query string and user, not request headers.
 There is no TLS: put a proxy in front. Blood's own cryptography is unaudited.
 

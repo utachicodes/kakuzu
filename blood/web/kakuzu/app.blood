@@ -8,15 +8,20 @@ pub struct Request {
     pub query: str = ""
     /// Who is signed in. Always `.None` unless the app runs with accounts.
     pub user: Option<User> = .None
+    /// Filled by `validate`: a field's name and what is wrong with it.
+    pub errors: Vec<(str, str)> = []
 }
 
-priv fn field(pairs: str, name: str) -> str { std.url.query_param(pairs, name) catch { _ => "" } }
+/// The signed-in user's id, for queries. 0 for nobody, which no account has.
+pub fn Request.me(r: Request) -> i64 { match r.user { .Some(u) => u.id, .None => 0 } }
 
-/// A field of the submitted form. Empty when missing or malformed.
-pub fn Request.form(r: Request, name: str) -> str { field(r.body, name) }
+priv fn pair(pairs: str, name: str) -> str { std.url.query_param(pairs, name) catch { _ => "" } }
+
+/// A field of the submitted form. Empty when missing or malformed. Line breaks are one character.
+pub fn Request.form(r: Request, name: str) -> str { pair(r.body, name).replace("\r\n", "\n") }
 
 /// A field of the query string. Empty when missing or malformed.
-pub fn Request.search(r: Request, name: str) -> str { field(r.query, name) }
+pub fn Request.search(r: Request, name: str) -> str { pair(r.query, name) }
 
 /// Route parameter `i`, in the order it appears in the pattern. Empty when missing.
 pub fn Request.param(r: Request, i: u64) -> str { r.params.get_cloned(i) ?? "" }
@@ -26,8 +31,11 @@ pub struct Response {
     pub content_type: str = "text/html; charset=utf-8"
     pub body: Vec<u8> = []
     pub location: str = ""
-    priv task: Task = .Nothing
+    priv tasks: Vec<Task> = []
 }
+
+/// What the server still has to do before this answer is ready.
+fn Response.task(r: Response) -> Task { r.tasks.get_cloned(0) ?? .Nothing }
 
 /// Answers with a page.
 pub fn page(markup: Html) -> Response {
@@ -61,6 +69,7 @@ pub struct App {
     priv missing: Option<fn(move Request) -> Response> = .None
     priv guarded: Vec<str> = []
     priv sign_in_page: str = "/"
+    priv steps: Vec<str> = []
 }
 
 pub fn app() -> App { App {} }
@@ -178,8 +187,12 @@ pub fn App.answer(a: App, method: Method, r0: Request) -> Response {
         if f.path == path { return Response { content_type: f.content_type.clone(), body: f.bytes.clone() } }
     }
     if other_method { return text("405 method not allowed\n").with_status(405) }
+    a.lost(r0)
+}
+
+fn App.lost(a: App, asked: Request) -> Response {
     match a.missing {
-        .Some(run) => run(move r0.clone()).with_status(404)
+        .Some(run) => run(move asked.clone()).with_status(404)
         .None => text("404 not found\n").with_status(404)
     }
 }

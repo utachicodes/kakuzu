@@ -1,0 +1,53 @@
+namespace kakuzu
+
+priv fn trip() -> Vec<Field> {
+    [
+        field("title", "Title").required().max(5),
+        field("email", "Email").email(),
+        field("seats", "Seats").number(1, 9).required(),
+        field("size", "Size").choice(["S", "L"]).value("L"),
+        field("about", "About").long().help("Say more."),
+        field("terms", "I agree").tick().required(),
+    ]
+}
+
+priv fn sent(body: str) -> Request { (Request { path: "/trip", body: body.clone() }).validate(trip()) }
+
+test "a good form passes" {
+    let r = sent("title=h%C3%A9llo&email=ada%40example.com&seats=9&size=S&about=&terms=yes")
+    assert r.ok()
+    assert r.number("seats") == 9 && r.ticked("terms")
+}
+
+test "each field says what is wrong" {
+    let r = sent("title=toolong&email=ada&seats=10&size=XXL")
+    assert r.error("title") == "Use at most 5 characters. This has 7."
+    assert r.error("email").starts_with("Use an email")
+    assert r.error("seats") == "Use a number from 1 to 9."
+    assert r.error("size") == "Choose one of the options."
+    assert r.error("terms") == "Tick this to go on."
+    assert r.error("about") == ""
+    assert sent("title=%20%20&seats=1.5&terms=yes").error("title") == "Fill this in."
+    assert sent("title=a&seats=1.5&terms=yes").error("seats") == "Use a whole number."
+    assert sent("title=a%00b&seats=1&terms=yes").error("title").contains("cannot be saved")
+    assert !(sent("title=a&seats=1&terms=yes").refuse("title", "That title is taken.")).ok()
+}
+
+test "the form keeps what was typed, escaped, and points at the error" {
+    let page = form(sent("title=%22%3E%3Cscript%3Ex&seats=3&about=%3C%2Ftextarea%3E%3Cb%3E&size=S"), "/trip", trip(), "Save").as_str().clone()
+    assert !find_script(page) && !page.contains("<b>") && page.contains("&gt;&lt;script&gt;x")
+    assert page.contains("aria-invalid=\"true\" aria-describedby=\"field-title-error\"")
+    assert page.contains("id=\"field-title-error\"")
+    assert page.contains("value=\"3\"") && page.contains("<option value=\"S\" selected")
+    assert page.contains("maxlength=\"5\"") && page.contains("min=\"1\" max=\"9\"")
+}
+
+test "a new form starts with its own values and passes the check" {
+    let page = form(Request { path: "/trip" }, "/trip", trip(), "Save")
+    assert page.as_str().contains("<option value=\"L\" selected")
+    assert !page.as_str().contains("aria-invalid")
+    let a = app()
+    a.post("/trip", { move _r => text("") })
+    let whole = kakuzu.view"<html lang='en'><head><title>T</title></head><body><h1>T</h1>$page</body></html>"
+    assert a.check_page("/trip", kakuzu.page(whole)) == []
+}
