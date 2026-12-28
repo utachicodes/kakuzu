@@ -693,7 +693,12 @@ pub fn Counter(props: CounterProps) -> Element {
     ));
     children.push(Element::tag(
         "span",
-        vec![attr("data-counter-value", "")],
+        vec![
+            attr("data-counter-value", ""),
+            attr("role", "status"),
+            attr("aria-live", "polite"),
+            attr("aria-atomic", "true"),
+        ],
         vec![Element::text(props.initial.to_string())],
     ));
     children.push(Element::tag(
@@ -709,6 +714,11 @@ pub fn Counter(props: CounterProps) -> Element {
         "div",
         vec![
             attr("class", "kk-counter"),
+            attr("role", "group"),
+            attr(
+                "aria-label",
+                props.label.clone().unwrap_or_else(|| "Counter".to_string()),
+            ),
             attr("data-kakuzu-island", "counter"),
             attr("data-initial", props.initial.to_string()),
         ],
@@ -783,6 +793,24 @@ mod tests {
         assert!(out.contains(r#"data-kakuzu-island="counter""#), "{out}");
         assert!(out.contains(r#"data-initial="2""#), "{out}");
         assert!(out.contains(">2</span>"), "{out}");
+        assert!(out.contains(r#"role="group""#), "{out}");
+        assert!(out.contains(r#"aria-label="Counter""#), "{out}");
+        assert!(out.contains(r#"role="status""#), "{out}");
+        assert!(out.contains(r#"aria-live="polite""#), "{out}");
+        assert!(out.contains(r#"aria-atomic="true""#), "{out}");
+    }
+
+    #[test]
+    fn counter_island_group_uses_label_escaped() {
+        let out = Counter(CounterProps {
+            label: Some("Tom & \"Jerry\"".into()),
+            ..Default::default()
+        })
+        .to_string();
+        assert!(
+            out.contains(r#"aria-label="Tom &amp; &quot;Jerry&quot;""#),
+            "{out}"
+        );
     }
 
     #[test]
