@@ -1,8 +1,21 @@
+<div align="center">
+
 # Kakuzu
+
+**Write Blood. Ship the web.**
 
 The fullstack web framework for the AI era.
 
-Kakuzu is a small web framework for building fast apps with server-rendered pages, interactive islands, and a single deployable binary.
+[![CI](https://github.com/utachicodes/kakuzu/actions/workflows/ci.yml/badge.svg)](https://github.com/utachicodes/kakuzu/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE-MIT)
+[![Status](https://img.shields.io/badge/status-alpha-f4a261.svg)](https://github.com/utachicodes/kakuzu)
+[![Website](https://img.shields.io/badge/web-kakuzu-2f6f95.svg)](https://kakuzu-vercel.vercel.app)
+
+[Website](https://kakuzu-vercel.vercel.app) · [Docs](https://kakuzu-vercel.vercel.app/#docs) · [GitHub](https://github.com/utachicodes/kakuzu)
+
+</div>
+
+---
 
 > **Alpha.** Kakuzu is in active development. APIs and tooling may change. Do not use it for security-critical production workloads yet.
 
@@ -35,14 +48,23 @@ async fn main() -> Result<()> {
 }
 ```
 
+## Install (alpha, from source)
+
+```sh
+cargo install --path crates/kakuzu-cli
+kakuzu new my-app
+cd my-app
+kakuzu dev
+```
+
 ## Docs
 
-- `kakuzu new my-app` — create a project
-- `kakuzu dev` — run locally
-- `kakuzu build` — build for production
-- `app.get("/path", handler)` — define a route
-- `c.html(view { ... })` — render server HTML
-- `<Counter initial={0} />` — interactive island
+- `kakuzu new my-app` create a project
+- `kakuzu dev` run locally
+- `kakuzu build` build for production
+- `app.get("/path", handler)` define a route
+- `c.html(view { ... })` render server HTML
+- `<Counter initial={0} />` interactive island
 
 Full docs: https://kakuzu-vercel.vercel.app/#docs
 
@@ -60,6 +82,8 @@ Run your own benchmarks for your workload.
 ## Status
 
 Kakuzu is alpha. Expect breaking changes.
+
+The Blood-native core is in progress on [PR #94](https://github.com/utachicodes/kakuzu/pull/94). The current working app in `main` is the Rust implementation.
 
 Security note: security hardening is in progress. Post-quantum transport is a design goal and should be treated as experimental until implemented and audited.
 
