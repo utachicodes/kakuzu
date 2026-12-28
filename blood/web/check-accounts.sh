@@ -87,6 +87,30 @@ is "with their notes, and no formula" "$(cut -d, -f1 "$tmp/body" | tr -d '\r')" 
 is "Markdown is shown" "$(get /notes/list "$eve" > /dev/null; grep -c '<strong>bold</strong>' "$tmp/body")" 1
 is "without its bad link" "$(grep -c 'href="javascript' "$tmp/body" || true)" 0
 for n in $(seq 21); do echo "title=n$n" ; done | xargs -P 4 -I{} curl -s -o /dev/null -H "Cookie: __Host-session=$eve" -H 'Sec-Fetch-Site: same-origin' -d {} $base/notes
+# send TOKEN FILE [curl options]: a note with a photo
+send() { token=$1 file=$2; shift 2; WAIT=5 post /notes "$token" -F "title=photo $(basename "$file")" -F "photo=@$file" "$@"; }
+{ printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptV' | base64 -d; printf '\000\000\000\003tEXtGPSxxxx'; printf 'AAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==' | base64 -d; } > "$tmp/dot.png"
+echo '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>' > "$tmp/fake.png"
+head -c 6000000 /dev/zero > "$tmp/six"; head -c 11000000 /dev/zero > "$tmp/eleven"
+is "a photo can be sent" "$(send "$three" "$tmp/dot.png")" "303 /notes"
+get /notes/list "$three" > /dev/null
+shot=$(grep -o '/notes/[0-9]*/photo' "$tmp/body" | head -1)
+is "it opens" "$(get "$shot" "$three")" 200
+is "without its hidden notes" "$(grep -ac GPS "$tmp/body" || true) $(wc -c < "$tmp/body" | tr -d ' ')" "0 $(($(wc -c < "$tmp/dot.png") - 15))"
+is "as a picture nobody caches" "$(post "$shot" "$three" -X GET > /dev/null; grep -icE '^(content-type: image/png|cache-control: no-store|x-content-type-options: nosniff)' "$tmp/h")" 3
+is "someone else cannot open it" "$(get "$shot" "$eve")" 404
+is "nor can a stranger" "$(get "$shot" '')" 303
+is "a page dressed as a picture is refused" "$(WAIT=1 send "$three" "$tmp/fake.png")" "422 "
+is "6 MB is over the field's limit, and says so" "$(WAIT=2 send "$three" "$tmp/six" > /dev/null; grep -c 'at most 5 MB. This is 6 MB' "$tmp/body")" 1
+is "11 MB is over the form's" "$(send "$three" "$tmp/eleven")" "413 "
+is "a large file from a stranger" "$(send '' "$tmp/six")" "303 /login"
+is "a large file from another site" "$(SITE=cross-site send "$three" "$tmp/six")" "403 "
+is "a large body where no files go" "$(post /login '' --data-binary "@$tmp/six")" "413 "
+is "a file where no files go" "$(post /login '' -F "x=@$tmp/dot.png")" "415 "
+is "a damaged form" "$(post /notes "$three" -H 'Content-Type: multipart/form-data; boundary=x' -d '--x')" "400 "
+is "a large body with no size given" "$(post /notes "$three" -H 'Transfer-Encoding: chunked' -H 'Expect:' -F "title=x" -F "photo=@$tmp/six")" "413 "
+post "$(echo "$shot" | sed 's/photo/delete/')" "$three" -d '' > /dev/null
+is "deleting the note deletes the photo" "$(get "$shot" "$three")" 404
 is "22 notes make two pages" "$(get /notes/list "$eve" > /dev/null; grep -c 'Page 1 of 2' "$tmp/body")" 1
 is "the second has the last two" "$(get '/notes/list?page=2' "$eve" > /dev/null; grep -o '<h2>' "$tmp/body" | wc -l | tr -d ' ')" 2
 is "a silly page number is page 1" "$(get '/notes/list?page=-9%27' "$eve" > /dev/null; grep -c 'Page 1 of 2' "$tmp/body")" 1

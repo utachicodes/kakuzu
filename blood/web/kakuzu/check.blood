@@ -125,6 +125,7 @@ fn App.faults(a: App, path: str, page: str) -> Vec<str> {
                 let action = t.get("action") ?? path
                 if local_path(action) is .Some(to) {
                     if !a.answers(if post { Method.Post } else { Method.Get }, to) { out.push("a form sends to $to, which has no ${if post { "POST" } else { "GET" }} route") }
+                    if (t.get("enctype") ?? "") == "multipart/form-data" && a.upload_limit(to).is_none() { out.push("a form sends files to $to, which needs allow_upload(\"$to\")") }
                 }
             }
             _ => {}
