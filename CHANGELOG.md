@@ -15,6 +15,13 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   absent origins, and is appended instead of replacing an existing `Vary`.
   Behaviour change: apps that relied on the reflect-everything behavior must
   list their origins explicitly.
+- Cookies: `Response::cookie` now validates the cookie before emitting
+  `Set-Cookie` (#67). A `;`, space, `,`, `"` or control character in the
+  value, a non-token name, a `;` in the path, a bad domain, or
+  `SameSite=None` without `Secure` fails the response with an internal
+  error (500) instead of letting user-controlled text inject attributes.
+  New `Cookie::validate()` exposes the same check; `to_header_value()` is
+  unchanged and does not validate.
 
 ### CI
 
@@ -37,6 +44,14 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   Actix-web tree.
 
 No releases yet. Features below are on `main`, unpublished.
+
+### Security
+
+- `static_files` no longer serves hidden paths by default (#69): any
+  request whose decoded path has a component starting with `.`
+  (`/.env`, `/.git/config`, `/sub/.hidden`, `/%2eenv`), or whose
+  symlink target resolves to one, falls through to normal routing.
+  New `StaticFiles::dotfiles(true)` opts back in (e.g. `.well-known/`).
 
 ### Performance (#60 hotspot 3)
 

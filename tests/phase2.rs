@@ -376,6 +376,58 @@ async fn static_files_serves_and_blocks_traversal() {
 }
 
 #[tokio::test]
+async fn static_files_denies_dotfiles_by_default() {
+    let base = std::env::temp_dir().join(format!("kakuzu-dot-{}", std::process::id()));
+    let public = base.join("public");
+    std::fs::create_dir_all(public.join(".git")).unwrap();
+    std::fs::create_dir_all(public.join("sub")).unwrap();
+    std::fs::create_dir_all(public.join(".well-known")).unwrap();
+    std::fs::write(public.join("index.txt"), "hello").unwrap();
+    std::fs::write(public.join(".env"), "SECRET=1").unwrap();
+    std::fs::write(public.join(".git/config"), "[core]").unwrap();
+    std::fs::write(public.join("sub/.hidden"), "hidden").unwrap();
+    std::fs::write(public.join(".well-known/security.txt"), "contact").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(public.join(".env"), public.join("innocent.txt")).unwrap();
+
+    let mut app = App::new();
+    app.middleware(static_files(&public));
+    let addr = spawn(app).await;
+
+    let ok = request(&addr, "GET", "/index.txt", b"", &[]).await;
+    assert_eq!(ok.status, 200);
+    for path in [
+        "/.env",
+        "/%2eenv",
+        "/%2Eenv",
+        "/.git/config",
+        "/%2egit/config",
+        "/sub/.hidden",
+        "/.well-known/security.txt",
+        "/sub/../.env",
+        "/innocent.txt",
+    ] {
+        let res = request(&addr, "GET", path, b"", &[]).await;
+        assert_eq!(res.status, 404, "{path} must not be served");
+        assert!(!res.body.contains("SECRET"), "{path} leaked");
+        assert!(!res.body.contains("[core]"), "{path} leaked");
+        assert!(!res.body.contains("contact"), "{path} leaked");
+    }
+
+    // Explicit opt-in serves them.
+    let mut app = App::new();
+    app.middleware(static_files(&public).dotfiles(true));
+    let addr = spawn(app).await;
+    let env = request(&addr, "GET", "/.env", b"", &[]).await;
+    assert_eq!(env.status, 200);
+    let wk = request(&addr, "GET", "/.well-known/security.txt", b"", &[]).await;
+    assert_eq!(wk.status, 200);
+    assert_eq!(wk.body, "contact");
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
 async fn cookies_round_trip() {
     let mut app = App::new();
     app.post("/login", |c: Context| async move {
@@ -404,6 +456,35 @@ async fn cookies_round_trip() {
 
     let anon = request(&addr, "GET", "/me", b"", &[]).await;
     assert_eq!(anon.status, 401);
+}
+
+#[tokio::test]
+async fn cookie_attribute_injection_is_rejected() {
+    let mut app = App::new();
+    app.get("/pref", |c: Context| async move {
+        let theme = c.query_str("theme")?.to_string();
+        c.text("ok").cookie(Cookie::new("theme", theme))
+    });
+    let addr = spawn(app).await;
+
+    let fine = request(&addr, "GET", "/pref?theme=dark", b"", &[]).await;
+    assert_eq!(fine.status, 200);
+    assert!(
+        fine.header("set-cookie")
+            .unwrap()
+            .starts_with("theme=dark;")
+    );
+
+    let evil = request(
+        &addr,
+        "GET",
+        "/pref?theme=x%3B%20Domain%3Devil.example",
+        b"",
+        &[],
+    )
+    .await;
+    assert_eq!(evil.status, 500);
+    assert_eq!(evil.header("set-cookie"), None);
 }
 
 #[tokio::test]
