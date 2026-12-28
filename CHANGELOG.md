@@ -25,6 +25,9 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ### Fixed
 
+- `logger()` now prints the message and `source` chain of 5xx errors to
+  stderr, so the detail documented as "for server logs" is actually
+  logged (#75).
 - `cors()` middleware now adds CORS headers to error responses (handler
   `Err`, 404/405, deferred build errors), so browsers no longer hide the
   real error behind an opaque CORS failure (#73).
