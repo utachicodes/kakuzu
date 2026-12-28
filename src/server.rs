@@ -18,7 +18,7 @@ use crate::next::{Endpoint, run_at};
 use crate::response::{Response, ResponseBody};
 
 impl App {
-    /// Bind `0.0.0.0` on `port` and serve until ctrl-c.
+    /// Bind `0.0.0.0` on `port` and serve until ctrl-c or SIGTERM.
     ///
     /// ```rust,no_run
     /// use kakuzu::prelude::*;
@@ -47,10 +47,50 @@ impl App {
     }
 }
 
+/// How long in-flight connections get to finish after shutdown starts.
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Resolves on ctrl-c, or on SIGTERM on unix (what systemd, Docker and
+/// Kubernetes send).
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = term.recv() => {}
+                }
+            }
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
+}
+
 pub(crate) async fn serve_built(built: Arc<Built>, listener: TcpListener) -> Result<()> {
+    serve_until(built, listener, shutdown_signal(), SHUTDOWN_GRACE).await
+}
+
+/// Serve until `shutdown` resolves, then drain: every connection is told to
+/// finish gracefully (idle keep-alive connections close at once, in-flight
+/// requests complete) and whatever is still open after `grace` is aborted.
+pub(crate) async fn serve_until(
+    built: Arc<Built>,
+    listener: TcpListener,
+    shutdown: impl std::future::Future<Output = ()>,
+    grace: std::time::Duration,
+) -> Result<()> {
     let state = Arc::new(ServerState { built });
     let mut connections: JoinSet<()> = JoinSet::new();
-    let mut shutdown = std::pin::pin!(tokio::signal::ctrl_c());
+    let (tx, rx) = tokio::sync::watch::channel(false);
+    let mut shutdown = std::pin::pin!(shutdown);
 
     loop {
         tokio::select! {
@@ -64,23 +104,28 @@ pub(crate) async fn serve_built(built: Arc<Built>, listener: TcpListener) -> Res
                     }
                 };
                 let st = state.clone();
+                let rx = rx.clone();
                 connections.spawn(async move {
-                    let _ = serve_connection(st, stream).await;
+                    let _ = serve_connection(st, stream, rx).await;
                 });
             }
         }
     }
 
-    // Graceful: give in-flight connections a moment to finish.
-    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
-    while let Some(res) = connections.join_next().await {
-        if tokio::time::Instant::now() > deadline {
-            connections.abort_all();
-            let _ = res;
-            break;
-        }
-    }
+    // Stop accepting, tell every connection to wind down, then bound the wait.
+    drop(listener);
+    let _ = tx.send(true);
+    let deadline = tokio::time::Instant::now() + grace;
+    while let Ok(Some(_)) = tokio::time::timeout_at(deadline, connections.join_next()).await {}
+    connections.abort_all();
+    while connections.join_next().await.is_some() {}
     Ok(())
+}
+
+/// Resolves once shutdown has been requested. Returns `()` so no watch `Ref`
+/// guard is held across an await (it is not `Send`).
+async fn shutdown_requested(rx: &mut tokio::sync::watch::Receiver<bool>) {
+    let _ = rx.wait_for(|v| *v).await;
 }
 
 struct ServerState {
@@ -90,12 +135,17 @@ struct ServerState {
 async fn serve_connection(
     state: Arc<ServerState>,
     stream: TcpStream,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Detect HTTP/2 prior knowledge by peeking the client preface.
     let mut peek = [0u8; 24];
-    let is_h2 = match stream.peek(&mut peek).await {
-        Ok(_) => &peek == b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
-        Err(_) => false,
+    let is_h2 = tokio::select! {
+        r = stream.peek(&mut peek) => match r {
+            Ok(_) => &peek == b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
+            Err(_) => false,
+        },
+        // Shutdown before the client sent anything: just close.
+        _ = shutdown_requested(&mut shutdown) => return Ok(()),
     };
     let io = TokioIo::new(stream);
     let svc = service_fn(move |req: Request<hyper::body::Incoming>| {
@@ -103,14 +153,28 @@ async fn serve_connection(
         async move { Ok::<_, Infallible>(st.handle(req).await) }
     });
     if is_h2 {
-        hyper::server::conn::http2::Builder::new(hyper_util::rt::TokioExecutor::new())
-            .serve_connection(io, svc)
-            .await?;
+        let conn = hyper::server::conn::http2::Builder::new(hyper_util::rt::TokioExecutor::new())
+            .serve_connection(io, svc);
+        let mut conn = std::pin::pin!(conn);
+        tokio::select! {
+            r = conn.as_mut() => r?,
+            _ = shutdown_requested(&mut shutdown) => {
+                conn.as_mut().graceful_shutdown();
+                conn.await?;
+            }
+        }
     } else {
-        hyper::server::conn::http1::Builder::new()
+        let conn = hyper::server::conn::http1::Builder::new()
             .serve_connection(io, svc)
-            .with_upgrades()
-            .await?;
+            .with_upgrades();
+        let mut conn = std::pin::pin!(conn);
+        tokio::select! {
+            r = conn.as_mut() => r?,
+            _ = shutdown_requested(&mut shutdown) => {
+                conn.as_mut().graceful_shutdown();
+                conn.await?;
+            }
+        }
     }
     Ok(())
 }
@@ -293,4 +357,86 @@ pub(crate) async fn dispatch(built: &Built, parts: RequestData) -> Result<Respon
 
     let ctx = Context::new(parts, params, built.state.clone(), route_pattern);
     run_at(chain, 0, endpoint, ctx).await
+}
+
+#[cfg(test)]
+mod shutdown_tests {
+    use super::*;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn app_built() -> Arc<Built> {
+        let mut app = App::new();
+        app.get("/", |c: Context| async move { c.text("ok") });
+        app.built().unwrap()
+    }
+
+    #[tokio::test]
+    async fn idle_keep_alive_connection_does_not_block_shutdown() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(serve_until(
+            app_built(),
+            listener,
+            async move {
+                let _ = stop_rx.await;
+            },
+            // Long grace: only a real graceful close can finish in time.
+            Duration::from_secs(30),
+        ));
+
+        // One keep-alive request, then leave the connection idle and open.
+        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        client
+            .write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+            .await
+            .unwrap();
+        let mut buf = [0u8; 256];
+        let n = client.read(&mut buf).await.unwrap();
+        assert!(
+            std::str::from_utf8(&buf[..n])
+                .unwrap()
+                .starts_with("HTTP/1.1 200")
+        );
+
+        stop_tx.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .expect("serve must return promptly with an idle keep-alive connection")
+            .unwrap()
+            .unwrap();
+        // The server closed its side.
+        assert_eq!(client.read(&mut buf).await.unwrap_or(0), 0);
+    }
+
+    #[tokio::test]
+    async fn stuck_connection_is_aborted_after_grace() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(serve_until(
+            app_built(),
+            listener,
+            async move {
+                let _ = stop_rx.await;
+            },
+            Duration::from_millis(200),
+        ));
+
+        // A half-sent request never completes, so it cannot drain gracefully.
+        let mut client = tokio::net::TcpStream::connect(addr).await.unwrap();
+        client
+            .write_all(b"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\n\r\nab")
+            .await
+            .unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        stop_tx.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .expect("grace period must bound shutdown")
+            .unwrap()
+            .unwrap();
+    }
 }

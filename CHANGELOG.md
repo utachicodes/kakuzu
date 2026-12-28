@@ -4,6 +4,14 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Fixed
+
+- Graceful shutdown (#74): `App::listen`/`serve` no longer hang on ctrl-c
+  while a keep-alive, SSE or WebSocket connection is open. Connections now
+  get hyper's `graceful_shutdown()` (idle ones close at once), the 5 second
+  grace period is a real deadline (`timeout_at`) after which stragglers are
+  aborted, and SIGTERM is handled on unix alongside ctrl-c.
+
 ### CI
 
 - Auto-tag workflow: when the workspace version on `main` is not tagged yet,
