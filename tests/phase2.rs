@@ -266,6 +266,104 @@ async fn cors_simple_and_preflight_and_specific_origin() {
 }
 
 #[tokio::test]
+async fn cors_headers_on_error_and_unmatched_responses() {
+    let mut app = App::new();
+    app.middleware(cors());
+    app.get("/boom", |_c: Context| async move {
+        Err::<Response, _>(Error::bad_request("nope"))
+    });
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+    let origin = [("Origin", "https://x.com")];
+
+    let err = request(&addr, "GET", "/boom", b"", &origin).await;
+    assert_eq!(err.status, 400);
+    assert_eq!(err.header("access-control-allow-origin"), Some("*"));
+    assert!(err.body.contains("nope"));
+
+    let missing = request(&addr, "GET", "/missing", b"", &origin).await;
+    assert_eq!(missing.status, 404);
+    assert_eq!(missing.header("access-control-allow-origin"), Some("*"));
+
+    let wrong_method = request(&addr, "POST", "/", b"", &origin).await;
+    assert_eq!(wrong_method.status, 405);
+    assert_eq!(
+        wrong_method.header("access-control-allow-origin"),
+        Some("*")
+    );
+
+    // No Origin header: no CORS headers, error still intact.
+    let plain = request(&addr, "GET", "/boom", b"", &[]).await;
+    assert_eq!(plain.status, 400);
+    assert_eq!(plain.header("access-control-allow-origin"), None);
+}
+
+#[tokio::test]
+async fn cors_wildcard_with_credentials_never_reflects_origin() {
+    let mut app = App::new();
+    app.middleware(cors().allow_origin("*").allow_credentials(true));
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+
+    let evil = &[("Origin", "https://evil.example")];
+    let simple = request(&addr, "GET", "/", b"", evil).await;
+    assert_ne!(
+        simple.header("access-control-allow-origin"),
+        Some("https://evil.example")
+    );
+    assert_eq!(simple.header("access-control-allow-credentials"), None);
+
+    let pre = request(
+        &addr,
+        "OPTIONS",
+        "/",
+        b"",
+        &[
+            ("Origin", "https://evil.example"),
+            ("Access-Control-Request-Method", "GET"),
+        ],
+    )
+    .await;
+    assert_ne!(
+        pre.header("access-control-allow-origin"),
+        Some("https://evil.example")
+    );
+    assert_eq!(pre.header("access-control-allow-credentials"), None);
+}
+
+#[tokio::test]
+async fn cors_credentials_with_explicit_origin_list_still_works() {
+    let mut app = App::new();
+    app.middleware(
+        cors()
+            .allow_origins(["https://ok.com", "https://also.com"])
+            .allow_credentials(true),
+    );
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+    let ok = request(&addr, "GET", "/", b"", &[("Origin", "https://also.com")]).await;
+    assert_eq!(
+        ok.header("access-control-allow-origin"),
+        Some("https://also.com")
+    );
+    assert_eq!(ok.header("access-control-allow-credentials"), Some("true"));
+}
+
+#[tokio::test]
+async fn cors_vary_origin_sent_for_disallowed_origins_on_explicit_lists() {
+    let mut app = App::new();
+    app.middleware(cors().allow_origin("https://ok.com"));
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+
+    let denied = request(&addr, "GET", "/", b"", &[("Origin", "https://evil.com")]).await;
+    assert_eq!(denied.header("access-control-allow-origin"), None);
+    assert_eq!(denied.header("vary"), Some("Origin"));
+    let no_origin = request(&addr, "GET", "/", b"", &[]).await;
+    assert_eq!(no_origin.header("vary"), Some("Origin"));
+}
+
+#[tokio::test]
 async fn logger_middleware_smoke() {
     let mut app = App::new();
     app.middleware(logger());
@@ -311,6 +409,58 @@ async fn static_files_serves_and_blocks_traversal() {
 }
 
 #[tokio::test]
+async fn static_files_denies_dotfiles_by_default() {
+    let base = std::env::temp_dir().join(format!("kakuzu-dot-{}", std::process::id()));
+    let public = base.join("public");
+    std::fs::create_dir_all(public.join(".git")).unwrap();
+    std::fs::create_dir_all(public.join("sub")).unwrap();
+    std::fs::create_dir_all(public.join(".well-known")).unwrap();
+    std::fs::write(public.join("index.txt"), "hello").unwrap();
+    std::fs::write(public.join(".env"), "SECRET=1").unwrap();
+    std::fs::write(public.join(".git/config"), "[core]").unwrap();
+    std::fs::write(public.join("sub/.hidden"), "hidden").unwrap();
+    std::fs::write(public.join(".well-known/security.txt"), "contact").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(public.join(".env"), public.join("innocent.txt")).unwrap();
+
+    let mut app = App::new();
+    app.middleware(static_files(&public));
+    let addr = spawn(app).await;
+
+    let ok = request(&addr, "GET", "/index.txt", b"", &[]).await;
+    assert_eq!(ok.status, 200);
+    for path in [
+        "/.env",
+        "/%2eenv",
+        "/%2Eenv",
+        "/.git/config",
+        "/%2egit/config",
+        "/sub/.hidden",
+        "/.well-known/security.txt",
+        "/sub/../.env",
+        "/innocent.txt",
+    ] {
+        let res = request(&addr, "GET", path, b"", &[]).await;
+        assert_eq!(res.status, 404, "{path} must not be served");
+        assert!(!res.body.contains("SECRET"), "{path} leaked");
+        assert!(!res.body.contains("[core]"), "{path} leaked");
+        assert!(!res.body.contains("contact"), "{path} leaked");
+    }
+
+    // Explicit opt-in serves them.
+    let mut app = App::new();
+    app.middleware(static_files(&public).dotfiles(true));
+    let addr = spawn(app).await;
+    let env = request(&addr, "GET", "/.env", b"", &[]).await;
+    assert_eq!(env.status, 200);
+    let wk = request(&addr, "GET", "/.well-known/security.txt", b"", &[]).await;
+    assert_eq!(wk.status, 200);
+    assert_eq!(wk.body, "contact");
+
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[tokio::test]
 async fn cookies_round_trip() {
     let mut app = App::new();
     app.post("/login", |c: Context| async move {
@@ -339,6 +489,35 @@ async fn cookies_round_trip() {
 
     let anon = request(&addr, "GET", "/me", b"", &[]).await;
     assert_eq!(anon.status, 401);
+}
+
+#[tokio::test]
+async fn cookie_attribute_injection_is_rejected() {
+    let mut app = App::new();
+    app.get("/pref", |c: Context| async move {
+        let theme = c.query_str("theme")?.to_string();
+        c.text("ok").cookie(Cookie::new("theme", theme))
+    });
+    let addr = spawn(app).await;
+
+    let fine = request(&addr, "GET", "/pref?theme=dark", b"", &[]).await;
+    assert_eq!(fine.status, 200);
+    assert!(
+        fine.header("set-cookie")
+            .unwrap()
+            .starts_with("theme=dark;")
+    );
+
+    let evil = request(
+        &addr,
+        "GET",
+        "/pref?theme=x%3B%20Domain%3Devil.example",
+        b"",
+        &[],
+    )
+    .await;
+    assert_eq!(evil.status, 500);
+    assert_eq!(evil.header("set-cookie"), None);
 }
 
 #[tokio::test]
