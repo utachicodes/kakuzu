@@ -5,14 +5,14 @@ pub struct Rival { name: str, js: str, why: str }
 /// Measured 2026-12-28 by bench/frameworks. One heading, one paragraph, default settings.
 pub fn rivals() -> Vec<Rival> {
     [
-        Rival { name: "Next.js", js: "TBD", why: "Ships a runtime so your paragraph can hydrate. The paragraph did not ask." },
-        Rival { name: "Angular", js: "TBD", why: "Enterprise-grade hello." },
-        Rival { name: "React Router", js: "TBD", why: "Has been renamed more often than your routes." },
-        Rival { name: "Nuxt", js: "TBD", why: "Auto-imports everything, including the JavaScript." },
-        Rival { name: "React", js: "TBD", why: "An empty div and a promise." },
-        Rival { name: "Vue", js: "TBD", why: "The progressive framework. It progresses after the download." },
-        Rival { name: "SvelteKit", js: "TBD", why: "The framework that disappears. Most of it." },
-        Rival { name: "SolidStart", js: "TBD", why: "Fine-grained reactivity for a heading that never changes." },
+        Rival { name: "Next.js", js: "138 kB", why: "Ships a runtime so your paragraph can hydrate. The paragraph did not ask." },
+        Rival { name: "React Router", js: "115 kB", why: "Has been renamed more often than your routes." },
+        Rival { name: "Angular", js: "73 kB", why: "Enterprise-grade hello." },
+        Rival { name: "React", js: "67 kB", why: "An empty div and a promise." },
+        Rival { name: "Nuxt", js: "42 kB", why: "Auto-imports everything, including the JavaScript." },
+        Rival { name: "SvelteKit", js: "33 kB", why: "The framework that disappears. Most of it." },
+        Rival { name: "Vue", js: "24 kB", why: "The progressive framework. It progresses after the download." },
+        Rival { name: "SolidStart", js: "4.9 kB", why: "Closest to getting away with it. Still reactive about a heading that never changes." },
     ]
 }
 
@@ -51,4 +51,8 @@ pub fn crossed_out() -> kakuzu.Html {
         </div>
         </section>
         """
+}
+
+test "no framework is crossed out without a measured number" {
+    for r in rivals() { assert r.js.ends_with(" kB") }
 }

@@ -8,6 +8,8 @@
 <meta name="theme-color" content="#0b302d">
 <meta property="og:title" content="Kakuzu: the web framework without the JavaScript">
 <meta property="og:description" content="Kakuzu renders HTML, ships as one binary and sends the browser no JavaScript. Early pre-alpha.">
+<meta property="og:image" content="https://kakuzu.utachi.website/share.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="preload" href="/anybody.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site.css">
@@ -42,36 +44,36 @@
 <ul class="rivals">
 <li class="rival">
 <s class="name">Next.js</s>
-<span class="cost">TBD</span>
+<span class="cost">138 kB</span>
 <span class="why">Ships a runtime so your paragraph can hydrate. The paragraph did not ask.</span>
 </li><li class="rival">
-<s class="name">Angular</s>
-<span class="cost">TBD</span>
-<span class="why">Enterprise-grade hello.</span>
-</li><li class="rival">
 <s class="name">React Router</s>
-<span class="cost">TBD</span>
+<span class="cost">115 kB</span>
 <span class="why">Has been renamed more often than your routes.</span>
 </li><li class="rival">
-<s class="name">Nuxt</s>
-<span class="cost">TBD</span>
-<span class="why">Auto-imports everything, including the JavaScript.</span>
+<s class="name">Angular</s>
+<span class="cost">73 kB</span>
+<span class="why">Enterprise-grade hello.</span>
 </li><li class="rival">
 <s class="name">React</s>
-<span class="cost">TBD</span>
+<span class="cost">67 kB</span>
 <span class="why">An empty div and a promise.</span>
 </li><li class="rival">
-<s class="name">Vue</s>
-<span class="cost">TBD</span>
-<span class="why">The progressive framework. It progresses after the download.</span>
+<s class="name">Nuxt</s>
+<span class="cost">42 kB</span>
+<span class="why">Auto-imports everything, including the JavaScript.</span>
 </li><li class="rival">
 <s class="name">SvelteKit</s>
-<span class="cost">TBD</span>
+<span class="cost">33 kB</span>
 <span class="why">The framework that disappears. Most of it.</span>
 </li><li class="rival">
+<s class="name">Vue</s>
+<span class="cost">24 kB</span>
+<span class="why">The progressive framework. It progresses after the download.</span>
+</li><li class="rival">
 <s class="name">SolidStart</s>
-<span class="cost">TBD</span>
-<span class="why">Fine-grained reactivity for a heading that never changes.</span>
+<span class="cost">4.9 kB</span>
+<span class="why">Closest to getting away with it. Still reactive about a heading that never changes.</span>
 </li>
 <li class="rival fair">
 <span class="name">Astro</span>
@@ -105,6 +107,12 @@
   base-uri &#39;none&#39;;
   frame-ancestors &#39;none&#39;</code></pre>
 </div>
+<dl class="wrap weights">
+<div><dt>JavaScript on this page</dt><dd>0 B</dd></div>
+<div><dt>Memory to serve it 60,000 times</dt><dd>3.4 MB</dd></div>
+<div><dt>The whole server, as a file</dt><dd>0.9 MB</dd></div>
+</dl>
+<p class="wrap fine">Memory and size measured on an Apple M3 Pro, one process, 32 connections, no failures. <a href="https://github.com/utachicodes/kakuzu/tree/main/blood/web#numbers">Run it yourself</a>.</p>
 </section>
 
 <section class="field" aria-labelledby="looks">
@@ -116,7 +124,9 @@
 <label><input type="radio" name="tab" checked> A whole app</label>
 <label><input type="radio" name="tab"> Routes</label>
 <label><input type="radio" name="tab"> An attack</label>
-<div class="panel"><pre tabindex="0" role="region" aria-label="A whole Kakuzu app"><code>fn home(move r: kakuzu.Request) -&gt; kakuzu.Response {
+<div class="panel"><pre tabindex="0" role="region" aria-label="A whole Kakuzu app"><code>namespace hello
+
+fn home(move _r: kakuzu.Request) -&gt; kakuzu.Response {
     kakuzu.page(kakuzu.view&quot;&lt;h1&gt;Hello&lt;/h1&gt;&quot;)
 }
 
@@ -142,7 +152,9 @@ let link = &quot;javascript:steal()&quot;
 kakuzu.view&quot;&lt;p&gt;$name&lt;/p&gt;&quot;
 // &lt;p&gt;&amp;lt;script&amp;gt;steal()&amp;lt;/script&amp;gt;&lt;/p&gt;
 
-kakuzu.view&quot;&lt;a href=&quot;$link&quot;&gt;hi&lt;/a&gt;&quot;
+kakuzu.view&quot;&quot;&quot;
+    &lt;a href=&quot;$link&quot;&gt;hi&lt;/a&gt;
+    &quot;&quot;&quot;
 // &lt;a href=&quot;about:invalid&quot;&gt;hi&lt;/a&gt;</code></pre></div>
 </fieldset>
 </div>

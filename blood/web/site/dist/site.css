@@ -104,6 +104,12 @@ s.name::after { content: ""; position: absolute; left: -.12em; right: -.12em; to
 }
 @keyframes cinch { from { color: var(--ink); font-stretch: 118% } to { color: #5d7a76; font-stretch: 84% } }
 
+.weights { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 2rem 4rem; margin-top: 4.5rem }
+.weights div { display: flex; flex-direction: column-reverse }
+.weights dd { font: 850 clamp(3rem, 6vw, 5rem)/1 var(--display); letter-spacing: -.02em }
+.weights dt { margin-top: .5rem }
+.weights + .fine { margin-top: 2rem; max-width: none }
+
 /* code */
 pre { background: var(--pine-deep); color: #dcefeb; padding: 1.5rem; border-radius: 10px; overflow-x: auto; line-height: 1.65; font-size: .95rem; tab-size: 4 }
 :not(pre) > code { background: #0b302d14; padding: .1em .35em; border-radius: 4px; overflow-wrap: anywhere }
