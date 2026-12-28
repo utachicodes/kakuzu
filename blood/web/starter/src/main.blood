@@ -1,0 +1,42 @@
+/// Your app. Routes are here, pages are in pages.blood, the look is in public/site.css.
+namespace starter
+
+pub fn build() -> kakuzu.App {
+    let app = kakuzu.app()
+    app.get("/", home)
+    app.get("/signup", sign_up_page)
+    app.post("/signup", sign_up)
+    app.get("/login", sign_in_page)
+    app.post("/login", sign_in)
+    app.post("/signout", sign_out)
+
+    // Everything under /account needs a signed-in user. Others are sent to /login.
+    app.sign_in_page("/login")
+    app.require_user("/account")
+    app.get("/account", account)
+    app.post("/account", change_password)
+
+    app.not_found(lost)
+    app.asset("/site.css", "public/site.css")
+    app.asset("/icon.svg", "public/icon.svg")
+    app
+}
+
+pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
+    // Accounts live in app.db. Use `run()` instead if you do not need them.
+    provide { std.sys.Host } { build().run_with_accounts("app.db")? }
+}
+
+test "public pages open and private ones ask you to sign in" {
+    let app = build()
+    for path in ["/", "/signup", "/login"] { assert app.handle(.Get, path, "").status == 200 }
+    let private_page = app.handle(.Get, "/account", "")
+    assert private_page.status == 303 && private_page.location == "/login"
+    assert app.handle(.Get, "/nope", "").status == 404
+}
+
+test "the account page greets whoever is signed in" {
+    let ada = kakuzu.User { id: 1, email: "ada@example.com" }
+    let page = build().answer(.Get, kakuzu.Request { path: "/account", user: .Some(ada) })
+    assert std.text.from_utf8_slice(page.body)?.contains("ada@example.com")
+}

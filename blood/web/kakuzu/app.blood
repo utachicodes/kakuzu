@@ -116,7 +116,7 @@ priv fn media_type(file: str) -> str {
     if file.ends_with(".woff2") { return "font/woff2" }
     if file.ends_with(".svg") { return "image/svg+xml" }
     if file.ends_with(".png") { return "image/png" }
-    if file.ends_with(".txt") { return "text/plain; charset=utf-8" }
+    if file.ends_with(".txt") || file.ends_with(".sh") { return "text/plain; charset=utf-8" }
     "application/octet-stream"
 }
 

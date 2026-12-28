@@ -21,7 +21,11 @@ The fullstack web framework for the AI era.
 
 > **Alpha.** Kakuzu is in active development. APIs and tooling may change. Do not use it for security-critical production workloads yet.
 
-The Blood version of Kakuzu lives in [`blood/web`](blood/web). It serves the website, which ships no JavaScript. It is new and smaller than the Rust version below: no auth, forms or islands yet.
+The Blood version of Kakuzu lives in [`blood/web`](blood/web). It serves the website, which ships no JavaScript. It has accounts and a one-command starter, and it is newer and smaller than the Rust version below.
+
+```sh
+curl -fsSL https://kakuzu.utachi.website/new.sh | sh -s my-app
+```
 
 ## Why Kakuzu
 

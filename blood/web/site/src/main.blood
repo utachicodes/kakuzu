@@ -16,6 +16,7 @@ pub fn build() -> kakuzu.App {
     app.asset("/fonts-license.txt", "public/fonts-license.txt")
     app.asset("/share.png", "public/share.png")
     app.asset("/icon.svg", "public/icon.svg")
+    app.asset("/new.sh", "public/new.sh")
     app.asset("/robots.txt", "public/robots.txt")
     app
 }

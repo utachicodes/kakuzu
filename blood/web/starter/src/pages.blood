@@ -1,0 +1,122 @@
+/// A page is a function: it takes the request and returns a response.
+namespace starter
+
+/// The frame around every page. `$body` is a view. Everything else is escaped.
+fn layout(title: str, r: kakuzu.Request, body: kakuzu.Html) -> kakuzu.Response {
+    let links = if r.user.is_some() {
+        kakuzu.view"""
+            <a href="/account">Account</a>
+            <form method="post" action="/signout"><button class="link">Sign out</button></form>
+            """
+    } else {
+        kakuzu.view"""
+            <a href="/login">Sign in</a>
+            <a href="/signup">Create account</a>
+            """
+    }
+    kakuzu.page(kakuzu.view"""
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>$title</title>
+        <link rel="icon" href="/icon.svg" type="image/svg+xml">
+        <link rel="stylesheet" href="/site.css">
+        </head>
+        <body>
+        <header>
+        <a class="home" href="/"><img src="/icon.svg" width="40" height="40" alt="Home"></a>
+        <nav aria-label="Main">$links</nav>
+        </header>
+        <main>
+        $body
+        </main>
+        </body>
+        </html>
+        """)
+}
+
+/// Why the last submit was refused, in words. Nothing when it was not.
+fn problem(r: kakuzu.Request) -> kakuzu.Html {
+    match r.problem() {
+        .Some(p) => kakuzu.view"""
+            <p class="problem" role="alert">${p.message()}</p>
+            """
+        .None => kakuzu.view""
+    }
+}
+
+fn home(move r: kakuzu.Request) -> kakuzu.Response {
+    layout("It works", r, kakuzu.view"""
+        <h1>It works. Nothing was hydrated.</h1>
+        <p>This page is HTML and CSS. Change it in <code>src/pages.blood</code>, then run <code>blood run</code> again.</p>
+        <ul>
+        <li>Add a page: write a function, then give it a route in <code>src/main.blood</code>.</li>
+        <li>Make a page private: put it under <code>/account</code>, or guard another path with <code>require_user</code>.</li>
+        <li>Check your work: <code>blood test</code>.</li>
+        </ul>
+        <p><a class="button" href="/signup">Try the login</a></p>
+        """)
+}
+
+fn sign_up_page(move r: kakuzu.Request) -> kakuzu.Response {
+    layout("Create an account", r, kakuzu.view"""
+        <h1>Create an account</h1>
+        ${problem(r)}
+        <form class="card" method="post">
+        <label>Email <input name="email" type="email" autocomplete="username" required></label>
+        <label>Password, 12 characters or more <input name="password" type="password" autocomplete="new-password" minlength="12" required></label>
+        <button class="button">Create account</button>
+        </form>
+        <p>Already have one? <a href="/login">Sign in</a>.</p>
+        """)
+}
+
+fn sign_up(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.sign_up(r.form("email"), r.form("password"), "/account")
+}
+
+fn sign_in_page(move r: kakuzu.Request) -> kakuzu.Response {
+    layout("Sign in", r, kakuzu.view"""
+        <h1>Sign in</h1>
+        ${problem(r)}
+        <form class="card" method="post">
+        <label>Email <input name="email" type="email" autocomplete="username" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="button">Sign in</button>
+        </form>
+        <p>New here? <a href="/signup">Create an account</a>.</p>
+        """)
+}
+
+fn sign_in(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.sign_in(r.form("email"), r.form("password"), "/account")
+}
+
+fn sign_out(move _r: kakuzu.Request) -> kakuzu.Response { kakuzu.sign_out("/") }
+
+fn account(move r: kakuzu.Request) -> kakuzu.Response {
+    let email = match r.user { .Some(u) => u.email.clone(), .None => "" }
+    layout("Your account", r, kakuzu.view"""
+        <h1>Your account</h1>
+        <p>Signed in as <strong>$email</strong>. Only you can see this page.</p>
+        ${problem(r)}
+        <form class="card" method="post">
+        <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
+        <label>New password, 12 characters or more <input name="next" type="password" autocomplete="new-password" minlength="12" required></label>
+        <button class="button">Change password</button>
+        </form>
+        """)
+}
+
+fn change_password(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.change_password(r.form("current"), r.form("next"), "/account")
+}
+
+fn lost(move r: kakuzu.Request) -> kakuzu.Response {
+    layout("Not found", r, kakuzu.view"""
+        <h1>Nothing here.</h1>
+        <p><a href="/">Go home</a></p>
+        """)
+}

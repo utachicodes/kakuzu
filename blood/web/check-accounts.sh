@@ -1,14 +1,14 @@
 #!/bin/sh
-# Runs the members app and uses it over HTTP: once as a visitor, once as an attacker.
+# Runs the starter app and uses it over HTTP: once as a visitor, once as an attacker.
 set -eu
 cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
-[ -n "${MEMBERS_BIN:-}" ] || { blood build members.main -o "$tmp/members" --release; MEMBERS_BIN="$tmp/members"; }
+[ -n "${STARTER_BIN:-}" ] || { blood build starter.main -o "$tmp/starter" --release; STARTER_BIN="$tmp/starter"; }
 base=http://localhost:8798
 start() {
-  (cd "$tmp" && PORT=8798 exec "$MEMBERS_BIN" 2>"$tmp/log") & pid=$!
+  (ln -sfn "$PWD/starter/public" "$tmp/public"; cd "$tmp" && PORT=8798 exec "$STARTER_BIN" 2>"$tmp/log") & pid=$!
   for _ in 1 2 3 4 5 6 7 8 9 10; do curl -sf -o /dev/null $base/ && return; sleep 0.2; done
   cat "$tmp/log"; exit 1
 }
@@ -32,7 +32,7 @@ is "sign up" "$(post /signup '' $(form ada@example.com correct-horse-battery))" 
 one=$(cat "$tmp/cookie")
 is "cookie flags" "$(sed -n 's/^[Ss]et-[Cc]ookie: [^;]*; //p' "$tmp/h")" "Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax"
 is "private page opens" "$(get /account "$one")" 200
-is "page names the user" "$(grep -c 'Hello ada@example.com' "$tmp/body")" 1
+is "page names the user" "$(grep -c "ada@example.com" "$tmp/body")" 1
 is "private page is not cached" "$(curl -s -D - -o /dev/null -H "Cookie: __Host-session=$one" $base/account | tr -d '\r' | grep -ic '^cache-control: no-store')" 1
 is "made-up session refused" "$(get /account AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA)" 303
 is "same email again" "$(post /signup '' $(form ADA@example.com correct-horse-battery))" "303 /signup?problem=taken"
@@ -56,7 +56,7 @@ is "signed-out session is dead" "$(get /account "$three")" 303
 for _ in 1 2 3 4 5 6 7 8 9 10; do post /login '' $(form ada@example.com wrong-horse-battery) > "$tmp/last"; done
 is "guessing is stopped" "$(cat "$tmp/last")" "303 /login?problem=wait"
 is "even with the right password" "$(post /login '' $(form ada@example.com brand-new-battery))" "303 /login?problem=wait"
-is "database holds no password or session" "$(cat "$tmp"/members.db* | grep -acE "battery|$three" || true)" 0
-is "database is private to its owner" "$(ls -l "$tmp"/members.db* | cut -c1-10 | sort -u)" "-rw-------"
+is "database holds no password or session" "$(cat "$tmp"/app.db* | grep -acE "battery|$three" || true)" 0
+is "database is private to its owner" "$(ls -l "$tmp"/app.db* | cut -c1-10 | sort -u)" "-rw-------"
 is "nothing logged" "$(grep -vc 'http://localhost' "$tmp/log" || true)" 0
 exit $bad

@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Start | Kakuzu</title>
-<meta name="description" content="Run a Kakuzu app from source.">
+<meta name="description" content="One command makes a Kakuzu app with login, a private page and tests.">
 <meta name="theme-color" content="#0b302d">
 <meta property="og:title" content="Start | Kakuzu">
-<meta property="og:description" content="Run a Kakuzu app from source.">
+<meta property="og:description" content="One command makes a Kakuzu app with login, a private page and tests.">
 <meta property="og:image" content="https://kakuzu.utachi.website/share.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -29,28 +29,38 @@
 <section class="night top">
 <div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
 <div class="wrap">
-<h1>Start</h1>
-<p class="lede">There is no installer yet. You clone the repository and run this website, then change it into yours.</p>
+<h1>One command, and you have an app</h1>
+<p class="lede">With login already working. You get pages, accounts, a private area and tests, and you can read all of it in ten minutes.</p>
 </div>
 </section>
 <section class="field">
 <div class="wrap narrow">
-<h2>Run it</h2>
-<p>Kakuzu is written in Blood, so you need the Blood compiler (macOS on Apple silicon, or Linux). The first line installs it.</p>
-<pre tabindex="0" role="region" aria-label="Install and run"><code>curl -fsSL https://blood-lang.org/install.sh | sh
-git clone https://github.com/utachicodes/kakuzu.git
-cd kakuzu/blood/web/site
+<h2>Install Blood, once</h2>
+<p>Kakuzu apps are written in Blood. It runs on Linux and on Macs with Apple silicon.</p>
+<pre tabindex="0" role="region" aria-label="Install Blood"><code>curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25</code></pre>
+<h2>Make your app</h2>
+<pre tabindex="0" role="region" aria-label="Make an app and run it"><code>curl -fsSL https://kakuzu.utachi.website/new.sh | sh -s my-app
+cd my-app
 blood run</code></pre>
-<p>Open <code>http://localhost:3000</code>. Set <code>PORT</code> to use another port.</p>
+<p>Open <code>http://localhost:3000</code> and create an account. The script writes one new folder and nothing else. <a href="/new.sh">Read it first</a> if you like.</p>
+<h2>Add a page</h2>
+<p>A page is a function. Give it a route and run the app again.</p>
+<pre tabindex="0" role="region" aria-label="Add a page"><code>// src/pages.blood
+fn about(move r: kakuzu.Request) -&gt; kakuzu.Response {
+    layout(&quot;About&quot;, r, kakuzu.view&quot;&quot;&quot;
+        &lt;h1&gt;About us&lt;/h1&gt;
+        &lt;p&gt;We do not hydrate.&lt;/p&gt;
+        &quot;&quot;&quot;)
+}
+
+// src/main.blood
+app.get(&quot;/about&quot;, about)</code></pre>
 <h2>Ship it</h2>
-<p>The build gives you one program. It lists its routes, writes the site out as plain files for any static host, or serves it.</p>
-<pre tabindex="0" role="region" aria-label="Build and export"><code>blood build -o ./site --release
-./site routes
-./site export dist
-./site</code></pre>
-<p>Put a proxy such as Caddy or nginx in front when you serve it yourself. Kakuzu speaks plain HTTP and listens on your machine only.</p>
-<h2>Change it</h2>
-<p>Pages live in <code>src</code>, files in <code>public</code>. Add a function that returns <code>kakuzu.page(...)</code>, give it a route in <code>main.blood</code>, and run it again.</p>
+<p>The build is one program. Copy it and the <code>public</code> folder to your server, and put a proxy that handles HTTPS in front, such as Caddy. There is nothing to install there.</p>
+<pre tabindex="0" role="region" aria-label="Test, build and run"><code>blood test
+blood build -o ./server --release
+PORT=8080 ./server</code></pre>
+<p>Kakuzu is early pre-alpha and nobody outside the project has audited it. Build something fun before you build something important.</p>
 <p><a class="button" href="https://github.com/utachicodes/kakuzu">Open the repository</a></p>
 </div>
 </section>
