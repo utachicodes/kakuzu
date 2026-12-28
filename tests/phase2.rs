@@ -266,6 +266,71 @@ async fn cors_simple_and_preflight_and_specific_origin() {
 }
 
 #[tokio::test]
+async fn cors_wildcard_with_credentials_never_reflects_origin() {
+    let mut app = App::new();
+    app.middleware(cors().allow_origin("*").allow_credentials(true));
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+
+    let evil = &[("Origin", "https://evil.example")];
+    let simple = request(&addr, "GET", "/", b"", evil).await;
+    assert_ne!(
+        simple.header("access-control-allow-origin"),
+        Some("https://evil.example")
+    );
+    assert_eq!(simple.header("access-control-allow-credentials"), None);
+
+    let pre = request(
+        &addr,
+        "OPTIONS",
+        "/",
+        b"",
+        &[
+            ("Origin", "https://evil.example"),
+            ("Access-Control-Request-Method", "GET"),
+        ],
+    )
+    .await;
+    assert_ne!(
+        pre.header("access-control-allow-origin"),
+        Some("https://evil.example")
+    );
+    assert_eq!(pre.header("access-control-allow-credentials"), None);
+}
+
+#[tokio::test]
+async fn cors_credentials_with_explicit_origin_list_still_works() {
+    let mut app = App::new();
+    app.middleware(
+        cors()
+            .allow_origins(["https://ok.com", "https://also.com"])
+            .allow_credentials(true),
+    );
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+    let ok = request(&addr, "GET", "/", b"", &[("Origin", "https://also.com")]).await;
+    assert_eq!(
+        ok.header("access-control-allow-origin"),
+        Some("https://also.com")
+    );
+    assert_eq!(ok.header("access-control-allow-credentials"), Some("true"));
+}
+
+#[tokio::test]
+async fn cors_vary_origin_sent_for_disallowed_origins_on_explicit_lists() {
+    let mut app = App::new();
+    app.middleware(cors().allow_origin("https://ok.com"));
+    app.get("/", |c: Context| async move { c.text("hi") });
+    let addr = spawn(app).await;
+
+    let denied = request(&addr, "GET", "/", b"", &[("Origin", "https://evil.com")]).await;
+    assert_eq!(denied.header("access-control-allow-origin"), None);
+    assert_eq!(denied.header("vary"), Some("Origin"));
+    let no_origin = request(&addr, "GET", "/", b"", &[]).await;
+    assert_eq!(no_origin.header("vary"), Some("Origin"));
+}
+
+#[tokio::test]
 async fn logger_middleware_smoke() {
     let mut app = App::new();
     app.middleware(logger());
