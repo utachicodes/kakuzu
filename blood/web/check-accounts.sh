@@ -14,16 +14,17 @@ start() {
 }
 bad=0
 is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: wanted '$3', got '$2'"; bad=1; fi; }
+# A live page never ends, so curl giving up on one (28) is fine. Anything else is not.
+ended() { [ "$1" = 28 ] || { echo "FAIL curl stopped with $1" >&2; return 1; }; }
 # post PATH TOKEN DATA... -> "status location"; the new cookie lands in $tmp/cookie
 post() {
   path=$1 token=$2; shift 2
-  # A live page never ends, so stop listening after a moment.
-  curl -sN --max-time "${WAIT:-10}" -o "$tmp/body" -D "$tmp/head" -H "Cookie: __Host-session=$token" -H "Sec-Fetch-Site: ${SITE:-same-origin}" "$@" "$base$path" || [ $? = 28 ]
+  curl -sN --max-time "${WAIT:-10}" -o "$tmp/body" -D "$tmp/head" -H "Cookie: __Host-session=$token" -H "Sec-Fetch-Site: ${SITE:-same-origin}" "$@" "$base$path" || ended $?
   tr -d '\r' < "$tmp/head" > "$tmp/h"
   sed -n 's/^[Ss]et-[Cc]ookie: __Host-session=\([^;]*\).*/\1/p' "$tmp/h" > "$tmp/cookie"
   echo "$(sed -n '1s/[^ ]* \([0-9]*\).*/\1/p' "$tmp/h") $(sed -n 's/^[Ll]ocation: //p' "$tmp/h")"
 }
-get() { curl -sN --max-time "${WAIT:-10}" -o "$tmp/body" -w '%{http_code}' -H "Cookie: __Host-session=$2" "$base$1" || [ $? = 28 ]; }
+get() { curl -sN --max-time "${WAIT:-10}" -o "$tmp/body" -w '%{http_code}' -H "Cookie: __Host-session=$2" "$base$1" || ended $?; }
 form() { echo "--data-urlencode email=$1 --data-urlencode password=$2"; }
 
 start
