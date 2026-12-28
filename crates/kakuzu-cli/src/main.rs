@@ -6,20 +6,69 @@ mod templates;
 use std::path::Path;
 use std::process::ExitCode;
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 const USAGE: &str = "\
 kakuzu - the Kakuzu CLI
 
 Usage:
-  kakuzu new <name> [--api | --fullstack] [--force]
-  kakuzu dev [--port <n>]
-  kakuzu build [--debug]
-  kakuzu help
+  kakuzu <command> [options]
 
 Commands:
-  new     Scaffold a new Kakuzu project (default template: fullstack)
-  dev     Build, run, and restart on file changes (see README of your
-          project; the app reads $PORT, default 3000)
-  build   Build a release binary and copy it plus assets/ to dist/
+  new     Scaffold a new Kakuzu project
+  dev     Build, run, and restart on file changes
+  build   Build a release binary into dist/
+
+Options:
+  -h, --help       Show this help
+  -V, --version    Show version
+
+Run 'kakuzu help <command>' for command details.
+";
+
+pub(crate) const NEW_USAGE: &str = "\
+Usage:
+  kakuzu new <name> [--api | --fullstack] [--force]
+
+Scaffold a new Kakuzu project in a new directory named <name>.
+Use '.' to scaffold into the current (empty) directory.
+
+Templates:
+  --fullstack   Pages, components, forms, and an API (default)
+  --api         JSON API only
+
+Options:
+  --force       Scaffold even if the target directory is not empty
+  -h, --help    Show this help
+";
+
+pub(crate) const DEV_USAGE: &str = "\
+Usage:
+  kakuzu dev [--port <n>]
+
+Build the current Cargo project, run its binary, and restart it when
+source files change. Run this inside a Kakuzu project (a directory
+with a Cargo.toml).
+
+Watches:
+  src/**/*.rs, Cargo.toml, Cargo.lock, build.rs
+
+Options:
+  --port <n>    Port to pass as $PORT to the app (default: 3000)
+  -h, --help    Show this help
+";
+
+pub(crate) const BUILD_USAGE: &str = "\
+Usage:
+  kakuzu build [--debug]
+
+Build the current Cargo project and copy the binary (and assets/, if
+present) into dist/. Run this inside a Kakuzu project.
+
+Options:
+  --debug       Build the debug profile instead of release
+  --release     Build the release profile (default)
+  -h, --help    Show this help
 ";
 
 fn main() -> ExitCode {
@@ -28,25 +77,47 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(msg) => {
             eprintln!("error: {msg}");
+            if !msg.contains("Usage:") {
+                eprintln!("Run 'kakuzu --help' for usage.");
+            }
             ExitCode::FAILURE
         }
     }
 }
 
 fn run(args: &[String]) -> Result<(), String> {
-    if matches!(args.get(1).map(|s| s.as_str()), Some("--help" | "-h")) {
-        print!("{USAGE}");
-        return Ok(());
-    }
     match args.first().map(|s| s.as_str()) {
         Some("new") => new::run(&args[1..]),
         Some("dev") => dev::run(&args[1..]),
         Some("build") => build::run(&args[1..]),
-        Some("help" | "--help" | "-h") | None => {
+        Some("help") => match args.get(1).map(|s| s.as_str()) {
+            Some("new") => {
+                print!("{NEW_USAGE}");
+                Ok(())
+            }
+            Some("dev") => {
+                print!("{DEV_USAGE}");
+                Ok(())
+            }
+            Some("build") => {
+                print!("{BUILD_USAGE}");
+                Ok(())
+            }
+            Some(other) => Err(format!("unknown command '{other}'")),
+            None => {
+                print!("{USAGE}");
+                Ok(())
+            }
+        },
+        Some("--help" | "-h") | None => {
             print!("{USAGE}");
             Ok(())
         }
-        Some(other) => Err(format!("unknown command '{other}'\n\n{USAGE}")),
+        Some("--version" | "-V") => {
+            println!("kakuzu {VERSION}");
+            Ok(())
+        }
+        Some(other) => Err(format!("unknown command '{other}'")),
     }
 }
 

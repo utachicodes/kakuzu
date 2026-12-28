@@ -12,6 +12,7 @@ pub struct Response {
   pub status: u16,
   pub content_type: str,
   pub body: str,
+  pub location: str,
 }
 
 pub struct Request {
@@ -25,19 +26,19 @@ pub fn request(move method: Method, move path: str, move body: str) -> Request {
 }
 
 pub fn text(move body: str) -> Response {
-  Response { status: 200, content_type: "text/plain; charset=utf-8", body: body }
+  Response { status: 200, content_type: "text/plain; charset=utf-8", body: body, location: "" }
 }
 
 pub fn html(move body: str) -> Response {
-  Response { status: 200, content_type: "text/html; charset=utf-8", body: body }
+  Response { status: 200, content_type: "text/html; charset=utf-8", body: body, location: "" }
 }
 
 pub fn json(move body: str) -> Response {
-  Response { status: 200, content_type: "application/json; charset=utf-8", body: body }
+  Response { status: 200, content_type: "application/json; charset=utf-8", body: body, location: "" }
 }
 
 pub fn not_found() -> Response {
-  Response { status: 404, content_type: "text/plain; charset=utf-8", body: "Not Found" }
+  Response { status: 404, content_type: "text/plain; charset=utf-8", body: "Not Found", location: "" }
 }
 
 pub fn html_page(move title: str, move body: str) -> str {
@@ -51,7 +52,23 @@ pub fn html_page(move title: str, move body: str) -> str {
 }
 
 pub fn method_not_allowed() -> Response {
-  Response { status: 405, content_type: "text/plain; charset=utf-8", body: "Method Not Allowed" }
+  Response { status: 405, content_type: "text/plain; charset=utf-8", body: "Method Not Allowed", location: "" }
+}
+
+pub fn redirect(move location: str) -> Response {
+  Response { status: 302, content_type: "text/plain; charset=utf-8", body: "Found", location: location }
+}
+
+pub fn redirect_permanent(move location: str) -> Response {
+  Response { status: 301, content_type: "text/plain; charset=utf-8", body: "Moved Permanently", location: location }
+}
+
+pub fn bad_request(move body: str) -> Response {
+  Response { status: 400, content_type: "text/plain; charset=utf-8", body: body, location: "" }
+}
+
+pub fn no_content() -> Response {
+  Response { status: 204, content_type: "text/plain; charset=utf-8", body: "", location: "" }
 }
 
 pub struct Route {
@@ -93,13 +110,14 @@ pub fn App.delete(mut a: App, pattern: str, handler: fn(move Request) -> Respons
 }
 
 pub fn App.dispatch(a: App, move req: Request) -> Response {
+  let req_path = path_only(req.path)
   loop (i: u64 = 0, found_path: bool = false) {
     if i >= a.routes.len() {
       if found_path { return method_not_allowed() }
       return not_found()
     }
     let r = a.routes.get(i) catch { _ => return not_found() };
-    if match_path(r.pattern, req.path) {
+    if match_path(r.pattern, req_path) {
       if method_eq(r.method, req.method) {
         let h = r.handler;
         return h(move req)
@@ -189,13 +207,89 @@ fn seg_end(s: str, start: u64) -> u64 {
   start
 }
 
+pub fn path_only(path: str) -> str {
+  let end = path_limit(path)
+  let out = std.bytes.Bytes.new()
+  loop (i: u64 = 0) {
+    if i >= end { break }
+    out.push_byte(path.byte(i))
+    continue(i + 1)
+  }
+  out.to_str() catch { _ => "" }
+}
+
+fn path_limit(s: str) -> u64 {
+  loop (i: u64 = 0) {
+    if i >= s.len() { return i }
+    let b = s.byte(i)
+    if b == 63 || b == 35 { return i }
+    continue(i + 1)
+  }
+  s.len()
+}
+
+fn seg_end_limit(s: str, start: u64, limit: u64) -> u64 {
+  loop (i: u64 = start) {
+    if i >= limit { return i }
+    if s.byte(i) == 47 { return i }
+    continue(i + 1)
+  }
+  start
+}
+
+pub fn query_param(path: str, name: str) -> str {
+  // Accept full path ("/search?q=hi&page=2") or bare query ("q=hi&page=2").
+  let qstart = loop (i: u64 = 0) {
+    if i >= path.len() { break 0 }
+    if path.byte(i) == 63 { break i + 1 }
+    continue(i + 1)
+  }
+  if qstart >= path.len() { return "" }
+  loop (i: u64 = qstart) {
+    if i > path.len() { return "" }
+    // match name at i
+    let name_ok = if i + name.len() > path.len() { false } else {
+      loop (j: u64 = 0) {
+        if j >= name.len() { break true }
+        if path.byte(i + j) != name.byte(j) { break false }
+        continue(j + 1)
+      }
+    }
+    let after = i + name.len()
+    if name_ok && after < path.len() && path.byte(after) == 61 {
+      let vstart = after + 1
+      let vend = loop (k: u64 = vstart) {
+        if k >= path.len() { break k }
+        let b = path.byte(k)
+        if b == 38 || b == 35 { break k }
+        continue(k + 1)
+      }
+      let slice = path[vstart..vend]
+      let out = std.bytes.Bytes.new()
+      out.push_str(slice)
+      return out.to_str() catch { _ => "" }
+    }
+    // advance to next '&'
+    let next = loop (k: u64 = i) {
+      if k >= path.len() { break k }
+      if path.byte(k) == 38 { break k + 1 }
+      if path.byte(k) == 35 { break path.len() }
+      continue(k + 1)
+    }
+    if next <= i { return "" }
+    continue(next)
+  }
+  ""
+}
+
 pub fn path_param(pattern: str, path: str, name: str) -> str {
+  let path_end = path_limit(path)
   loop (pi: u64 = 0, si: u64 = 0) {
     let p_done = pi >= pattern.len()
-    let s_done = si >= path.len()
+    let s_done = si >= path_end
     if p_done || s_done { return "" }
     let pend = seg_end(pattern, pi)
-    let send = seg_end(path, si)
+    let send = seg_end_limit(path, si, path_end)
     let pseg_len = pend - pi
     let sseg_len = send - si
     let param = pseg_len > 0 && pattern.byte(pi) == 58
@@ -211,11 +305,14 @@ pub fn path_param(pattern: str, path: str, name: str) -> str {
         }
       }
       if same {
-        return path[si..send]
+        let slice = path[si..send]
+        let out = std.bytes.Bytes.new()
+        out.push_str(slice)
+        return out.to_str() catch { _ => "" }
       }
     }
     let next_p = if pend < pattern.len() { pend + 1 } else { pend }
-    let next_s = if send < path.len() { send + 1 } else { send }
+    let next_s = if send < path_end { send + 1 } else { send }
     if next_p == pend && next_s == send { return "" }
     continue(next_p, next_s)
   }
@@ -223,14 +320,15 @@ pub fn path_param(pattern: str, path: str, name: str) -> str {
 }
 
 pub fn match_path(pattern: str, path: str) -> bool {
+  let path_end = path_limit(path)
   loop (pi: u64 = 0, si: u64 = 0) {
     let p_done = pi >= pattern.len()
-    let s_done = si >= path.len()
+    let s_done = si >= path_end
     if p_done && s_done { return true }
     if p_done || s_done { return false }
 
     let pend = seg_end(pattern, pi)
-    let send = seg_end(path, si)
+    let send = seg_end_limit(path, si, path_end)
 
     let pseg_len = pend - pi
     let sseg_len = send - si
@@ -247,9 +345,8 @@ pub fn match_path(pattern: str, path: str) -> bool {
     }
 
     let next_p = if pend < pattern.len() { pend + 1 } else { pend }
-    let next_s = if send < path.len() { send + 1 } else { send }
+    let next_s = if send < path_end { send + 1 } else { send }
     continue(next_p, next_s)
   }
   false
 }
-

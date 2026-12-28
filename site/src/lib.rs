@@ -822,28 +822,29 @@ const FIRST_ISLAND: &str = r##"app.get("/", |c: Context| async move {
 
 pub fn getting_started_page() -> Element {
     html! {
-        <Layout title="Getting started - Kakuzu" description="Install Kakuzu from source, run an example, add routes, render pages, use islands, and build a release binary.">
+        <Layout title="Getting started - Kakuzu" description="Install the Kakuzu CLI from source, scaffold an app, add routes and pages, use islands, and build a release binary.">
             <Container>
                 { site_nav("/getting-started") }
                 <main id="main-content">
                 <div class="page-head">
                     <span class="section-label">{ "Get started" }</span>
                     <h1>{ "From zero to a running app." }</h1>
-                    <p>{ "Kakuzu is alpha and not on crates.io yet. Clone the repo, run an example, then build a small app with routes, pages, and islands." }</p>
+                    <p>{ "Kakuzu is alpha and not on crates.io yet. Install the CLI from source, scaffold an app, then build with routes, pages, and islands." }</p>
                 </div>
 
-                <section class="prose-section" aria-labelledby="gs-run">
-                    <h2 id="gs-run">{ "1. Run an example" }</h2>
-                    <p>{ "Clone the repo and start the smallest example." }</p>
-                    <pre>{ "git clone https://github.com/utachicodes/kakuzu\ncd kakuzu\ncargo run --example hello" }</pre>
-                    <p>{ "Then call it from another terminal:" }</p>
-                    <pre>{ "curl http://localhost:3000/users/42\ncurl -X POST -H 'Content-Type: application/json' \\\n  -d '{\"name\":\"ada\"}' http://localhost:3000/users" }</pre>
+                <section class="prose-section" aria-labelledby="gs-install">
+                    <h2 id="gs-install">{ "1. Install the CLI (from source)" }</h2>
+                    <p>{ "You need Rust 1.88+. Clone the repo and install the " }<code>{ "kakuzu" }</code>{ " binary:" }</p>
+                    <pre>{ "git clone https://github.com/utachicodes/kakuzu.git\ncd kakuzu\ncargo install --path crates/kakuzu-cli" }</pre>
+                    <p>{ "Confirm the install:" }</p>
+                    <pre>{ "kakuzu --version\nkakuzu --help" }</pre>
                 </section>
 
                 <section class="prose-section" aria-labelledby="gs-scaffold">
                     <h2 id="gs-scaffold">{ "2. Scaffold a project" }</h2>
-                    <p>{ "Use the CLI to generate an API or a fullstack app." }</p>
-                    <pre>{ "cargo run -p kakuzu-cli -- new my-app --api\ncargo run -p kakuzu-cli -- new my-site\ncd my-app && cargo run" }</pre>
+                    <p>{ "Create a new app (fullstack by default), then run it:" }</p>
+                    <pre>{ "kakuzu new my-app\ncd my-app\nkakuzu dev" }</pre>
+                    <p>{ "Open " }<code>{ "http://localhost:3000" }</code>{ ". For a JSON-only API, use " }<code>{ "kakuzu new my-api --api" }</code>{ "." }</p>
                 </section>
 
                 <section class="prose-section" aria-labelledby="gs-route">

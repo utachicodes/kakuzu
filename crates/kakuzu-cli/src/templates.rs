@@ -29,7 +29,7 @@ pub fn readme(name: &str, template: Template) -> String {
         Template::Fullstack => "a fullstack app (pages, components, forms, and an API)",
     };
     format!(
-        "# {name}\n\nA Kakuzu app: {kind}, in one Rust binary.\n\n## Run\n\n```sh\ncargo run\n```\n\nListens on `$PORT` (default 3000).\n\n## Dev loop\n\nFrom an environment with the Kakuzu repo checked out:\n\n```sh\nkakuzu dev\n```\n\nRebuilds and restarts on file changes.\n"
+        "# {name}\n\nA Kakuzu app: {kind}, in one Rust binary.\n\n## Run\n\n```sh\ncargo run\n```\n\nListens on `$PORT` (default 3000).\n\n## Dev loop\n\nWith the Kakuzu CLI installed (`kakuzu --version`):\n\n```sh\nkakuzu dev\n```\n\nRebuilds and restarts on file changes.\n\n## Build\n\n```sh\nkakuzu build\n./dist/{name}\n```\n"
     )
 }
 

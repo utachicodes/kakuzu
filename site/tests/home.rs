@@ -125,7 +125,16 @@ async fn getting_started_page_renders() {
         "{}",
         &body[..200]
     );
-    assert!(body.contains("cargo run --example hello"), "steps missing");
+    // Source install is the documented alpha path.
+    assert!(
+        body.contains("cargo install --path crates/kakuzu-cli"),
+        "source install command missing"
+    );
+    assert!(
+        body.contains("kakuzu --version"),
+        "install confirmation missing"
+    );
+    assert!(body.contains("kakuzu new my-app"), "scaffold step missing");
     assert!(body.contains("kakuzu dev"), "dev loop step missing");
     assert!(
         body.contains("app.listen(3000)"),

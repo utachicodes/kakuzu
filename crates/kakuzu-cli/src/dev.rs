@@ -13,15 +13,22 @@ pub fn run(args: &[String]) -> Result<(), String> {
             "--port" => {
                 let value = args
                     .get(i + 1)
-                    .ok_or_else(|| "--port needs a value".to_string())?;
-                port = Some(
-                    value
-                        .parse()
-                        .map_err(|_| format!("invalid port '{value}'"))?,
-                );
+                    .ok_or_else(|| "--port needs a value, for example: --port 3000".to_string())?;
+                port = Some(value.parse().map_err(|_| {
+                    format!("invalid port '{value}' (expected a number like 3000)")
+                })?);
                 i += 2;
             }
-            other => return Err(format!("unknown argument '{other}' for kakuzu dev")),
+            "--help" | "-h" => {
+                print!("{}", crate::DEV_USAGE);
+                return Ok(());
+            }
+            other => {
+                return Err(format!(
+                    "unknown argument '{other}' for 'kakuzu dev'\n\n{}",
+                    crate::DEV_USAGE
+                ));
+            }
         }
     }
 
