@@ -342,6 +342,35 @@ async fn cookies_round_trip() {
 }
 
 #[tokio::test]
+async fn cookie_attribute_injection_is_rejected() {
+    let mut app = App::new();
+    app.get("/pref", |c: Context| async move {
+        let theme = c.query_str("theme")?.to_string();
+        c.text("ok").cookie(Cookie::new("theme", theme))
+    });
+    let addr = spawn(app).await;
+
+    let fine = request(&addr, "GET", "/pref?theme=dark", b"", &[]).await;
+    assert_eq!(fine.status, 200);
+    assert!(
+        fine.header("set-cookie")
+            .unwrap()
+            .starts_with("theme=dark;")
+    );
+
+    let evil = request(
+        &addr,
+        "GET",
+        "/pref?theme=x%3B%20Domain%3Devil.example",
+        b"",
+        &[],
+    )
+    .await;
+    assert_eq!(evil.status, 500);
+    assert_eq!(evil.header("set-cookie"), None);
+}
+
+#[tokio::test]
 async fn json_body_without_content_type_is_lenient() {
     #[derive(serde::Deserialize)]
     struct In {

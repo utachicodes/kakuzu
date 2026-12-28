@@ -4,6 +4,16 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Security
+
+- Cookies: `Response::cookie` now validates the cookie before emitting
+  `Set-Cookie` (#67). A `;`, space, `,`, `"` or control character in the
+  value, a non-token name, a `;` in the path, a bad domain, or
+  `SameSite=None` without `Secure` fails the response with an internal
+  error (500) instead of letting user-controlled text inject attributes.
+  New `Cookie::validate()` exposes the same check; `to_header_value()` is
+  unchanged and does not validate.
+
 ### CI
 
 - Auto-tag workflow: when the workspace version on `main` is not tagged yet,
