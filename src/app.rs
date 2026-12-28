@@ -155,6 +155,15 @@ impl App {
         self
     }
 
+    /// Install a plugin.
+    ///
+    /// A plugin registers routes, middleware, or state at configuration time.
+    /// See [`Plugin`](crate::Plugin).
+    pub fn plugin<P: crate::plugin::Plugin>(&mut self, plugin: P) -> Result<&mut Self> {
+        plugin.install(self)?;
+        Ok(self)
+    }
+
     /// Mount a Router under a prefix, e.g. `app.route("/api", api)`.
     pub fn route(&mut self, prefix: &str, router: Router) -> &mut Self {
         for mut entry in router.into_prefixed(prefix) {
