@@ -31,6 +31,8 @@ pub struct Response {
 #[derive(Debug)]
 pub(crate) enum ResponseBody {
     Bytes(Bytes),
+    /// A file streamed from disk in bounded chunks (`static_files`).
+    File(crate::static_file::FileBody),
     #[cfg(feature = "sse")]
     Stream(tokio_stream::wrappers::ReceiverStream<std::result::Result<Bytes, Error>>),
 }
@@ -175,6 +177,12 @@ impl Response {
         self
     }
 
+    /// Stream a file body (internal; used by `static_files`).
+    pub(crate) fn body_file(mut self, body: crate::static_file::FileBody) -> Self {
+        self.body = ResponseBody::File(body);
+        self
+    }
+
     /// Response headers.
     pub fn headers(&self) -> &HeaderMap {
         &self.headers
@@ -189,6 +197,7 @@ impl Response {
     pub fn body(&self) -> Option<&Bytes> {
         match &self.body {
             ResponseBody::Bytes(b) => Some(b),
+            ResponseBody::File(_) => None,
             #[cfg(feature = "sse")]
             ResponseBody::Stream(_) => None,
         }
@@ -371,6 +380,7 @@ mod tests {
         assert_eq!(headers[http::header::CONTENT_TYPE], "application/json");
         match body {
             ResponseBody::Bytes(b) => assert_eq!(b, r#"{"a":1}"#),
+            ResponseBody::File(_) => panic!("expected buffered body"),
             #[cfg(feature = "sse")]
             ResponseBody::Stream(_) => panic!("expected buffered body"),
         }
@@ -397,6 +407,7 @@ mod tests {
                 assert_eq!(b, PAGE);
                 assert_eq!(b.as_ptr(), PAGE.as_ptr());
             }
+            ResponseBody::File(_) => panic!("expected buffered body"),
             #[cfg(feature = "sse")]
             ResponseBody::Stream(_) => panic!("expected buffered body"),
         }

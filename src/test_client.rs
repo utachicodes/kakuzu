@@ -103,6 +103,7 @@ impl<'a> TestRequestBuilder<'a> {
                 headers,
                 body: match body {
                     ResponseBody::Bytes(b) => b,
+                    ResponseBody::File(_) => Bytes::new(),
                     #[cfg(feature = "sse")]
                     ResponseBody::Stream(_) => Bytes::new(),
                 },
@@ -125,6 +126,13 @@ impl<'a> TestRequestBuilder<'a> {
         };
         let body = match body {
             ResponseBody::Bytes(b) => b,
+            ResponseBody::File(file) => {
+                use http_body_util::BodyExt;
+                match file.collect().await {
+                    Ok(c) => c.to_bytes(),
+                    Err(never) => match never {},
+                }
+            }
             #[cfg(feature = "sse")]
             ResponseBody::Stream(rx) => {
                 use futures_util::StreamExt;

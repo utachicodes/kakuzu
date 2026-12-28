@@ -164,6 +164,20 @@ pub(crate) fn to_http_response(
                 Full::new(bytes).boxed()
             }
         }
+        ResponseBody::File(file) => {
+            if is_head {
+                // The handler set Content-Length; fall back to the file length.
+                if !headers.contains_key(http::header::CONTENT_LENGTH) {
+                    headers.insert(
+                        http::header::CONTENT_LENGTH,
+                        http::HeaderValue::from(file.len()),
+                    );
+                }
+                Full::new(Bytes::new()).boxed()
+            } else {
+                BodyExt::boxed(file)
+            }
+        }
         #[cfg(feature = "sse")]
         ResponseBody::Stream(rx) => {
             if is_head {
