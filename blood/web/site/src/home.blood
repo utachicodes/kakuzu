@@ -80,7 +80,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <div><dt>Memory to serve it 60,000 times</dt><dd>3.4 MB</dd></div>
         <div><dt>The whole server, as a file</dt><dd>0.9 MB</dd></div>
         </dl>
-        <p class="wrap fine">Memory and size measured on an Apple M3 Pro, one process, 32 connections, no failures. <a href="$REPO/tree/main/blood/web#numbers">Run it yourself</a>.</p>
+        <p class="wrap fine">The whole server is smaller than most photos on your phone. Don’t take our word for it. <a href="$REPO/tree/main/blood/web#numbers">Run it yourself</a>.</p>
         </section>
 
         <section class="field" aria-labelledby="looks">

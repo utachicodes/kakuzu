@@ -50,7 +50,7 @@ pub fn race() -> kakuzu.Html {
         $lanes
         </tbody>
         </table>
-        <p class="fine">One heading and one paragraph, one process each, 32 connections, Apple M3 Pro. Astro and SvelteKit run their official Node servers. A real app waits on its database, so expect a smaller gap there. <a href="$REPO/tree/main/bench/frameworks#servers">Method and raw numbers</a>.</p>
+        <p class="fine">The page is one heading and one paragraph. A real app also waits on its database, so expect a smaller gap there. <a href="$REPO/tree/main/bench/frameworks#servers">Method and raw numbers</a>.</p>
         </div>
         </section>
         """

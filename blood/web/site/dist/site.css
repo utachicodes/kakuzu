@@ -195,7 +195,8 @@ details p { padding-bottom: 1rem }
 
 .foot { position: relative; padding-block: 6rem; background: linear-gradient(var(--pine), #04110f 70%) }
 .foot-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 4rem 5rem; align-items: center }
-.foot-line { font: 800 clamp(1.6rem, 3.4vw, 2.6rem)/1.1 var(--display); max-width: 24ch; margin-bottom: 1.25rem }
+.foot-line { font: 850 clamp(3.4rem, 8vw, 6.75rem)/.92 var(--display); letter-spacing: -.02em; margin-bottom: 2rem; text-shadow: 0 0 3rem #1dff8059 }
+.foot-line + p { margin-bottom: .75rem }
 /* the eyes: they open as the footer scrolls in, look around, and blink */
 .eyes { display: block; width: min(100%, 30rem); margin-inline: auto; overflow: visible }
 .eyes g { transform-box: view-box; transform-origin: 50% 50% }
