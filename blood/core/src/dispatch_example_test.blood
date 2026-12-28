@@ -1,0 +1,67 @@
+fn show_user(move req: Request) -> Response {
+  let id = path_param("/users/:id", req.path, "id")
+  if seg_eq(id, "") { return not_found() }
+  html(html_page("User", id))
+}
+
+fn search_handler(move req: Request) -> Response {
+  let q = query_param(req.path, "q")
+  if seg_eq(q, "") { return bad_request("missing q") }
+  text(q)
+}
+
+fn go_home(_req: Request) -> Response {
+  redirect("/")
+}
+
+fn ok_home(_req: Request) -> Response {
+  text("home")
+}
+
+fn created_user(_req: Request) -> Response {
+  Response { status: 201, content_type: "text/plain; charset=utf-8", body: "created", location: "" }
+}
+
+test "dispatch path param helper usage" {
+  let a = app();
+  a.get("/users/:id", { move req => show_user(req) });
+  let r = a.dispatch(request(Method.Get, "/users/99", ""));
+  assert r.status == 200
+  let expected = html_page("User", "99")
+  assert seg_eq(r.body, expected) == true
+}
+
+test "dispatch query param helper usage" {
+  let a = app();
+  a.get("/search", { move req => search_handler(req) });
+  let ok = a.dispatch(request(Method.Get, "/search?q=blood", ""));
+  assert ok.status == 200
+  assert seg_eq(ok.body, "blood") == true
+  let bad = a.dispatch(request(Method.Get, "/search", ""));
+  assert bad.status == 400
+}
+
+test "dispatch redirect helper" {
+  let a = app();
+  a.get("/old", { move req => go_home(req) });
+  let r = a.dispatch(request(Method.Get, "/old", ""));
+  assert r.status == 302
+  assert seg_eq(r.location, "/") == true
+}
+
+test "dispatch multiple routes picks correct one" {
+  let a = app();
+  a.get("/", { move req => ok_home(req) });
+  a.get("/users/:id", { move req => show_user(req) });
+  a.post("/users", { move req => created_user(req) });
+  let r1 = a.dispatch(request(Method.Get, "/", ""));
+  assert r1.status == 200
+  let r2 = a.dispatch(request(Method.Get, "/users/7", ""));
+  assert r2.status == 200
+  let r3 = a.dispatch(request(Method.Post, "/users", ""));
+  assert r3.status == 201
+  let r4 = a.dispatch(request(Method.Delete, "/users/7", ""));
+  assert r4.status == 405
+  let r5 = a.dispatch(request(Method.Get, "/nope", ""));
+  assert r5.status == 404
+}

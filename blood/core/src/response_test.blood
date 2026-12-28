@@ -1,0 +1,31 @@
+test "redirect helper sets status and location" {
+  let r = redirect("/login")
+  assert r.status == 302
+  assert seg_eq(r.location, "/login") == true
+  assert seg_eq(r.body, "Found") == true
+}
+
+test "redirect_permanent sets 301" {
+  let r = redirect_permanent("/new-home")
+  assert r.status == 301
+  assert seg_eq(r.location, "/new-home") == true
+}
+
+test "json helper sets content type" {
+  let r = json("{\"ok\":true}")
+  assert r.status == 200
+  assert seg_eq(r.content_type, "application/json; charset=utf-8") == true
+  assert seg_eq(r.body, "{\"ok\":true}") == true
+}
+
+test "no_content helper" {
+  let r = no_content()
+  assert r.status == 204
+  assert seg_eq(r.body, "") == true
+}
+
+test "bad_request helper" {
+  let r = bad_request("missing name")
+  assert r.status == 400
+  assert seg_eq(r.body, "missing name") == true
+}
