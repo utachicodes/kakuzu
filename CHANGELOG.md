@@ -4,6 +4,20 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Security
+
+- Server read timeouts and a connection cap (#71). `App::listen`/`serve`
+  now disconnect a client that takes more than 30 seconds to send its
+  request head (this also bounds an idle keep-alive wait and a socket that
+  never sends a byte), answer 408 when a request body is not fully received
+  within 30 seconds (a deadline on the whole body, so trickled bytes do not
+  extend it), cap open connections at 10,000 (excess clients wait in the OS
+  accept queue), and back off exponentially instead of spinning when
+  `accept` fails with EMFILE and similar. HTTP/2 connections get keep-alive
+  pings. Tunable with `App::header_read_timeout`, `App::read_timeout` and
+  `App::max_connections`. Finished connection tasks are now reaped as they
+  end instead of accumulating until shutdown.
+
 ### CI
 
 - Auto-tag workflow: when the workspace version on `main` is not tagged yet,
