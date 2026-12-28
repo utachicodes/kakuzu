@@ -92,6 +92,18 @@ No releases yet. Features below are on `main`, unpublished.
   symlink target resolves to one, falls through to normal routing.
   New `StaticFiles::dotfiles(true)` opts back in (e.g. `.well-known/`).
 
+### Performance
+
+- `static_files` streams files from disk in 64 KiB chunks instead of
+  reading them whole into memory (#76), and adds a weak `ETag`
+  (length + mtime) and `Last-Modified`, `304 Not Modified` for
+  `If-None-Match` / `If-Modified-Since`, `Accept-Ranges: bytes`, and
+  single-range `Range` requests (`206`, `416` with `Content-Range:
+  bytes */len`; `If-Range` honored for HTTP dates). Multi-range and
+  malformed `Range` headers are ignored (full `200`). No public API
+  change. Precompressed `.br`/`.gz` siblings are not part of this
+  change.
+
 ### Performance (#60 hotspot 3)
 
 - Single-pass response assembly: the `Response` header map is moved

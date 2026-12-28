@@ -10,6 +10,7 @@ use crate::error::{Error, Result};
 use crate::handler::Middleware;
 use crate::next::Next;
 use crate::response::Response;
+use crate::static_file as sf;
 
 /// Request logger middleware. Dependency-free: one line per request
 /// to stdout via `println!`.
@@ -258,6 +259,13 @@ impl Middleware for Cors {
 
 /// Static file middleware. Serves files from a directory.
 ///
+/// Files are streamed from disk in bounded chunks, never buffered whole.
+/// Responses carry a weak `ETag` and `Last-Modified`; `If-None-Match` /
+/// `If-Modified-Since` get `304 Not Modified`, and a single
+/// `Range: bytes=...` gets `206 Partial Content` (or `416`). Multi-range
+/// and malformed `Range` headers are ignored and the whole file is sent.
+/// Hidden paths are not served unless [`StaticFiles::dotfiles`] is set.
+///
 /// ```rust,no_run
 /// use kakuzu::prelude::*;
 /// # fn app() {
@@ -375,19 +383,91 @@ impl Middleware for StaticFiles {
                 return next.run(c).await;
             }
 
-            let bytes = match tokio::fs::read(&canon).await {
-                Ok(b) => b,
+            let mut file = match tokio::fs::File::open(&canon).await {
+                Ok(f) => f,
                 Err(_) => return next.run(c).await,
             };
-            let mut res = Response::new()
-                .status_u16(200)
+            let meta = match file.metadata().await {
+                Ok(m) if m.is_file() => m,
+                _ => return next.run(c).await,
+            };
+            let len = meta.len();
+            let mtime = meta.modified().ok();
+            let etag = mtime.map(|m| sf::etag(len, m));
+            let last_modified = mtime.map(sf::unix_secs);
+
+            let mut res = Response::new().header(
+                "cache-control",
+                format!("public, max-age={cache_max_age_secs}"),
+            );
+            if let Some(e) = &etag {
+                res = res.header("etag", e);
+            }
+            if let Some(t) = last_modified {
+                res = res.header("last-modified", sf::http_date(t));
+            }
+
+            // Conditional request: If-None-Match wins over If-Modified-Since.
+            let not_modified = if let Some(inm) = c.header("if-none-match") {
+                etag.as_deref()
+                    .is_some_and(|e| sf::if_none_match_hit(inm, e))
+            } else if let Some(ims) = c.header("if-modified-since") {
+                match (sf::parse_http_date(ims), last_modified) {
+                    (Some(since), Some(lm)) => lm <= since,
+                    _ => false,
+                }
+            } else {
+                false
+            };
+            if not_modified {
+                return res.status_u16(304).resolve();
+            }
+
+            res = res
                 .content_type(mime_for(&canon))
-                .header(
-                    "cache-control",
-                    format!("public, max-age={cache_max_age_secs}"),
-                );
-            res = res.body_bytes(bytes::Bytes::from(bytes));
-            res.resolve()
+                .header("accept-ranges", "bytes");
+
+            // Single-range requests (GET only). If-Range is honored only
+            // for an HTTP date equal to Last-Modified: our ETag is weak,
+            // and If-Range needs a strong comparison.
+            let is_get = c.method() == http::Method::GET;
+            let if_range_ok = match c.header("if-range") {
+                None => true,
+                Some(v) => matches!(
+                    (sf::parse_http_date(v), last_modified),
+                    (Some(a), Some(b)) if a == b
+                ),
+            };
+            let outcome = match c.header("range") {
+                Some(r) if is_get && if_range_ok => sf::parse_range(r, len),
+                _ => sf::RangeOutcome::Full,
+            };
+            match outcome {
+                sf::RangeOutcome::Unsatisfiable => res
+                    .status_u16(416)
+                    .header("content-range", format!("bytes */{len}"))
+                    .header("content-length", "0")
+                    .resolve(),
+                sf::RangeOutcome::Partial(start, end) => {
+                    if tokio::io::AsyncSeekExt::seek(&mut file, std::io::SeekFrom::Start(start))
+                        .await
+                        .is_err()
+                    {
+                        return next.run(c).await;
+                    }
+                    let n = end - start + 1;
+                    res.status_u16(206)
+                        .header("content-range", format!("bytes {start}-{end}/{len}"))
+                        .header("content-length", n.to_string())
+                        .body_file(sf::FileBody::new(file, n))
+                        .resolve()
+                }
+                sf::RangeOutcome::Full => res
+                    .status_u16(200)
+                    .header("content-length", len.to_string())
+                    .body_file(sf::FileBody::new(file, len))
+                    .resolve(),
+            }
         })
     }
 }

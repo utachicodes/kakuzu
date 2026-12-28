@@ -25,6 +25,7 @@ mod routing;
 mod server;
 #[cfg(feature = "sse")]
 mod sse;
+mod static_file;
 mod test_client;
 #[cfg(feature = "tower-compat")]
 mod tower_compat;
