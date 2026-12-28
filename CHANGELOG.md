@@ -8,7 +8,21 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 - Auto-tag workflow: when the workspace version on `main` is not tagged yet,
   run fmt/clippy/test/docs checks (stable + MSRV) then push the matching `v*` tag
-  to trigger the release workflow.
+  for the release workflow.
+- Fixed: the release workflow never ran for automatic tags, because
+  GitHub starts no workflow for a tag pushed with `GITHUB_TOKEN`.
+  Publishing is now a manual dispatch from `main` naming the tag
+  (`gh workflow run release.yml -f tag=vX.Y.Z -f dry_run=false`).
+  The tagged commit must be on `main`, and auto-tag only tags `main`.
+- Fixed: doubled word in the LICENSE text.
+- Dry runs now verify `kakuzu` and `kakuzu-macros` together, so they
+  pass before the first release.
+- Package metadata: `LICENSE`, README and repository links for
+  `kakuzu-macros`; docs.rs builds `kakuzu` with all features.
+- Fixed: the MSRV 1.88 build failed on a fresh dependency resolve. The
+  workspace now uses resolver 3 (prefers `rust-version`-compatible
+  releases), with extra dev-only version caps for the benchmark's
+  Actix-web tree.
 
 No releases yet. Features below are on `main`, unpublished.
 
@@ -87,6 +101,5 @@ Outstanding:
 - `.github/workflows/release.yml`: `v*` tag pushes verify the tag
   against the Cargo.toml versions, re-run the CI gates (stable +
   MSRV 1.88), and publish `kakuzu-macros` then `kakuzu` to crates.io;
-  manual dispatches default to `cargo publish --dry-run`. Real
-  publishing needs the maintainer-managed `CARGO_REGISTRY_TOKEN`
+  manual dispatches default to a dry run. Real publishing needs the maintainer-managed `CARGO_REGISTRY_TOKEN`
   secret — see `docs/release.md`.
