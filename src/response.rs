@@ -150,7 +150,14 @@ impl Response {
     }
 
     /// Append a `Set-Cookie` header. Multiple cookies per response work.
+    ///
+    /// The cookie is checked with [`Cookie::validate`](crate::Cookie::validate)
+    /// first. An invalid cookie (for example a `;` in the value) fails the
+    /// response with a 500 instead of emitting the header.
     pub fn cookie(mut self, cookie: crate::cookie::Cookie) -> Self {
+        if let Err(e) = cookie.validate() {
+            return self.fail(e);
+        }
         match HeaderValue::try_from(cookie.to_header_value()) {
             Ok(v) => {
                 self.headers.append(http::header::SET_COOKIE, v);
