@@ -55,7 +55,7 @@ pub use test_client::{TestRequestBuilder, TestResponse};
 pub use tower_compat::TowerService;
 pub use validation::Validate;
 #[cfg(feature = "ws")]
-pub use ws::{WebSocket, WsMessage};
+pub use ws::{WebSocket, WebSocketOptions, WsMessage};
 
 /// Build an `Element` tree from JSX-like markup.
 ///
@@ -85,5 +85,5 @@ pub mod prelude {
         TextareaProps, Validate, cors, default_stylesheet, islands_script, logger, static_files,
     };
     #[cfg(feature = "ws")]
-    pub use super::{WebSocket, WsMessage};
+    pub use super::{WebSocket, WebSocketOptions, WsMessage};
 }

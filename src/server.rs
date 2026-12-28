@@ -291,6 +291,12 @@ pub(crate) async fn dispatch(built: &Built, parts: RequestData) -> Result<Respon
         }
     };
 
-    let ctx = Context::new(parts, params, built.state.clone(), route_pattern);
+    let ctx = Context::new(
+        parts,
+        params,
+        built.state.clone(),
+        route_pattern,
+        built.body_limit,
+    );
     run_at(chain, 0, endpoint, ctx).await
 }

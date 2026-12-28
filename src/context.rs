@@ -35,6 +35,8 @@ pub struct Context {
     route_pattern: String,
     #[allow(dead_code)] // read only by the ws feature
     pub(crate) upgrade: std::sync::Mutex<Option<hyper::upgrade::OnUpgrade>>,
+    #[allow(dead_code)] // read only by the ws feature
+    pub(crate) body_limit: usize,
 }
 
 /// Wire-level request data before routing fills in params and state.
@@ -54,6 +56,7 @@ impl Context {
         params: Vec<(String, String)>,
         state: Option<Arc<dyn Any + Send + Sync>>,
         route_pattern: String,
+        body_limit: usize,
     ) -> Self {
         let RequestData {
             method,
@@ -93,6 +96,7 @@ impl Context {
             state,
             route_pattern,
             upgrade: std::sync::Mutex::new(upgrade),
+            body_limit,
         }
     }
 
@@ -425,6 +429,7 @@ mod tests {
             params,
             None,
             "/users/:id".to_string(),
+            1024 * 1024,
         )
     }
 

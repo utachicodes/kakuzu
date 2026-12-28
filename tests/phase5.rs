@@ -209,3 +209,285 @@ async fn counter_island_and_script_route() {
         "script missing island wiring"
     );
 }
+
+fn ws_request(addr: &str, extra: &str) -> String {
+    format!(
+        "GET /ws HTTP/1.1\r\nHost: {addr}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n{extra}\r\n"
+    )
+}
+
+async fn ws_status(addr: &str, req: String) -> String {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut buf = vec![0u8; 1024];
+    let n = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut buf))
+        .await
+        .expect("timed out")
+        .unwrap();
+    String::from_utf8_lossy(&buf[..n]).into_owned()
+}
+
+fn origin_app() -> App {
+    let mut app = App::new();
+    app.get("/ws", |c: Context| async move {
+        c.web_socket_with(
+            WebSocketOptions::new().allowed_origins(["https://app.example.com"]),
+            |_ws: WebSocket| async move {},
+        )
+    });
+    app
+}
+
+#[tokio::test]
+async fn websocket_rejects_bad_handshake_headers() {
+    let addr = spawn(origin_app()).await;
+    // Missing Sec-WebSocket-Version -> 426 advertising version 13.
+    let res = ws_status(&addr, ws_request(&addr, "")).await;
+    assert!(res.starts_with("HTTP/1.1 426"), "{res}");
+    assert!(
+        res.to_lowercase().contains("sec-websocket-version: 13"),
+        "{res}"
+    );
+    // Missing Upgrade/Connection -> 400.
+    let plain = format!(
+        "GET /ws HTTP/1.1\r\nHost: {addr}\r\nSec-WebSocket-Key: abc\r\n\
+         Sec-WebSocket-Version: 13\r\nConnection: close\r\n\r\n"
+    );
+    let res = ws_status(&addr, plain).await;
+    assert!(res.starts_with("HTTP/1.1 400"), "{res}");
+}
+
+#[tokio::test]
+async fn websocket_origin_allow_list() {
+    let addr = spawn(origin_app()).await;
+    let ok = "Sec-WebSocket-Version: 13\r\n";
+    let res = ws_status(
+        &addr,
+        ws_request(&addr, &format!("{ok}Origin: https://evil.example\r\n")),
+    )
+    .await;
+    assert!(res.starts_with("HTTP/1.1 403"), "{res}");
+    let res = ws_status(
+        &addr,
+        ws_request(&addr, &format!("{ok}Origin: https://app.example.com\r\n")),
+    )
+    .await;
+    assert!(res.starts_with("HTTP/1.1 101"), "{res}");
+    // No Origin header (non-browser client) is allowed.
+    let res = ws_status(&addr, ws_request(&addr, ok)).await;
+    assert!(res.starts_with("HTTP/1.1 101"), "{res}");
+}
+
+#[tokio::test]
+async fn websocket_message_limit_follows_body_limit() {
+    let mut app = App::new().body_limit(1024);
+    app.get("/ws", |c: Context| async move {
+        c.web_socket(|mut ws: WebSocket| async move {
+            while let Some(Ok(msg)) = ws.recv().await {
+                if ws.send(msg).await.is_err() {
+                    break;
+                }
+            }
+        })
+    });
+    let addr = spawn(app).await;
+    let (mut client, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws"))
+        .await
+        .unwrap();
+    client
+        .send(tokio_tungstenite::tungstenite::Message::Binary(
+            vec![1u8; 512].into(),
+        ))
+        .await
+        .unwrap();
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(5), client.next())
+        .await
+        .expect("recv timed out")
+        .expect("stream ended")
+        .unwrap();
+    assert!(matches!(reply, tokio_tungstenite::tungstenite::Message::Binary(b) if b.len() == 512));
+    // Over the limit: the server drops the connection instead of echoing.
+    let _ = client
+        .send(tokio_tungstenite::tungstenite::Message::Binary(
+            vec![2u8; 4096].into(),
+        ))
+        .await;
+    let next = tokio::time::timeout(std::time::Duration::from_secs(5), client.next())
+        .await
+        .expect("recv timed out");
+    assert!(
+        !matches!(
+            next,
+            Some(Ok(tokio_tungstenite::tungstenite::Message::Binary(_)))
+        ),
+        "oversize message was echoed: {next:?}"
+    );
+}
+
+async fn ws_handshake_raw(addr: &str, extra: &str) -> tokio::net::TcpStream {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let req = ws_request(addr, &format!("Sec-WebSocket-Version: 13\r\n{extra}"));
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut buf = vec![0u8; 1024];
+    let n = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut buf))
+        .await
+        .expect("handshake timed out")
+        .unwrap();
+    let res = String::from_utf8_lossy(&buf[..n]).into_owned();
+    assert!(res.starts_with("HTTP/1.1 101"), "handshake failed: {res}");
+    stream
+}
+
+fn masked_client_frame(opcode: u8, payload: &[u8], fin: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    let b0 = (if fin { 0x80 } else { 0x00 }) | (opcode & 0x0f);
+    out.push(b0);
+    let mask_bit = 0x80u8;
+    let len = payload.len();
+    if len < 126 {
+        out.push(mask_bit | (len as u8));
+    } else if len <= u16::MAX as usize {
+        out.push(mask_bit | 126);
+        out.extend_from_slice(&(len as u16).to_be_bytes());
+    } else {
+        out.push(mask_bit | 127);
+        out.extend_from_slice(&(len as u64).to_be_bytes());
+    }
+    let mask = [0x11u8, 0x22, 0x33, 0x44];
+    out.extend_from_slice(&mask);
+    for (i, b) in payload.iter().enumerate() {
+        out.push(b ^ mask[i % 4]);
+    }
+    out
+}
+
+#[tokio::test]
+async fn websocket_rejects_wrong_version_and_missing_key() {
+    let addr = spawn(origin_app()).await;
+    let wrong_version = ws_request(&addr, "Sec-WebSocket-Version: 8\r\n");
+    let res = ws_status(&addr, wrong_version).await;
+    assert!(res.starts_with("HTTP/1.1 426"), "{res}");
+    assert!(
+        res.to_lowercase().contains("sec-websocket-version: 13"),
+        "{res}"
+    );
+
+    let missing_key = format!(
+        "GET /ws HTTP/1.1\r\nHost: {addr}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+         Sec-WebSocket-Version: 13\r\n\r\n"
+    );
+    let res = ws_status(&addr, missing_key).await;
+    assert!(res.starts_with("HTTP/1.1 400"), "{res}");
+}
+
+#[tokio::test]
+async fn websocket_rejects_non_utf8_text_frame() {
+    let mut app = App::new().body_limit(1024);
+    app.get("/ws", |c: Context| async move {
+        c.web_socket(|mut ws: WebSocket| async move {
+            while let Some(Ok(msg)) = ws.recv().await {
+                let _ = ws.send(msg).await;
+            }
+        })
+    });
+    let addr = spawn(app).await;
+    let mut stream = ws_handshake_raw(&addr, "").await;
+    // opcode 0x1 = text, payload is invalid UTF-8
+    let frame = masked_client_frame(0x1, &[0xff, 0xfe, 0xfd], true);
+    stream.write_all(&frame).await.unwrap();
+    let mut buf = vec![0u8; 1024];
+    let n = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut buf))
+        .await
+        .expect("timed out")
+        .unwrap();
+    // Server should close/error the connection; it must not echo back a text frame payload.
+    // A close frame (opcode 0x8) or EOF is acceptable.
+    assert!(
+        n == 0
+            || buf[..n].contains(&0x88)
+            || !buf[..n].windows(3).any(|w| w == [0xff, 0xfe, 0xfd]),
+        "server echoed invalid utf8: {:?}",
+        &buf[..n]
+    );
+}
+
+#[tokio::test]
+async fn websocket_custom_options_limit_overrides_body_limit() {
+    let mut app = App::new().body_limit(1024 * 1024);
+    app.get("/ws", |c: Context| async move {
+        c.web_socket_with(
+            WebSocketOptions::new()
+                .max_message_size(64)
+                .max_frame_size(64),
+            |mut ws: WebSocket| async move {
+                while let Some(Ok(msg)) = ws.recv().await {
+                    let _ = ws.send(msg).await;
+                }
+            },
+        )
+    });
+    let addr = spawn(app).await;
+    let (mut client, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/ws"))
+        .await
+        .unwrap();
+    let _ = client
+        .send(tokio_tungstenite::tungstenite::Message::Binary(
+            vec![7u8; 256].into(),
+        ))
+        .await;
+    let next = tokio::time::timeout(std::time::Duration::from_secs(5), client.next())
+        .await
+        .expect("recv timed out");
+    assert!(
+        !matches!(
+            next,
+            Some(Ok(tokio_tungstenite::tungstenite::Message::Binary(_)))
+        ),
+        "oversize message was echoed despite custom limit: {next:?}"
+    );
+}
+
+#[tokio::test]
+async fn websocket_rejects_oversized_fragmented_message() {
+    let mut app = App::new().body_limit(128);
+    app.get("/ws", |c: Context| async move {
+        c.web_socket(|mut ws: WebSocket| async move {
+            while let Some(Ok(msg)) = ws.recv().await {
+                let _ = ws.send(msg).await;
+            }
+        })
+    });
+    let addr = spawn(app).await;
+    let mut stream = ws_handshake_raw(&addr, "").await;
+    // Two binary fragments that together exceed the 128-byte limit when reassembled.
+    let first = masked_client_frame(0x2, &[1u8; 80], false); // FIN=0, binary
+    let cont = masked_client_frame(0x0, &[2u8; 80], true); // FIN=1, continuation
+    stream.write_all(&first).await.unwrap();
+    stream.write_all(&cont).await.unwrap();
+    // Read any response; server should close/fail, not echo a binary message of 160 bytes.
+    let mut buf = vec![0u8; 2048];
+    let read = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        let mut total = 0usize;
+        loop {
+            match stream.read(&mut buf[total..]).await {
+                Ok(0) | Err(_) => break total,
+                Ok(n) => {
+                    total += n;
+                    if total >= buf.len() {
+                        break total;
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .expect("timed out");
+    let got = &buf[..read];
+    // Must not contain an unmasked echo of our 160-byte payload (server frames aren't masked).
+    assert!(
+        !got.windows(160)
+            .any(|w| w.iter().all(|b| *b == 1 || *b == 2)),
+        "oversized fragmented message was echoed"
+    );
+}

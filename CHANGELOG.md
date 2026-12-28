@@ -6,6 +6,12 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ### Security
 
+- WebSocket upgrades (#78): inbound message/frame size is now capped at
+  `App::body_limit` (was the tungstenite default of 64 MiB/16 MiB); the
+  handshake requires `Upgrade: websocket`, `Connection: Upgrade` and
+  `Sec-WebSocket-Version: 13` (400 / 426 otherwise); new opt-in
+  `Context::web_socket_with(WebSocketOptions::new().allowed_origins([..]), ..)`
+  returns 403 for a foreign `Origin` (cross-site WebSocket hijacking).
 - Cookies: `Response::cookie` now validates the cookie before emitting
   `Set-Cookie` (#67). A `;`, space, `,`, `"` or control character in the
   value, a non-token name, a `;` in the path, a bad domain, or
@@ -13,6 +19,11 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   error (500) instead of letting user-controlled text inject attributes.
   New `Cookie::validate()` exposes the same check; `to_header_value()` is
   unchanged and does not validate.
+- `static_files` no longer serves hidden paths by default (#69): any
+  request whose decoded path has a component starting with `.`
+  (`/.env`, `/.git/config`, `/sub/.hidden`, `/%2eenv`), or whose
+  symlink target resolves to one, falls through to normal routing.
+  New `StaticFiles::dotfiles(true)` opts back in (e.g. `.well-known/`).
 
 ### CI
 
@@ -35,14 +46,6 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   Actix-web tree.
 
 No releases yet. Features below are on `main`, unpublished.
-
-### Security
-
-- `static_files` no longer serves hidden paths by default (#69): any
-  request whose decoded path has a component starting with `.`
-  (`/.env`, `/.git/config`, `/sub/.hidden`, `/%2eenv`), or whose
-  symlink target resolves to one, falls through to normal routing.
-  New `StaticFiles::dotfiles(true)` opts back in (e.g. `.well-known/`).
 
 ### Performance (#60 hotspot 3)
 
