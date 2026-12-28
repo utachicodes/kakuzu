@@ -4,6 +4,25 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Security
+
+- CORS: `allow_origin("*")` combined with `allow_credentials(true)` no
+  longer reflects every request `Origin` with
+  `Access-Control-Allow-Credentials: true` (#68). A wildcard policy now
+  always sends a literal `*` and never the credentials header; credentialed
+  CORS requires an explicit origin list. `Vary: Origin` is now sent
+  whenever the policy is not exactly `*`, including for disallowed or
+  absent origins, and is appended instead of replacing an existing `Vary`.
+  Behaviour change: apps that relied on the reflect-everything behavior must
+  list their origins explicitly.
+- Cookies: `Response::cookie` now validates the cookie before emitting
+  `Set-Cookie` (#67). A `;`, space, `,`, `"` or control character in the
+  value, a non-token name, a `;` in the path, a bad domain, or
+  `SameSite=None` without `Secure` fails the response with an internal
+  error (500) instead of letting user-controlled text inject attributes.
+  New `Cookie::validate()` exposes the same check; `to_header_value()` is
+  unchanged and does not validate.
+
 ### Fixed
 
 - Graceful shutdown (#74): `App::listen`/`serve` no longer hang on ctrl-c
@@ -11,6 +30,12 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   get hyper's `graceful_shutdown()` (idle ones close at once), the 5 second
   grace period is a real deadline (`timeout_at`) after which stragglers are
   aborted, and SIGTERM is handled on unix alongside ctrl-c.
+- `logger()` now prints the message and `source` chain of 5xx errors to
+  stderr, so the detail documented as "for server logs" is actually
+  logged (#75).
+- `cors()` middleware now adds CORS headers to error responses (handler
+  `Err`, 404/405, deferred build errors), so browsers no longer hide the
+  real error behind an opaque CORS failure (#73).
 
 ### CI
 
@@ -33,6 +58,14 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   Actix-web tree.
 
 No releases yet. Features below are on `main`, unpublished.
+
+### Security
+
+- `static_files` no longer serves hidden paths by default (#69): any
+  request whose decoded path has a component starting with `.`
+  (`/.env`, `/.git/config`, `/sub/.hidden`, `/%2eenv`), or whose
+  symlink target resolves to one, falls through to normal routing.
+  New `StaticFiles::dotfiles(true)` opts back in (e.g. `.well-known/`).
 
 ### Performance (#60 hotspot 3)
 
