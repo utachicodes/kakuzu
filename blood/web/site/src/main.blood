@@ -36,6 +36,8 @@ test "every page renders, and none of them has a script" {
     }
 }
 
+test "every page passes the check" { assert build().check() == [] }
+
 test "a missing page is a real 404" {
     assert build().handle(.Get, "/react", "").status == 404
 }

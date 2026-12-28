@@ -11,6 +11,9 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - `blood/web/kakuzu`: routes with parameters, `kakuzu.view` templates with
   contextual escaping, security headers on every response, same-site
   redirects, and one program that serves, lists routes or exports the site.
+- `check` lists dead links, unlabelled fields, images without alt text, scripts
+  and other faults on every page. `export` stops when it finds any.
+- An unknown command is an error. It used to start the server.
 - One command makes a new app with sign in, a private page and tests:
   `curl -fsSL https://kakuzu.utachi.website/new.sh | sh -s my-app`.
 - Accounts for Kakuzu on Blood: sign up, sign in, private pages, change

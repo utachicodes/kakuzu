@@ -1,4 +1,4 @@
-/// One program, three verbs: `serve` (default), `export DIR` and `routes`.
+/// One program, four verbs: `serve` (default), `check`, `export DIR` and `routes`.
 namespace kakuzu
 
 /// Why a Kakuzu program stopped.
@@ -77,13 +77,19 @@ priv fn write_out(file: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sy
     std.sys.Fs.write(file, bytes)?
 }
 
+/// Prints what `check` found. Fails when that is anything.
+priv fn App.stop_on_faults(a: App) needs { std.sys.Stdio } fails { Stopped } {
+    let faults = a.check()
+    for f in faults { std.sys.Stdio.eprintln("${f.page}: ${f.what}") }
+    if !faults.is_empty() { fail Stopped { why: "${faults.len()} to fix" } }
+}
+
 /// Renders every fixed route to a file and prints what each one costs a visitor.
 pub fn App.export(a: App, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Stopped } {
+    a.stop_on_faults()?
     for r in a.routes {
         if r.method != .Get || r.pattern.contains("{") { continue }
         let res = a.handle(.Get, r.pattern, "")
-        let html_text = std.text.from_utf8_slice(res.body) catch { _ => "" }
-        if find_script(html_text) { fail Stopped { why: "${r.pattern} contains a script" } }
         write_out(out_file(dir, r.pattern), res.body)?
         std.sys.Stdio.write_out("${r.pattern}  html=${res.body.len()}b  js=0b\n")?
     }
@@ -168,10 +174,16 @@ priv fn App.start(mut a: App) -> Option<u16> needs { std.sys.Fs, std.sys.Env, st
         a.export(if args.len() > 1 { args[1].clone() } else { "dist" })?
         return .None
     }
+    if verb == "check" {
+        a.stop_on_faults()?
+        std.sys.Stdio.write_out("Every page is fine.\n")?
+        return .None
+    }
     if verb == "routes" {
         for r in a.routes { std.sys.Stdio.write_out("${if r.method == .Get { "GET " } else { "POST" }} ${r.pattern}\n")? }
         return .None
     }
+    if verb != "serve" { fail Stopped { why: "there is no '$verb' command. Use serve, check, routes or export DIR." } }
     let port = 3000u16
     if std.sys.Env.var_non_empty("PORT") is .Some(p) { port = (std.num.parse_u64(p) catch { _ => 3000 }).to_u16() }
     std.sys.Stdio.eprintln("kakuzu: http://localhost:$port")

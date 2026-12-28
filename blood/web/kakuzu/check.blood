@@ -1,0 +1,176 @@
+/// `check` opens every page of the app and reads it the way a visitor, a keyboard and a screen reader would.
+/// It runs before every export, as `./app check`, and in tests: `assert build().check() == []`.
+namespace kakuzu
+
+/// Something wrong on a page, and what to do about it.
+@derive(Eq, Show) pub struct Fault { pub page: str, pub what: str }
+
+/// One tag, with its attributes decoded. `name` starts with `/` for a closing tag.
+priv struct Tag { name: str, attrs: Vec<(str, str)> }
+
+priv fn Tag.get(t: Tag, name: str) -> Option<str> {
+    for a in t.attrs { if a.0 == name { return .Some(a.1.clone()) } }
+    .None
+}
+
+priv fn Tag.has(t: Tag, name: str) -> bool { t.get(name).is_some() }
+
+priv fn is_space(b: u8) -> bool { b == ' ' || b == '\n' || b == '\t' || b == '\r' }
+
+/// Reads tags out of HTML that Kakuzu rendered, where text and attributes are already escaped.
+/// `words` gets the text before each tag.
+priv fn read_tags(page: str, mut words: Vec<str>) -> Vec<Tag> {
+    let tags: Vec<Tag> = []
+    let n = page.len()
+    let i = 0u64
+    let from = 0u64
+    while i < n {
+        if page.byte(i) != '<' { i = i + 1; continue }
+        if page[i..n].starts_with("<!--") {
+            while i < n && !page[i..n].starts_with("-->") { i = i + 1 }
+            from = i
+            continue
+        }
+        let text = page[from..i].trim().clone()
+        i = i + 1
+        let start = i
+        while i < n && !is_space(page.byte(i)) && page.byte(i) != '>' { i = i + 1 }
+        let name = std.text.ascii_lower_str(page[start..i].clone())
+        let attrs: Vec<(str, str)> = []
+        while i < n && page.byte(i) != '>' {
+            if is_space(page.byte(i)) || page.byte(i) == '/' { i = i + 1; continue }
+            let a = i
+            while i < n && !is_space(page.byte(i)) && page.byte(i) != '=' && page.byte(i) != '>' { i = i + 1 }
+            let key = std.text.ascii_lower_str(page[a..i].clone())
+            let value = ""
+            if i < n && page.byte(i) == '=' {
+                i = i + 1
+                let quote = if i < n { page.byte(i) } else { 0 }
+                if quote == '"' || quote == '\'' {
+                    i = i + 1
+                    let v = i
+                    while i < n && page.byte(i) != quote { i = i + 1 }
+                    value = page[v..i].clone().replace("&amp;", "&")
+                    if i < n { i = i + 1 }
+                } else {
+                    let v = i
+                    while i < n && !is_space(page.byte(i)) && page.byte(i) != '>' { i = i + 1 }
+                    value = page[v..i].clone().replace("&amp;", "&")
+                }
+            }
+            attrs.push((move key, move value))
+        }
+        if i < n { i = i + 1 }
+        from = i
+        words.push(move text)
+        tags.push(Tag { name, attrs })
+    }
+    tags
+}
+
+/// The part of a local link that picks a route, or `.None` when it leaves the site or stays on the page.
+priv fn local_path(link: str) -> Option<str> {
+    if !link.starts_with("/") || link.starts_with("//") { return .None }
+    let end = link.len()
+    for i in 0..link.len() { if link.byte(i) == '?' || link.byte(i) == '#' { end = i; break } }
+    .Some(link[0..end].clone())
+}
+
+priv fn App.answers(a: App, method: Method, path: str) -> bool {
+    for r in a.routes { if r.method == method && match_path(r.pattern, path).is_some() { return true } }
+    if method == .Post { return false }
+    for f in a.assets { if f.path == path { return true } }
+    false
+}
+
+/// Everything wrong with one page. `path` is where it lives, for forms that post to themselves.
+fn App.faults(a: App, path: str, page: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let words: Vec<str> = []
+    let tags = read_tags(page, mut words)
+    let ids: Vec<str> = []
+    let labelled: Vec<str> = []
+    for t in tags {
+        if t.get("id") is .Some(id) {
+            if ids.contains(id) { out.push("two elements share the id \"$id\"") }
+            ids.push(id)
+        }
+        if t.name == "label" && t.get("for") is .Some(id) { labelled.push(id) }
+    }
+    if find_script(page) { out.push("it has a script, which the browser will refuse") }
+    let in_label = 0u64
+    let h1 = 0u64
+    let title = false
+    let last_heading = 0u64
+    for i in 0..tags.len() {
+        let t = tags[i]
+        let shown = t.get("href") ?? (t.get("src") ?? "")
+        match t.name {
+            "html" => if (t.get("lang") ?? "").is_empty() { out.push("<html> needs a lang, so screen readers pick the right voice") }
+            "/title" => { title = !words[i].is_empty() }
+            "label" => { in_label = in_label + 1 }
+            "/label" => { if in_label > 0 { in_label = in_label - 1 } }
+            "h1" => { h1 = h1 + 1 }
+            "img" => if !t.has("alt") { out.push("the image $shown has no alt text. Use alt=\"\" if it is decoration") }
+            "input" | "select" | "textarea" => {
+                let kind = t.get("type") ?? "text"
+                let quiet = kind == "hidden" || kind == "submit" || kind == "reset" || kind == "button"
+                let by_id = match t.get("id") { .Some(id) => labelled.contains(id), .None => false }
+                if !quiet && in_label == 0 && !by_id && !t.has("aria-label") && !t.has("aria-labelledby") {
+                    out.push("the field \"${t.get("name") ?? kind}\" has no label")
+                }
+            }
+            "form" => {
+                let post = std.text.ascii_lower_str(t.get("method") ?? "get") == "post"
+                let action = t.get("action") ?? path
+                if local_path(action) is .Some(to) {
+                    if !a.answers(if post { Method.Post } else { Method.Get }, to) { out.push("a form sends to $to, which has no ${if post { "POST" } else { "GET" }} route") }
+                }
+            }
+            _ => {}
+        }
+        if t.name.len() == 2 && t.name.byte(0) == 'h' && t.name.byte(1) >= '1' && t.name.byte(1) <= '6' {
+            let level = (t.name.byte(1) - '0').to_u64()
+            if level > last_heading + 1 { out.push("<h$level> skips a heading level") }
+            last_heading = level
+        }
+        if t.name == "a" || t.name == "link" || t.name == "img" {
+            if local_path(shown) is .Some(to) { if !a.answers(.Get, to) { out.push("$to is linked, but nothing answers there") } }
+            if t.name == "a" && shown.len() > 1 && shown.starts_with("#") && !ids.contains(shown[1..shown.len()]) { out.push("$shown is linked, but nothing has that id") }
+        }
+    }
+    if !title { out.push("it needs a <title>") }
+    if h1 != 1 { out.push("it has $h1 <h1> headings and needs exactly one") }
+    out
+}
+
+/// Opens every page that has a fixed address, signed out and signed in, and lists what is wrong.
+/// Pages with `{parameters}` need real data, so check those in a test with `check_page`.
+pub fn App.check(a: App) -> Vec<Fault> {
+    let out: Vec<Fault> = []
+    let someone = User { id: 0, email: "check@example.com" }
+    for r in a.routes {
+        if r.method != .Get || r.pattern.contains("{") { continue }
+        for user in [Option<User>.None, .Some(someone.clone())] {
+            a.note(r.pattern, a.answer(.Get, Request { path: r.pattern.clone(), user: user.clone() }), mut out)
+        }
+    }
+    if a.missing.is_some() { a.note("the 404 page", a.answer(.Get, Request { path: "/404/not/found" }), mut out) }
+    out
+}
+
+/// What is wrong with one answer, such as a page with parameters.
+pub fn App.check_page(a: App, path: str, answer: Response) -> Vec<Fault> {
+    let out: Vec<Fault> = []
+    a.note(path, answer, mut out)
+    out
+}
+
+priv fn App.note(a: App, path: str, answer: Response, mut out: Vec<Fault>) {
+    if !answer.location.is_empty() || !answer.content_type.starts_with("text/html") { return }
+    let page = std.text.from_utf8_slice(answer.body) catch { _ => "" }
+    for what in a.faults(path, page) {
+        let fault = Fault { page: path.clone(), what: what.clone() }
+        if !out.contains(fault) { out.push(fault) }
+    }
+}

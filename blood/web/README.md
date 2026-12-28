@@ -18,7 +18,7 @@ cd my-app && blood run     # http://localhost:3000
 You get `starter/`: a home page, sign up, sign in, a private page and tests.
 `site/public/new.sh` is the script. It pins the Kakuzu commit it downloaded.
 
-A built app has three commands: `serve` (the default), `routes` and `export DIR`.
+A built app has four commands: `serve` (the default), `check`, `routes` and `export DIR`.
 To run this website instead, clone the repository and use `blood run` in `blood/web/site`.
 
 ## Write an app
@@ -67,6 +67,20 @@ where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has e
 Kakuzu does not check that an email belongs to the person, and has no password reset, two-factor
 sign-in or sign-in with other services. Nobody outside the project has audited any of this.
 
+## Check
+
+`./app check` opens every page, signed out and signed in, and lists what is wrong. `export` runs it first
+and stops if there is anything. In a test, write `assert build().check() == []`.
+
+It finds:
+
+- links, images, stylesheets and forms that point at a path nothing answers, and `#links` with no target
+- images without `alt`, fields without a label, pages without a title, a language or exactly one `<h1>`
+- skipped heading levels, repeated ids and scripts
+
+It does not follow links to other sites, judge colours or read alt text. Pages with `{parameters}` need
+real data: use `check_page` in a test. Passing it does not make a page accessible. Failing it means it is not.
+
 ## What is safe by default
 
 - Template holes are escaped for where they land: text, attribute, link or CSS.
@@ -75,7 +89,6 @@ sign-in or sign-in with other services. Nobody outside the project has audited a
 - A form sent from another site is refused, on every POST. The browser's `Sec-Fetch-Site` and `Origin` headers decide, so forms need no token.
 - `kakuzu.redirect` only goes to paths on the same site.
 - Each file is served at one named path. URLs never map onto folders.
-- `export` stops if a page has a script element or a `javascript:` link.
 
 ## What is missing
 

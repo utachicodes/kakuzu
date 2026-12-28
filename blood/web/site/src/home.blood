@@ -128,7 +128,8 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <li>Accounts: sign up, sign in, private pages, change password, sign out</li>
         <li>Forms from other sites refused, with no token to remember</li>
         <li>One binary that serves or exports the site</li>
-        <li>A build that stops if a page contains a script</li>
+        <li>A build that stops for a script, a dead link, a field with no label or an image with no alt text</li>
+        <li>A new app in one command, with login working</li>
         </ul>
         </div>
         <div>
