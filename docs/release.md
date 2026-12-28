@@ -20,9 +20,9 @@ maintainer action (crates.io token decision), not an agent default.
       `contents: read` only (crates.io uses the token secret, not
       OIDC).
 - [x] A real publish needs either a person's `v*` tag push, or a
-      dispatch from `main` with `dry_run=false` and a `tag`. The rules
-      are in `.github/scripts/release-mode.sh`, tested by
-      `tests/release_mode.rs`.
+      dispatch from `main` with `dry_run=false` and a `tag` whose commit
+      is on `main`. The rules are in `.github/scripts/release-mode.sh`
+      and `release-pin.sh`, tested by `tests/release_mode.rs`.
 - [x] The tag version must match the `kakuzu` and `kakuzu-macros`
       versions in Cargo.toml (lockstep).
 - [x] The released commit must pass the ci.yml gates on stable and the

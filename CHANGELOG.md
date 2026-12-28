@@ -13,6 +13,8 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   GitHub starts no workflow for a tag pushed with `GITHUB_TOKEN`.
   Publishing is now a manual dispatch from `main` naming the tag
   (`gh workflow run release.yml -f tag=vX.Y.Z -f dry_run=false`).
+  The tagged commit must be on `main`, and auto-tag only tags `main`.
+- Fixed: doubled word in the LICENSE text.
 - Dry runs now verify `kakuzu` and `kakuzu-macros` together, so they
   pass before the first release.
 - Package metadata: `LICENSE`, README and repository links for

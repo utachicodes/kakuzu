@@ -5,7 +5,7 @@ name: Release
 # Triggers:
 #   - Manual workflow_dispatch: a rehearsal by default (`cargo publish
 #     --dry-run`). To publish for real, dispatch from main with
-#     dry_run=false and the tag to publish:
+#     dry_run=false and the tag to publish (the tag must be on main):
 #       gh workflow run release.yml -f tag=vX.Y.Z -f dry_run=false
 #   - Push of a `v*` tag by a person: publishes. Note that tags pushed
 #     by auto-tag.yml do NOT start this workflow: GitHub ignores events
@@ -75,14 +75,12 @@ jobs:
         id: commit
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN: ${{ steps.mode.outputs.dry_run }}
           TAG: ${{ steps.mode.outputs.tag }}
         run: |
-          if [ -n "$TAG" ]; then
-            sha="$(git rev-parse --verify "refs/tags/$TAG^{commit}")"
-          else
-            sha="$(git rev-parse HEAD)"
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          result="$(bash .github/scripts/release-pin.sh)"
+          echo "$result" | tee -a "$GITHUB_OUTPUT"
 
   # Same gates and MSRV matrix as ci.yml (stable + 1.88). The publish
   # job needs every leg of this job, so nothing publishes unless the
