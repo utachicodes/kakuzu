@@ -220,11 +220,14 @@ impl Middleware for Cors {
                 return res.resolve();
             }
 
-            let res = next.run(c).await;
-            match res {
-                Ok(r) => Ok(cors.add_headers(r, origin.as_deref()).resolve()?),
-                Err(e) => Err(e),
-            }
+            // Error results (handler `Err`, 404/405, deferred build
+            // errors) become the standard error response first, so the
+            // CORS headers are present and browsers expose the real error.
+            let res = match next.run(c).await.and_then(Response::resolve) {
+                Ok(r) => r,
+                Err(e) => Response::from_error(e),
+            };
+            cors.add_headers(res, origin.as_deref()).resolve()
         })
     }
 }
