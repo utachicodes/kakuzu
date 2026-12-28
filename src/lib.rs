@@ -16,6 +16,7 @@
 
 mod app;
 mod assets;
+pub mod auth;
 mod components;
 mod context;
 mod cookie;
@@ -24,6 +25,7 @@ mod error;
 mod handler;
 mod middleware;
 mod next;
+mod plugin;
 mod response;
 mod routing;
 mod server;
@@ -39,6 +41,7 @@ mod ws;
 
 pub use app::{App, Router};
 pub use assets::{default_stylesheet, islands_script};
+pub use auth::{CsrfConfig, RequireSession, SessionCookie, constant_time_eq, require_session};
 pub use components::{
     Alert, AlertKind, AlertProps, Badge, BadgeProps, Button, ButtonKind, ButtonProps, Card,
     CardProps, Checkbox, CheckboxProps, Container, ContainerProps, Counter, CounterProps, Dialog,
@@ -52,6 +55,7 @@ pub use error::{Error, Result};
 pub use handler::{Handler, HandlerOutput, Middleware};
 pub use middleware::{Cors, Logger, StaticFiles, cors, logger, static_files};
 pub use next::Next;
+pub use plugin::Plugin;
 pub use response::{Response, ResponseResultExt, StatusBuilder};
 #[cfg(feature = "sse")]
 pub use sse::SseEvent;
@@ -82,12 +86,13 @@ pub mod prelude {
     pub use super::{
         Alert, AlertKind, AlertProps, App, Badge, BadgeProps, Button, ButtonKind, ButtonProps,
         Card, CardProps, Checkbox, CheckboxProps, Container, ContainerProps, Context, Cookie, Cors,
-        Counter, CounterProps, Dialog, DialogProps, Element, Error, Handler, HandlerOutput, Input,
-        InputProps, IntoAttrValue, IntoElement, IntoHtml, IntoProp, Layout, LayoutProps, Logger,
-        Middleware, Nav, NavLink, NavLinkProps, NavProps, Next, Radio, RadioProps, Response,
-        ResponseResultExt, Result, Router, SameSite, Select, SelectProps, StaticFiles,
-        StatusBuilder, Table, TableProps, TestRequestBuilder, TestResponse, Textarea,
-        TextareaProps, Validate, cors, default_stylesheet, islands_script, logger, static_files,
+        Counter, CounterProps, CsrfConfig, Dialog, DialogProps, Element, Error, Handler,
+        HandlerOutput, Input, InputProps, IntoAttrValue, IntoElement, IntoHtml, IntoProp, Layout,
+        LayoutProps, Logger, Middleware, Nav, NavLink, NavLinkProps, NavProps, Next, Plugin, Radio,
+        RadioProps, RequireSession, Response, ResponseResultExt, Result, Router, SameSite, Select,
+        SelectProps, SessionCookie, StaticFiles, StatusBuilder, Table, TableProps,
+        TestRequestBuilder, TestResponse, Textarea, TextareaProps, Validate, constant_time_eq,
+        cors, default_stylesheet, islands_script, logger, require_session, static_files,
     };
     #[cfg(feature = "ws")]
     pub use super::{WebSocket, WebSocketOptions, WsMessage};
