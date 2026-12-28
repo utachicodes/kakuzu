@@ -59,6 +59,13 @@ impl Middleware for Logger {
 /// `.allow_origin("https://example.com")` and
 /// `.allow_credentials(true)` explicitly there.
 ///
+/// Credentialed CORS needs an explicit origin list. With the wildcard
+/// (`allow_origin("*")`, also the default), `*` is sent literally and
+/// `Access-Control-Allow-Credentials` is never added, even if
+/// `allow_credentials(true)` is set: the request `Origin` is never
+/// reflected. `Vary: Origin` is sent whenever the policy is not
+/// exactly `*`.
+///
 /// ```rust,no_run
 /// use kakuzu::prelude::*;
 /// # fn app() {
@@ -128,14 +135,20 @@ impl Cors {
         self
     }
 
+    /// True when the policy is exactly `["*"]`: the response does not
+    /// depend on the request `Origin`, so `Vary: Origin` is not needed.
+    fn is_plain_wildcard(&self) -> bool {
+        self.origins.len() == 1 && self.origins[0] == "*"
+    }
+
+    /// `*` is only ever sent literally. A wildcard never reflects the
+    /// request `Origin`, so `allow_origin("*")` plus
+    /// `allow_credentials(true)` cannot grant credentialed access to
+    /// every site (browsers reject `*` together with credentials).
     fn allowed_origin(&self, origin: Option<&str>) -> Option<String> {
         let origin = origin?;
         if self.origins.iter().any(|o| o == "*") {
-            if self.credentials {
-                Some(origin.to_string())
-            } else {
-                Some("*".to_string())
-            }
+            Some("*".to_string())
         } else if self.origins.iter().any(|o| o == origin) {
             Some(origin.to_string())
         } else {
@@ -145,11 +158,20 @@ impl Cors {
 
     fn add_headers(&self, mut res: Response, origin: Option<&str>) -> Response {
         if let Some(allowed) = self.allowed_origin(origin) {
+            let wildcard = allowed == "*";
             res = res.header("access-control-allow-origin", allowed);
-            if self.credentials {
+            // Credentials are only valid with an explicit origin.
+            if self.credentials && !wildcard {
                 res = res.header("access-control-allow-credentials", "true");
             }
-            res = res.header("vary", "Origin");
+        }
+        // The answer depends on `Origin` unless the policy is a bare
+        // `*`; tell shared caches so a response without CORS headers
+        // (disallowed or absent origin) is not served to an allowed one.
+        if !self.is_plain_wildcard() {
+            // Append, so a `Vary` already set by the handler survives.
+            res.headers_mut()
+                .append(http::header::VARY, http::HeaderValue::from_static("Origin"));
         }
         res
     }

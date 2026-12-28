@@ -4,6 +4,18 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ## Unreleased
 
+### Security
+
+- CORS: `allow_origin("*")` combined with `allow_credentials(true)` no
+  longer reflects every request `Origin` with
+  `Access-Control-Allow-Credentials: true` (#68). A wildcard policy now
+  always sends a literal `*` and never the credentials header; credentialed
+  CORS requires an explicit origin list. `Vary: Origin` is now sent
+  whenever the policy is not exactly `*`, including for disallowed or
+  absent origins, and is appended instead of replacing an existing `Vary`.
+  Behaviour change: apps that relied on the reflect-everything behavior must
+  list their origins explicitly.
+
 ### CI
 
 - Auto-tag workflow: when the workspace version on `main` is not tagged yet,
