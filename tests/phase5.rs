@@ -404,9 +404,7 @@ async fn websocket_rejects_non_utf8_text_frame() {
     // Server should close/error the connection; it must not echo back a text frame payload.
     // A close frame (opcode 0x8) or EOF is acceptable.
     assert!(
-        n == 0
-            || buf[..n].contains(&0x88)
-            || !buf[..n].windows(3).any(|w| w == [0xff, 0xfe, 0xfd]),
+        n == 0 || buf[..n].contains(&0x88) || !buf[..n].windows(3).any(|w| w == [0xff, 0xfe, 0xfd]),
         "server echoed invalid utf8: {:?}",
         &buf[..n]
     );
