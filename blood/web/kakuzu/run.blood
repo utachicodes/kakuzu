@@ -39,7 +39,7 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>): 
         if changed { std.sync.Shared.with_mutex(viewers) { mut v => v.changed() } }
         let private_page = user.is_some() || !cookie.is_empty() || app.is_guarded(path)
         if r.location.is_empty() && r.content_type.starts_with("text/html") {
-            if cut_live(std.text.from_utf8_slice(r.body) catch { _ => "" }) is .Some(c) {
+            if r.live_cut() is .Some(c) {
                 std.sync.Shared.with_mutex(viewers) { mut v => v.add(meta.request_id, c, token) }
                 let head = http.ResponseHead.new(r.status)
                 for h in headers("", cookie, true) { let _ = try head.headers.set(h.0, h.1) }

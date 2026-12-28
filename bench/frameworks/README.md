@@ -31,19 +31,19 @@ The same page, from each framework's own production server. One server runs at a
 
 | Framework | Requests a second | p99, ms | Memory after, MB | Start to first page, ms |
 |---|---:|---:|---:|---:|
-| Kakuzu | 114,576 | < 1 | 2.5 | 15 |
-| SvelteKit | 22,568 | 2 | 241.2 | 178 |
-| SolidStart | 20,080 | 2 | 198.6 | 177 |
-| Angular SSR | 19,056 | 3 | 208.6 | 220 |
-| Astro | 14,026 | 4 | 285.9 | 210 |
-| Next.js | 9,710 | 6 | 315.1 | 358 |
-| React Router | 6,072 | 10 | 266.1 | 256 |
-| Nuxt | 5,851 | 15 | 240.8 | 207 |
+| Kakuzu | 97,840 | < 1 | 2.7 | 653 |
+| SvelteKit | 19,052 | 4 | 214.7 | 187 |
+| SolidStart | 19,908 | 2 | 192 | 180 |
+| Angular SSR | 15,808 | 5 | 206.7 | 214 |
+| Astro | 13,252 | 5 | 247.4 | 243 |
+| Next.js | 8,766 | 7 | 308.9 | 528 |
+| React Router | 4,163 | 32 | 244.5 | 374 |
+| Nuxt | 5,789 | 15 | 238.2 | 230 |
 
 - Client: `autocannon` 8.0.0, 2 workers, 32 connections, HTTP/1.1 keep-alive, loopback. 2 s warm-up, then 4 s.
-- We ran it twice. The requests per second differed by less than 2%. The table is the second run.
-  Memory moved more: Astro used 244 MB in the first run. Kakuzu took 312 ms to start in the first run,
-  when macOS had not seen the file before.
+- This is one full run. An earlier run the same day, before Kakuzu could stream, gave Kakuzu 114,576 and most
+  others 1 to 18% more than here (React Router 46% more). Streaming cost Kakuzu 11 to 14% in a side by side test.
+- macOS checks a new program the first time it starts. That is most of Kakuzu's 653 ms. After that it takes about 14 ms.
 - Every server is one process with its default settings. More Node processes would answer more and use more memory.
 - Memory is the resident size of the server and its child processes, right after the load.
 - Next.js serves this page from its build cache (`x-nextjs-cache: HIT`). We did not check whether the others cache it.

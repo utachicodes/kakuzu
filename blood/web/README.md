@@ -116,6 +116,38 @@ A field is a line of text until you add `.email()`, `.number(1, 9)`, `.long()`, 
 `r.refuse("title", "That is taken.")` adds an error of your own. There are no file, date or password fields.
 `starter/src/notes.blood` uses all of this.
 
+## Live pages
+
+```blood
+fn notes(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.page(kakuzu.view"<h1>Notes</h1> ${kakuzu.live("/notes/list")}")
+}
+
+app.get("/notes/list", note_list)      // answers with kakuzu.part(...) instead of kakuzu.page(...)
+```
+
+The part updates in every open window right after a form changes data. Kakuzu never finishes sending the page.
+It sends the new version further down and a stylesheet shows only the newest one that has fully arrived.
+
+- The part's route runs again as the person looking at it. Sign out, and their open pages stop showing it.
+- It also runs every 15 seconds, in case something else changed the data. `kakuzu.live("/clock", 1)` asks every second.
+- Nothing is sent when nothing changed. Everyone who is signed out shares one query, and so do one person's windows.
+- If the server goes quiet for 40 seconds the page says the connection is lost and offers a reload.
+- Keep forms people type in outside the part. An update replaces everything in it, focus included.
+- For screen readers, put a short part inside `role="status"`. Do not do that with a long list: all of it is read again.
+- Use one per page, without ids inside. `check` looks at the part inside its page and says so.
+
+What it costs: the browser shows the page as still loading. Old versions stay in its memory, so a page stops
+after 20 MB of them. A part can be 200 KB. After 2,000 open pages, new ones are sent once and do not update.
+Search engines and `curl` wait for an end that does not come, so keep live parts off pages they need.
+When something follows the part, such as a footer, the page sits in a shadow root: `#links` do not jump, and
+CSS that reaches from outside the part to inside it does not match. This needs a browser from 2024 or later.
+It was tested in Chrome only. Your proxy must not buffer responses and should speak HTTP/2, because
+browsers open only six connections to one site over HTTP/1.1.
+
+Measured with 1,000 pages open on an Apple M3 Pro: a change reached all 50 windows of its owner in 22 ms,
+the server used 12 MB and 0.2% of one core while idle.
+
 ## Check
 
 `./app check` opens every page, signed out and signed in, and lists what is wrong. `export` runs it first
@@ -145,7 +177,7 @@ need real data: use `check_page` in a test. Passing it does not make a page acce
 
 ## What is missing
 
-No file uploads, live updates, islands or native windows. SQLite is the only database.
+No file uploads, islands or native windows. SQLite is the only database.
 Handlers get the path, parameters, form, query string and user, not request headers.
 There is no TLS: put a proxy in front. Blood's own cryptography is unaudited.
 
@@ -161,9 +193,9 @@ Measured 2026-12-28 on an Apple M3 Pro, release build, one process, loopback.
 
 | Measure | Result |
 |---|---|
-| Resident memory after 60,000 requests for `/` | 3.4 MB |
-| Requests per second (`ab`, keep-alive, 32 connections) | about 33,600 |
-| Site program size | 0.9 MB |
+| Resident memory after 60,000 requests for `/` | 2.8 MB |
+| Requests per second (`ab`, keep-alive, 32 connections) | about 24,000 |
+| Site program size | 1.1 MB |
 
 `ab` uses one thread and is probably the limit here. `bench/frameworks` compares servers with a faster client.
 

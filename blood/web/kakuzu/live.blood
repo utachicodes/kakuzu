@@ -59,6 +59,12 @@ fn cut_live(page: str) -> Option<Cut> {
 
 fn has_live(page: str) -> bool { page.contains(MARK) }
 
+/// The same for an answer, without copying it: this runs for every page served.
+fn Response.live_cut(r: Response) -> Option<Cut> {
+    if std.bytes.find(r.body, 0, r.body.len(), MARK) == r.body.len() { return .None }
+    cut_live(std.text.from_utf8_slice(r.body) catch { _ => "" })
+}
+
 /// What goes before the first version and after the last.
 ///
 /// The versions must be the last thing on the page while it is open. When only closing tags follow the live

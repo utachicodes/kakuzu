@@ -17,12 +17,13 @@ is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: wanted '$3',
 # post PATH TOKEN DATA... -> "status location"; the new cookie lands in $tmp/cookie
 post() {
   path=$1 token=$2; shift 2
-  curl -s -o "$tmp/body" -D "$tmp/head" -H "Cookie: __Host-session=$token" -H "Sec-Fetch-Site: ${SITE:-same-origin}" "$@" "$base$path"
+  # A live page never ends, so stop listening after a moment.
+  curl -sN --max-time "${WAIT:-10}" -o "$tmp/body" -D "$tmp/head" -H "Cookie: __Host-session=$token" -H "Sec-Fetch-Site: ${SITE:-same-origin}" "$@" "$base$path" || [ $? = 28 ]
   tr -d '\r' < "$tmp/head" > "$tmp/h"
   sed -n 's/^[Ss]et-[Cc]ookie: __Host-session=\([^;]*\).*/\1/p' "$tmp/h" > "$tmp/cookie"
   echo "$(sed -n '1s/[^ ]* \([0-9]*\).*/\1/p' "$tmp/h") $(sed -n 's/^[Ll]ocation: //p' "$tmp/h")"
 }
-get() { curl -s -o "$tmp/body" -w '%{http_code}' -H "Cookie: __Host-session=$2" "$base$1"; }
+get() { curl -sN --max-time "${WAIT:-10}" -o "$tmp/body" -w '%{http_code}' -H "Cookie: __Host-session=$2" "$base$1" || [ $? = 28 ]; }
 form() { echo "--data-urlencode email=$1 --data-urlencode password=$2"; }
 
 start
@@ -51,30 +52,43 @@ is "old session replaced" "$(get /account "$two")" 303
 is "notes need a user" "$(get /notes '')" 303
 is "nobody can post one signed out" "$(post /notes '' -d title=x)" "303 /login"
 is "save a note" "$(post /notes "$three" --data-urlencode "title='); drop table notes; --" --data-urlencode "body=<script>alert(1)</script>")" "303 /notes"
-is "notes page opens" "$(get /notes "$three")" 200
+is "notes page opens" "$(WAIT=1 get /notes "$three")" 200
+is "with the note in it" "$(grep -c 'class="kakuzu-now"' "$tmp/body")" 1
 is "SQL in a note is only text" "$(grep -c "drop table notes; --</h2>" "$tmp/body")" 1
 is "a script in a note is only text" "$(grep -c '<script' "$tmp/body" || true)" 0
-is "same title again" "$(post /notes "$three" --data-urlencode "title='); drop table notes; --" --data-urlencode "body=keep me")" "422 "
+is "same title again" "$(WAIT=1 post /notes "$three" --data-urlencode "title='); drop table notes; --" --data-urlencode "body=keep me")" "422 "
 is "it says why and keeps the text" "$(grep -cE 'already have a note|keep me' "$tmp/body")" 2
-is "no title" "$(post /notes "$three" -d 'title=+&body=kept')" "422 "
+is "no title" "$(WAIT=1 post /notes "$three" -d 'title=+&body=kept')" "422 "
 is "that keeps the text too" "$(grep -c '^kept</textarea>' "$tmp/body")" 1
-is "a title over the limit" "$(post /notes "$three" -d "title=$(printf '%081d' 0)")" "422 "
+is "a title over the limit" "$(WAIT=1 post /notes "$three" -d "title=$(printf '%081d' 0)")" "422 "
 is "note from another site" "$(SITE=cross-site post /notes "$three" -d title=x)" "403 "
 is "a link cannot delete" "$(get /notes/1/delete "$three")" 405
 post /signup '' $(form eve@example.com correct-horse-battery) > /dev/null; eve=$(cat "$tmp/cookie")
-get /notes "$eve" > /dev/null
+get /notes/list "$eve" > /dev/null
 is "someone else sees no notes" "$(grep -c 'No notes yet' "$tmp/body")" 1
 post /notes/1/delete "$eve" -d '' > /dev/null
 post /notes/1%20or%201=1/delete "$eve" -d '' > /dev/null
-get /notes "$three" > /dev/null
+get /notes/list "$three" > /dev/null
 is "and cannot delete them" "$(grep -c "drop table notes; --</h2>" "$tmp/body")" 1
+curl -sN --max-time 4 -H "Cookie: __Host-session=$three" $base/notes > "$tmp/mine" & mine=$!
+curl -sN --max-time 4 -H "Cookie: __Host-session=$eve" $base/notes > "$tmp/hers" & hers=$!
+sleep 0.5
+post /notes "$three" -d 'title=breaking+news' > /dev/null
+sleep 0.5
+is "an open page gets the new note" "$(grep -c 'breaking news</h2>' "$tmp/mine")" 1
+is "nobody else's open page does" "$(grep -c 'breaking news' "$tmp/hers" || true)" 0
+post /notes/2/delete "$three" -d '' > /dev/null
+post /signout "$eve" -d '' > /dev/null
+sleep 0.5
+is "signing out ends an open page" "$(grep -c 'no longer available' "$tmp/hers")" 1
+wait $mine $hers || true
 kill "$pid"; wait "$pid" 2>/dev/null || true
 start
 is "session survives a restart" "$(get /account "$three")" 200
-get /notes "$three" > /dev/null
+get /notes/list "$three" > /dev/null
 is "and so does the note" "$(grep -c "drop table notes; --</h2>" "$tmp/body")" 1
 is "delete it" "$(post /notes/1/delete "$three" -d '')" "303 /notes"
-get /notes "$three" > /dev/null
+get /notes/list "$three" > /dev/null
 is "it is gone" "$(grep -c 'No notes yet' "$tmp/body")" 1
 is "sign out" "$(post /signout "$three" -d '')" "303 /"
 is "signed-out session is dead" "$(get /account "$three")" 303

@@ -1,7 +1,7 @@
 namespace site
 
 pub fn kit(move _r: kakuzu.Request) -> kakuzu.Response {
-    layout("UI kit | Kakuzu", "Native controls, styled, with no JavaScript.", kakuzu.view"""
+    layout("/kit", "UI kit | Kakuzu", "Native controls, styled, with no JavaScript.", kakuzu.view"""
         <section class="night top">
         ${snow()}
         <div class="wrap">

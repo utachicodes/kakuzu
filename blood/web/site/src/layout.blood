@@ -1,6 +1,7 @@
 namespace site
 
-pub fn layout(title: str, about: str, body: kakuzu.Html) -> kakuzu.Response {
+/// `path` is the page's one address for search engines.
+pub fn layout(path: str, title: str, about: str, body: kakuzu.Html) -> kakuzu.Response {
     kakuzu.page(kakuzu.view"""
         <!DOCTYPE html>
         <html lang="en">
@@ -10,6 +11,10 @@ pub fn layout(title: str, about: str, body: kakuzu.Html) -> kakuzu.Response {
         <title>$title</title>
         <meta name="description" content="$about">
         <meta name="theme-color" content="#0b302d">
+        <link rel="canonical" href="$SITE$path">
+        <meta property="og:site_name" content="Kakuzu">
+        <meta property="og:type" content="website">
+        <meta property="og:url" content="$SITE$path">
         <meta property="og:title" content="$title">
         <meta property="og:description" content="$about">
         <meta property="og:image" content="https://kakuzu.utachi.website/share.png">
@@ -29,6 +34,7 @@ pub fn layout(title: str, about: str, body: kakuzu.Html) -> kakuzu.Response {
         </nav>
         <label class="snow-switch"><input type="checkbox" role="switch" id="snow" checked> <span>Snow</span></label>
         </header>
+        <div itemscope itemtype="https://schema.org/WebSite"><meta itemprop="name" content="Kakuzu"><meta itemprop="url" content="$SITE/"></div>
         <main id="main">
         $body
         </main>
@@ -93,7 +99,7 @@ pub fn code(label: str, sample: str) -> kakuzu.Html {
 }
 
 pub fn lost(move _r: kakuzu.Request) -> kakuzu.Response {
-    layout("Lost in the snow | Kakuzu", "This page does not exist.", kakuzu.view"""
+    layout("/404", "Lost in the snow | Kakuzu", "This page does not exist.", kakuzu.view"""
         <section class="night lost">
         ${snow()}
         <div class="wrap">

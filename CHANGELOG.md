@@ -24,6 +24,10 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - Forms from one list of fields: the HTML, the browser's checks, the server's
   checks and the messages. A refused form keeps what was typed.
 - `check` also runs every query behind every page against empty tables.
+- Pages that update while they are open, with no JavaScript: `kakuzu.live` shows
+  a `kakuzu.part` and sends it again when data changes. The starter's notes use it.
+- The server runs on `epoll` or `kqueue`, no longer on `io_uring`.
+- The website has a sitemap, canonical addresses and a clearer title for search engines.
 - `run_with_accounts` is now `run_with_database`.
 - `export` refuses private pages and pages that read the database. It used to
   write empty files for private ones.
