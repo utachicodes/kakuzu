@@ -1,0 +1,53 @@
+fn home(_req: Request) -> Response {
+  html("<h1>ok</h1>")
+}
+
+fn user_ok(_req: Request) -> Response {
+  text("user")
+}
+
+fn created(_req: Request) -> Response {
+  Response { status: 201, content_type: "text/plain; charset=utf-8", body: "created" }
+}
+
+test "dispatch function" {
+  let r = home(request(Method.Get, "/", ""))
+  assert r.status == 200
+}
+
+test "dispatch 200" {
+  let a = app();
+  a.get("/", { move req => home(req) });
+  let r = a.dispatch(request(Method.Get, "/", ""));
+  assert r.status == 200
+  assert seg_eq(r.body, "<h1>ok</h1>") == true
+}
+
+test "dispatch 404" {
+  let a = app();
+  a.get("/", { move req => home(req) });
+  let r = a.dispatch(request(Method.Get, "/missing", ""));
+  assert r.status == 404
+}
+
+test "dispatch 405" {
+  let a = app();
+  a.get("/users/:id", { move req => user_ok(req) });
+  let r = a.dispatch(request(Method.Post, "/users/42", ""));
+  assert r.status == 405
+}
+
+test "dispatch param route" {
+  let a = app();
+  a.get("/users/:id", { move req => user_ok(req) });
+  let r = a.dispatch(request(Method.Get, "/users/42", ""));
+  assert r.status == 200
+  assert seg_eq(r.body, "user") == true
+}
+
+test "dispatch post route" {
+  let a = app();
+  a.post("/users", { move req => created(req) });
+  let r = a.dispatch(request(Method.Post, "/users", ""));
+  assert r.status == 201
+}
