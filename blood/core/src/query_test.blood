@@ -1,0 +1,24 @@
+test "query_param extracts value from full path" {
+  let v = query_param("/search?q=hello&page=2", "q")
+  assert seg_eq(v, "hello") == true
+}
+
+test "query_param extracts later value" {
+  let v = query_param("/search?q=hello&page=2", "page")
+  assert seg_eq(v, "2") == true
+}
+
+test "query_param missing returns empty" {
+  let v = query_param("/search?q=hello", "page")
+  assert seg_eq(v, "") == true
+}
+
+test "query_param bare query string" {
+  let v = query_param("q=hello&page=2", "page")
+  assert seg_eq(v, "2") == true
+}
+
+test "query_param no query" {
+  let v = query_param("/search", "q")
+  assert seg_eq(v, "") == true
+}

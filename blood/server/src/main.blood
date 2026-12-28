@@ -2,7 +2,11 @@ pub fn status_text(code: u16) -> str {
   if code == 200 { return "OK" }
   if code == 201 { return "Created" }
   if code == 204 { return "No Content" }
+  if code == 301 { return "Moved Permanently" }
+  if code == 302 { return "Found" }
   if code == 400 { return "Bad Request" }
+  if code == 401 { return "Unauthorized" }
+  if code == 403 { return "Forbidden" }
   if code == 404 { return "Not Found" }
   if code == 405 { return "Method Not Allowed" }
   if code == 500 { return "Internal Server Error" }
@@ -31,6 +35,23 @@ pub fn seg_eq(a: str, b: str) -> bool {
     continue(i + 1)
   }
   false
+}
+
+pub fn seg_eq_ignore_ascii_case(a: str, b: str) -> bool {
+  if a.len() != b.len() { return false }
+  loop (i: u64 = 0) {
+    if i >= a.len() { return true }
+    let aa = lower_ascii(a.byte(i))
+    let bb = lower_ascii(b.byte(i))
+    if aa != bb { return false }
+    continue(i + 1)
+  }
+  false
+}
+
+fn lower_ascii(b: u8) -> u8 {
+  if b >= 65 && b <= 90 { return b + 32 }
+  b
 }
 
 pub fn contains(hay: str, needle: str) -> bool {
@@ -63,7 +84,73 @@ pub fn parse_path(line: str) -> str {
   line[start..p_end]
 }
 
+pub fn parse_header(raw: str, name: str) -> str {
+  // Minimal header parse: scan lines for "Name: value" (case-insensitive name).
+  loop (i: u64 = 0) {
+    if i >= raw.len() { return "" }
+    let line_end = line_end_at(raw, i)
+    // empty line means end of headers
+    if line_end == i { return "" }
+    let colon = find_byte(raw, i, line_end, 58)
+    if colon > i {
+      let key = raw[i..colon]
+      if seg_eq_ignore_ascii_case(key, name) {
+        let vstart = skip_space(raw, colon + 1, line_end)
+        return raw[vstart..line_end]
+      }
+    }
+    let next = next_line_start(raw, line_end)
+    if next <= i { return "" }
+    continue(next)
+  }
+  ""
+}
+
+fn line_end_at(s: str, start: u64) -> u64 {
+  loop (i: u64 = start) {
+    if i >= s.len() { return i }
+    let b = s.byte(i)
+    if b == 13 || b == 10 { return i }
+    continue(i + 1)
+  }
+  start
+}
+
+fn next_line_start(s: str, line_end: u64) -> u64 {
+  let i = if line_end < s.len() && s.byte(line_end) == 13 { line_end + 1 } else { line_end }
+  if i < s.len() && s.byte(i) == 10 { return i + 1 }
+  i
+}
+
+fn find_byte(s: str, start: u64, limit: u64, needle: u8) -> u64 {
+  loop (i: u64 = start) {
+    if i >= limit { return limit }
+    if s.byte(i) == needle { return i }
+    continue(i + 1)
+  }
+  limit
+}
+
+fn skip_space(s: str, start: u64, limit: u64) -> u64 {
+  loop (i: u64 = start) {
+    if i >= limit { return i }
+    let b = s.byte(i)
+    if b != 32 && b != 9 { return i }
+    continue(i + 1)
+  }
+  limit
+}
+
 pub fn format_response(status: u16, content_type: str, body: str) -> str {
+  format_response_with_location(status, content_type, "", body)
+}
+
+pub fn format_response_with_location(status: u16, content_type: str, location: str, body: str) -> str {
+  let bytes = format_response_bytes(status, content_type, location, body)
+  bytes.to_str() catch { _ => "" }
+}
+
+pub fn format_response_bytes(status: u16, content_type: str, location: str, body: str) -> std.bytes.Bytes {
   let out = std.bytes.Bytes.new();
   out.push_str("HTTP/1.1 ");
   out.push_str(int_to_str(status));
@@ -73,9 +160,13 @@ pub fn format_response(status: u16, content_type: str, body: str) -> str {
   out.push_str(content_type);
   out.push_str("\r\nContent-Length: ");
   out.push_str(u64_to_str(body.len()));
+  if location.len() > 0 {
+    out.push_str("\r\nLocation: ");
+    out.push_str(location);
+  }
   out.push_str("\r\nConnection: close\r\n\r\n");
   out.push_str(body);
-  out.to_str() catch { _ => "" }
+  out
 }
 
 fn int_to_str(n: u16) -> str {

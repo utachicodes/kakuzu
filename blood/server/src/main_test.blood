@@ -8,3 +8,31 @@ test "format response includes status and body" {
   assert r.contains("404 Not Found") == true
   assert r.contains("Content-Length: 9") == true
 }
+
+test "parse header case insensitive" {
+  let raw = "GET / HTTP/1.1\r\nHost: example.com\r\nContent-Type: text/plain\r\n\r\n"
+  let h = parse_header(raw, "host")
+  assert seg_eq(h, "example.com") == true
+  let ct = parse_header(raw, "content-type")
+  assert seg_eq(ct, "text/plain") == true
+}
+
+test "parse header missing returns empty" {
+  let raw = "GET / HTTP/1.1\r\nHost: example.com\r\n\r\n"
+  let x = parse_header(raw, "x-missing")
+  assert seg_eq(x, "") == true
+}
+
+test "format response with location" {
+  let r = format_response_with_location(302, "text/plain; charset=utf-8", "/login", "Found")
+  assert contains(r, "302 Found") == true
+  assert contains(r, "Location: /login") == true
+  assert contains(r, "Content-Length: 5") == true
+}
+
+test "format response bytes returns bytes" {
+  let b = format_response_bytes(200, "text/plain; charset=utf-8", "", "ok")
+  let r = b.to_str() catch { _ => "" }
+  assert contains(r, "HTTP/1.1 200 OK") == true
+  assert contains(r, "Content-Length: 2") == true
+}
