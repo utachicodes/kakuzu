@@ -96,11 +96,22 @@ pub fn App.export(a: App, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { 
     }
 }
 
+/// Linux can hold a port for a moment after the last server exits, so a restart waits up to three seconds for it.
 priv fn listen(port: u16) needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, Stopped } {
-    try { http.serve(port)? } catch {
-        std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }
-        e => fail Stopped { why: "two routes conflict: $e" }
+    for tries in 0..31 {
+        try { http.serve(port)?; return } catch {
+            std.sys.IoError { path, kind } => {
+                if !port_taken(kind) { fail std.sys.IoError { path, kind } }
+                if tries == 30 { fail Stopped { why: "port $port is in use by another program. Set PORT to use a different one." } }
+                std.sys.Clock.sleep(std.time.Duration { ns: 100000000 })
+            }
+            e => fail Stopped { why: "two routes conflict: $e" }
+        }
     }
+}
+
+priv fn port_taken(kind: std.sys.IoKind) -> bool {
+    match kind { .Other { code } => code == std.os.EADDRINUSE, _ => false }
 }
 
 /// Runs the app from `main`. `PORT` picks the port, 3000 without it.
@@ -132,7 +143,11 @@ priv fn App.serve_accounts(move a: App, file: str, policy: Policy) needs { std.s
     let .Some(port) = a.start()? else { return }
     make_private(file)?
     let db = bsqlite.Database.open_rw(file) catch { e => fail Stopped { why: "cannot open $file: $e" } }
-    try { create_tables(mut db)? } catch { e => { bsqlite.Database.close(move db); fail Stopped { why: "cannot prepare $file: $e" } } }
+    db.set_busy_timeout(std.time.Duration { ns: 3000000000 })
+    try { create_tables(mut db)? } catch {
+        bsqlite.Error.Busy => { bsqlite.Database.close(move db); fail Stopped { why: "$file is in use. Is the app already running?" } }
+        e => { bsqlite.Database.close(move db); fail Stopped { why: "cannot prepare $file: $e" } }
+    }
     let shared = std.sync.Shared.new_mutex(move db)
     defer std.sync.Shared.release_mutex_with(move shared, { move d => bsqlite.Database.close(move d) })
     provide { Served(a), SqliteAccounts(shared, policy) } { listen(port)? }
