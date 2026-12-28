@@ -52,12 +52,29 @@ async fn main() -> Result<()> {
 
 ## Install (alpha, from source)
 
+Kakuzu is not on crates.io yet. Install the `kakuzu` CLI from this repo (requires Rust 1.88+):
+
 ```sh
+git clone https://github.com/utachicodes/kakuzu.git
+cd kakuzu
 cargo install --path crates/kakuzu-cli
+```
+
+This installs the `kakuzu` binary. Confirm it:
+
+```sh
+kakuzu --version
+```
+
+Then create and run an app:
+
+```sh
 kakuzu new my-app
 cd my-app
 kakuzu dev
 ```
+
+Open `http://localhost:3000` (or the port you passed with `--port`).
 
 ## Docs
 

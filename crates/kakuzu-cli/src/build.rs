@@ -7,7 +7,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
         match arg.as_str() {
             "--debug" => release = false,
             "--release" => release = true,
-            other => return Err(format!("unknown argument '{other}' for kakuzu build")),
+            "--help" | "-h" => {
+                print!("{}", crate::BUILD_USAGE);
+                return Ok(());
+            }
+            other => {
+                return Err(format!(
+                    "unknown argument '{other}' for 'kakuzu build'\n\n{}",
+                    crate::BUILD_USAGE
+                ));
+            }
         }
     }
 
