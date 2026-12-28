@@ -1,0 +1,24 @@
+name: Web
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ["blood/web/**", "vercel.json", ".github/workflows/web.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    name: test, build, check export
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood 0.0.25
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood test
+        working-directory: blood/web
+      - run: blood/web/check-site.sh

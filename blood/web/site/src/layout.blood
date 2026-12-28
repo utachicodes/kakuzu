@@ -1,0 +1,72 @@
+namespace site
+
+pub fn layout(title: str, about: str, body: kakuzu.Html) -> kakuzu.Response {
+    kakuzu.page(kakuzu.view"""
+        <!DOCTYPE html>
+        <html lang="en">
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>$title</title>
+        <meta name="description" content="$about">
+        <meta name="theme-color" content="#0b302d">
+        <meta property="og:title" content="$title">
+        <meta property="og:description" content="$about">
+        <meta property="og:image" content="https://kakuzu.utachi.website/share.png">
+        <meta name="twitter:card" content="summary_large_image">
+        <link rel="icon" href="/icon.svg" type="image/svg+xml">
+        <link rel="preload" href="/anybody.woff2" as="font" type="font/woff2" crossorigin>
+        <link rel="stylesheet" href="/site.css">
+        </head>
+        <body>
+        <a class="skip" href="#main">Skip to content</a>
+        <header class="bar">
+        <a class="mark" href="/">Kakuzu</a>
+        <nav aria-label="Main">
+        <a href="/start">Start</a>
+        <a href="/kit">UI kit</a>
+        <a href="$REPO">GitHub</a>
+        </nav>
+        <label class="snow-switch"><input type="checkbox" role="switch" id="snow" checked> <span>Snow</span></label>
+        </header>
+        <main id="main">
+        $body
+        </main>
+        <footer class="night foot">
+        ${snow()}
+        <div class="wrap">
+        <p class="foot-line">You scrolled the whole page and nothing hydrated.</p>
+        <p>Kakuzu is MIT licensed, early pre-alpha, and made in Dakar. This site is a Kakuzu app. <a href="$REPO/tree/main/blood/web/site">Read its source</a>.</p>
+        </div>
+        </footer>
+        </body>
+        </html>
+        """)
+}
+
+/// Three sheets of flakes at three distances. CSS moves them. Nothing else does.
+pub fn snow() -> kakuzu.Html {
+    kakuzu.view"""
+        <div class="snow" aria-hidden="true"><i></i><i></i><i></i></div>
+        """
+}
+
+/// Code on the page. `sample` is escaped like any other text.
+pub fn code(label: str, sample: str) -> kakuzu.Html {
+    kakuzu.view"""
+        <pre tabindex="0" role="region" aria-label="$label"><code>$sample</code></pre>
+        """
+}
+
+pub fn lost(move _r: kakuzu.Request) -> kakuzu.Response {
+    layout("Lost in the snow | Kakuzu", "This page does not exist.", kakuzu.view"""
+        <section class="night lost">
+        ${snow()}
+        <div class="wrap">
+        <h1>404. Lost in the snow.</h1>
+        <p class="lede">This page does not exist. A client-side router would have shown you a spinner first.</p>
+        <p><a class="button" href="/">Back to the cabin</a></p>
+        </div>
+        </section>
+        """)
+}

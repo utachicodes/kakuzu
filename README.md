@@ -7,11 +7,11 @@
 The fullstack web framework for the AI era.
 
 [![CI](https://github.com/utachicodes/kakuzu/actions/workflows/ci.yml/badge.svg)](https://github.com/utachicodes/kakuzu/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE-MIT)
+[![License: MIT](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-alpha-f4a261.svg)](https://github.com/utachicodes/kakuzu)
-[![Website](https://img.shields.io/badge/web-kakuzu-2f6f95.svg)](https://kakuzu-vercel.vercel.app)
+[![Website](https://img.shields.io/badge/web-kakuzu-2f6f95.svg)](https://kakuzu.utachi.website)
 
-[Website](https://kakuzu-vercel.vercel.app) · [Docs](https://kakuzu-vercel.vercel.app/#docs) · [GitHub](https://github.com/utachicodes/kakuzu)
+[Website](https://kakuzu.utachi.website) · [Docs](https://kakuzu.utachi.website/start) · [GitHub](https://github.com/utachicodes/kakuzu)
 
 </div>
 
@@ -19,7 +19,7 @@ The fullstack web framework for the AI era.
 
 > **Alpha.** Kakuzu is in active development. APIs and tooling may change. Do not use it for security-critical production workloads yet.
 
-Blood-native core work is in progress under `blood/` (scaffold, not feature-parity). Users install Kakuzu only; they do not install Blood separately.
+The Blood version of Kakuzu lives in [`blood/web`](blood/web). It serves the website, which ships no JavaScript. It is new and smaller than the Rust version below: no auth, forms or islands yet.
 
 ## Why Kakuzu
 
@@ -85,7 +85,7 @@ Open `http://localhost:3000` (or the port you passed with `--port`).
 - `c.html(view { ... })` render server HTML
 - `<Counter initial={0} />` interactive island
 
-Full docs: https://kakuzu-vercel.vercel.app/#docs
+Full docs: https://kakuzu.utachi.website/start
 
 ## Deploy
 

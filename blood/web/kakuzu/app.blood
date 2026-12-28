@@ -1,0 +1,156 @@
+/// The application: explicit routes, plain handlers, safe headers on every response.
+namespace kakuzu
+
+pub struct Request {
+    pub path: str
+    pub params: Vec<str> = []
+    pub body: str = ""
+}
+
+/// Route parameter `i`, in the order it appears in the pattern. Empty when missing.
+pub fn Request.param(r: Request, i: u64) -> str { r.params.get_cloned(i) ?? "" }
+
+pub struct Response {
+    pub status: u16 = 200
+    pub content_type: str = "text/html; charset=utf-8"
+    pub body: Vec<u8> = []
+    pub location: str = ""
+}
+
+/// Answers with a page.
+pub fn page(markup: Html) -> Response {
+    Response { body: std.bytes.of_str(markup.as_str()) }
+}
+
+pub fn text(s: str) -> Response {
+    Response { content_type: "text/plain; charset=utf-8", body: std.bytes.of_str(s) }
+}
+
+/// Sends the browser to a path on this site. Anything else goes to `/`, so there are no open redirects.
+pub fn redirect(path: str) -> Response {
+    let to = html.Url.parse_local(path) catch { _ => html.Url.raw_trusted("/") }
+    Response { status: 303, content_type: "text/plain; charset=utf-8", location: to.into_str() }
+}
+
+pub fn Response.with_status(move r: Response, status: u16) -> Response { Response { status, ..r } }
+
+@derive(Copy, Eq) pub enum Method { Get, Post }
+
+priv struct Route { method: Method, pattern: str, run: fn(move Request) -> Response }
+
+priv struct Asset { path: str, file: str, content_type: str }
+
+priv struct Loaded { path: str, content_type: str, bytes: Vec<u8> }
+
+pub struct App {
+    priv routes: Vec<Route> = []
+    priv loaded: Vec<Loaded> = []
+    priv assets: Vec<Asset> = []
+    priv missing: Option<fn(move Request) -> Response> = .None
+}
+
+pub fn app() -> App { App {} }
+
+pub fn App.get(mut a: App, pattern: str, run: fn(move Request) -> Response) {
+    a.routes.push(Route { method: .Get, pattern: pattern.clone(), run })
+}
+
+pub fn App.post(mut a: App, pattern: str, run: fn(move Request) -> Response) {
+    a.routes.push(Route { method: .Post, pattern: pattern.clone(), run })
+}
+
+/// Serves one file at one path. Kakuzu never maps a URL onto a folder, so there is nothing to traverse.
+pub fn App.asset(mut a: App, path: str, file: str) {
+    a.assets.push(Asset { path: path.clone(), file: file.clone(), content_type: media_type(file) })
+}
+
+/// The page for paths that match nothing.
+pub fn App.not_found(mut a: App, run: fn(move Request) -> Response) { a.missing = .Some(run) }
+
+priv fn media_type(file: str) -> str {
+    if file.ends_with(".css") { return "text/css; charset=utf-8" }
+    if file.ends_with(".woff2") { return "font/woff2" }
+    if file.ends_with(".svg") { return "image/svg+xml" }
+    if file.ends_with(".png") { return "image/png" }
+    if file.ends_with(".txt") { return "text/plain; charset=utf-8" }
+    "application/octet-stream"
+}
+
+/// Sent with every response. Scripts are refused by the browser itself, not by convention.
+pub const CSP: str = "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+
+pub fn security_headers() -> Vec<(str, str)> {
+    [
+        ("Content-Security-Policy", CSP),
+        ("X-Content-Type-Options", "nosniff"),
+        ("Referrer-Policy", "no-referrer"),
+        ("Cross-Origin-Opener-Policy", "same-origin"),
+        ("Cross-Origin-Resource-Policy", "same-origin"),
+        ("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()"),
+    ]
+}
+
+priv fn segments(path: str) -> Vec<str> {
+    path.split("/").filter { s => !s.is_empty() }
+}
+
+/// Parameters when `pattern` matches `path`, `.None` otherwise. `{name}` takes one segment.
+pub fn match_path(pattern: str, path: str) -> Option<Vec<str>> {
+    let want = segments(pattern)
+    let have = segments(path)
+    if want.len() != have.len() { return .None }
+    let params: Vec<str> = []
+    for i in 0..want.len() {
+        if want[i].starts_with("{") && want[i].ends_with("}") {
+            let value = ""
+            std.url.decode_segment(have[i], mut value) catch { _ => return .None }
+            params.push(move value)
+        } else if want[i] != have[i] {
+            return .None
+        }
+    }
+    .Some(params)
+}
+
+/// Runs one request through the app without a socket. Tests, export and the server all use this.
+pub fn App.handle(a: App, method: Method, path: str, body: str) -> Response {
+    let other_method = false
+    for r in a.routes {
+        if match_path(r.pattern, path) is .Some(params) {
+            if r.method == method {
+                let run = r.run
+                return run(move Request { path: path.clone(), params: params.clone(), body: body.clone() })
+            }
+            other_method = true
+        }
+    }
+    for f in a.loaded {
+        if f.path == path { return Response { content_type: f.content_type.clone(), body: f.bytes.clone() } }
+    }
+    if other_method { return text("405 method not allowed\n").with_status(405) }
+    match a.missing {
+        .Some(run) => run(move Request { path: path.clone() }).with_status(404)
+        .None => text("404 not found\n").with_status(404)
+    }
+}
+
+test "parameters match one segment" {
+    assert match_path("/u/{name}", "/u/ada") == .Some(["ada"])
+    assert match_path("/u/{name}", "/u/ada/edit") == .None
+    assert match_path("/u/{name}", "/u/ada%20l") == .Some(["ada l"])
+    assert match_path("/", "/") == .Some([])
+}
+
+test "redirects stay on this site" {
+    assert redirect("//evil.example").location == "/"
+    assert redirect("https://evil.example").location == "/"
+    assert redirect("/account").location == "/account"
+}
+
+test "unknown paths and wrong methods" {
+    let a = app()
+    a.get("/", { move _r => text("home") })
+    assert a.handle(.Get, "/", "").status == 200
+    assert a.handle(.Post, "/", "").status == 405
+    assert a.handle(.Get, "/nope", "").status == 404
+}

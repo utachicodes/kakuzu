@@ -1,0 +1,42 @@
+namespace site
+
+priv const INSTALL: str = """
+    curl -fsSL https://blood-lang.org/install.sh | sh
+    git clone https://github.com/utachicodes/kakuzu.git
+    cd kakuzu/blood/web/site
+    blood run
+    """
+
+priv const EXPORT: str = """
+    blood build -o ./site --release
+    ./site routes
+    ./site export dist
+    ./site
+    """
+
+pub fn start(move _r: kakuzu.Request) -> kakuzu.Response {
+    layout("Start | Kakuzu", "Run a Kakuzu app from source.", kakuzu.view"""
+        <section class="night top">
+        ${snow()}
+        <div class="wrap">
+        <h1>Start</h1>
+        <p class="lede">There is no installer yet. You clone the repository and run this website, then change it into yours.</p>
+        </div>
+        </section>
+        <section class="field">
+        <div class="wrap narrow">
+        <h2>Run it</h2>
+        <p>Kakuzu is written in Blood, so you need the Blood compiler (macOS on Apple silicon, or Linux). The first line installs it.</p>
+        ${code("Install and run", INSTALL)}
+        <p>Open <code>http://localhost:3000</code>. Set <code>PORT</code> to use another port.</p>
+        <h2>Ship it</h2>
+        <p>The build gives you one program. It lists its routes, writes the site out as plain files for any static host, or serves it.</p>
+        ${code("Build and export", EXPORT)}
+        <p>Put a proxy such as Caddy or nginx in front when you serve it yourself. Kakuzu speaks plain HTTP and listens on your machine only.</p>
+        <h2>Change it</h2>
+        <p>Pages live in <code>src</code>, files in <code>public</code>. Add a function that returns <code>kakuzu.page(...)</code>, give it a route in <code>main.blood</code>, and run it again.</p>
+        <p><a class="button" href="$REPO">Open the repository</a></p>
+        </div>
+        </section>
+        """)
+}

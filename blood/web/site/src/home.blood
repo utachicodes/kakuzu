@@ -1,0 +1,138 @@
+namespace site
+
+priv const HELLO: str = r#"namespace hello
+
+fn home(move _r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.page(kakuzu.view"<h1>Hello</h1>")
+}
+
+pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
+    provide { std.sys.Host } {
+        let app = kakuzu.app()
+        app.get("/", home)
+        app.run()?
+    }
+}"#
+
+priv const PARAMS: str = r#"fn profile(move r: kakuzu.Request) -> kakuzu.Response {
+    let name = r.param(0)
+    kakuzu.page(kakuzu.view"<h1>$name</h1>")
+}
+
+app.get("/u/{name}", profile)
+app.post("/u/{name}", rename)
+app.asset("/site.css", "public/site.css")
+app.not_found(lost)"#
+
+priv const ESCAPE: str = r#"let name = "<script>steal()</script>"
+let link = "javascript:steal()"
+
+kakuzu.view"<p>$name</p>"
+// <p>&lt;script&gt;steal()&lt;/script&gt;</p>
+
+kakuzu.view"""
+    <a href="$link">hi</a>
+    """
+// <a href="about:invalid">hi</a>"#
+
+/// The policy this very page was sent with, one rule per line.
+priv fn policy() -> str { "content-security-policy:\n  ${kakuzu.CSP.replace("; ", ";\n  ")}" }
+
+pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
+    layout("Kakuzu: the web framework without the JavaScript",
+        "Kakuzu renders HTML, ships as one binary and sends the browser no JavaScript. Early pre-alpha.",
+        kakuzu.view"""
+        <section class="night hero">
+        ${snow()}
+        <div class="wrap">
+        <h1>The web, minus the <span class="cut" data-t="JavaScript">JavaScript<i class="seam"></i></span></h1>
+        <p class="lede">Kakuzu is a web framework that renders HTML, ships as one binary and sends the browser nothing to run. It is snowing on this page. That is not JavaScript either.</p>
+        <p class="actions"><a class="button" href="/start">Build a page</a> <a class="quiet" href="#crossed">See who got crossed out</a></p>
+        <p class="status"><strong>Early pre-alpha.</strong> It works, it will change, and nobody should run a bank on it.</p>
+        </div>
+        <svg class="pines" viewBox="0 0 1200 170" preserveAspectRatio="none" aria-hidden="true"><path class="far" d="M0 170V96l22-38 22 38 20-52 30 60 26-44 24 50 34-74 36 78 30-40 26 42 28-66 32 70 30-36 34 40 26-58 34 62 36-84 38 88 26-42 30 40 28-60 32 64 34-46 28 44 30-72 36 76 28-38 30 40 32-62 34 60 26-44 32 48 36-80 36 82 28-46 30 42 26-56 30 58 34-40 30 38v84z"/><path class="near" d="M0 170v-30c180-44 330-30 520-10s420 26 680-22v62z"/></svg>
+        </section>
+
+        ${crossed_out()}
+
+        <section class="ice proof" aria-labelledby="proof">
+        <div class="wrap two">
+        <div>
+        <h2 id="proof">View source. We’ll wait.</h2>
+        <p>Every Kakuzu response tells the browser to refuse scripts. If we slipped one in, your browser would block it. If one reached a page, the build would stop.</p>
+        <p>So the tabs below, the menus in the <a href="/kit">UI kit</a>, the stitching and the weather are HTML and CSS. The browser already had a UI framework. People kept shipping it a second one.</p>
+        </div>
+        ${code("The security policy this page was sent with", policy())}
+        </div>
+        <dl class="wrap weights">
+        <div><dt>JavaScript on this page</dt><dd>0 B</dd></div>
+        <div><dt>Memory to serve it 60,000 times</dt><dd>3.4 MB</dd></div>
+        <div><dt>The whole server, as a file</dt><dd>0.9 MB</dd></div>
+        </dl>
+        <p class="wrap fine">Memory and size measured on an Apple M3 Pro, one process, 32 connections, no failures. <a href="$REPO/tree/main/blood/web#numbers">Run it yourself</a>.</p>
+        </section>
+
+        <section class="field" aria-labelledby="looks">
+        <div class="wrap">
+        <h2 id="looks">What you write</h2>
+        <p class="lede">Routes you can read, handlers that are functions, and templates that know what they are escaping.</p>
+        <fieldset class="tabs">
+        <legend class="hide">Code examples</legend>
+        <label><input type="radio" name="tab" checked> A whole app</label>
+        <label><input type="radio" name="tab"> Routes</label>
+        <label><input type="radio" name="tab"> An attack</label>
+        <div class="panel">${code("A whole Kakuzu app", HELLO)}</div>
+        <div class="panel">${code("Kakuzu routes", PARAMS)}</div>
+        <div class="panel">${code("How Kakuzu escapes an attack", ESCAPE)}</div>
+        </fieldset>
+        </div>
+        </section>
+
+        <section class="night safe" aria-labelledby="safe">
+        ${snow()}
+        <div class="wrap">
+        <h2 id="safe">Hard to hack by accident</h2>
+        <dl class="facts">
+        <div><dt>Escaping knows where it is</dt><dd>Text, attributes, links and CSS each have their own rules. A <code>javascript:</code> link comes out dead.</dd></div>
+        <div><dt>Headers are not homework</dt><dd>Content policy, framing, sniffing, referrer and permissions are set on every response before you write a line.</dd></div>
+        <div><dt>Redirects stay home</dt><dd>A redirect to another site becomes a redirect to <code>/</code>. Files are served by name, so there is no folder to climb out of.</dd></div>
+        <div><dt>Ready for quantum computers, with an asterisk</dt><dd>This site is served with <code>X25519MLKEM768</code>, a post-quantum key exchange, to browsers that support it. Our host does that part. Kakuzu does not do its own TLS yet, and says so.</dd></div>
+        </dl>
+        </div>
+        </section>
+
+        <section class="field honest" aria-labelledby="honest">
+        <div class="wrap">
+        <h2 id="honest">Now the part other homepages skip</h2>
+        <div class="two">
+        <div>
+        <h3>Works today</h3>
+        <ul class="ticks">
+        <li>Routes, parameters, 404 and 405</li>
+        <li>Templates with contextual escaping</li>
+        <li>Security headers on every response</li>
+        <li>One binary that serves or exports the site</li>
+        <li>A build that stops if a page contains a script</li>
+        </ul>
+        </div>
+        <div>
+        <h3>Not built yet</h3>
+        <ul class="todo">
+        <li>Accounts: password hashing, sessions, CSRF</li>
+        <li>Forms, validation and a database layer</li>
+        <li>Interactive islands compiled to WebAssembly</li>
+        <li>The same interface in a native window</li>
+        <li>Our own post-quantum TLS, after an audit</li>
+        </ul>
+        </div>
+        </div>
+        <h3>Do not use Kakuzu if</h3>
+        <ul class="plain">
+        <li>You need it to work the same way next month.</li>
+        <li>You are building Figma. Some apps really do need JavaScript. Your blog is not one of them.</li>
+        <li>You want an ecosystem. Ours is this page.</li>
+        </ul>
+        </div>
+        </section>
+        """)
+}
