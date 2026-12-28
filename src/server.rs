@@ -1,5 +1,6 @@
 use std::convert::Infallible;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::Bytes;
 use http::{Method, Request, Response as HttpResponse, StatusCode};
@@ -9,6 +10,7 @@ use http_body_util::{BodyExt, Full, combinators::BoxBody};
 use hyper::service::service_fn;
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::app::{App, Built};
@@ -40,11 +42,37 @@ impl App {
         self.serve(listener).await
     }
 
-    /// Serve on an existing listener until ctrl-c (graceful).
+    /// Serve on an existing listener until ctrl-c or SIGTERM (graceful).
     pub async fn serve(mut self, listener: TcpListener) -> Result<()> {
         let built = self.built()?;
         serve_built(built, listener).await
     }
+}
+
+/// First pause after a failed `accept`, doubled on each consecutive
+/// failure up to [`ACCEPT_BACKOFF_MAX`].
+const ACCEPT_BACKOFF_MIN: Duration = Duration::from_millis(5);
+const ACCEPT_BACKOFF_MAX: Duration = Duration::from_secs(1);
+
+/// The pause after the next consecutive `accept` failure.
+fn next_accept_backoff(current: Option<Duration>) -> Duration {
+    match current {
+        None => ACCEPT_BACKOFF_MIN,
+        Some(d) => (d * 2).min(ACCEPT_BACKOFF_MAX),
+    }
+}
+
+/// Errors that belong to one already-dead connection, not to the
+/// listener: retry at once. Everything else (EMFILE, ENFILE, ENOBUFS,
+/// ...) means the process is out of a resource, so back off instead of
+/// spinning at 100% CPU.
+fn is_connection_scoped_accept_error(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::Interrupted
+    )
 }
 
 /// How long in-flight connections get to finish after shutdown starts.
@@ -91,15 +119,40 @@ pub(crate) async fn serve_until(
     let mut connections: JoinSet<()> = JoinSet::new();
     let (tx, rx) = tokio::sync::watch::channel(false);
     let mut shutdown = std::pin::pin!(shutdown);
+    // One permit per open connection. Taking the permit *before*
+    // accepting leaves excess clients in the OS accept queue.
+    let permits = Arc::new(Semaphore::new(state.built.limits.max_connections));
+    let mut backoff: Option<Duration> = None;
 
     loop {
+        let permit = tokio::select! {
+            _ = &mut shutdown => break,
+            // Reap finished connection tasks so they do not pile up.
+            Some(_) = connections.join_next(), if !connections.is_empty() => continue,
+            permit = permits.clone().acquire_owned() => match permit {
+                Ok(p) => p,
+                Err(_) => break,
+            },
+        };
         tokio::select! {
             _ = &mut shutdown => break,
             accepted = listener.accept() => {
                 let (stream, _peer) = match accepted {
-                    Ok(x) => x,
+                    Ok(x) => {
+                        backoff = None;
+                        x
+                    }
                     Err(e) => {
+                        drop(permit);
                         eprintln!("kakuzu: accept error: {e}");
+                        if !is_connection_scoped_accept_error(&e) {
+                            let pause = next_accept_backoff(backoff);
+                            backoff = Some(pause);
+                            tokio::select! {
+                                _ = &mut shutdown => break,
+                                _ = tokio::time::sleep(pause) => {}
+                            }
+                        }
                         continue;
                     }
                 };
@@ -107,6 +160,7 @@ pub(crate) async fn serve_until(
                 let rx = rx.clone();
                 connections.spawn(async move {
                     let _ = serve_connection(st, stream, rx).await;
+                    drop(permit);
                 });
             }
         }
@@ -137,12 +191,16 @@ async fn serve_connection(
     stream: TcpStream,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // Detect HTTP/2 prior knowledge by peeking the client preface.
+    let limits = state.built.limits;
+    // Detect HTTP/2 prior knowledge by peeking the client preface. A
+    // client that connects and never sends a byte is dropped here,
+    // before hyper (and its header timer) is involved.
     let mut peek = [0u8; 24];
     let is_h2 = tokio::select! {
-        r = stream.peek(&mut peek) => match r {
-            Ok(_) => &peek == b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
-            Err(_) => false,
+        r = tokio::time::timeout(limits.header_read_timeout, stream.peek(&mut peek)) => match r {
+            Ok(Ok(_)) => &peek == b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n",
+            Ok(Err(_)) => false,
+            Err(_elapsed) => return Ok(()),
         },
         // Shutdown before the client sent anything: just close.
         _ = shutdown_requested(&mut shutdown) => return Ok(()),
@@ -153,7 +211,12 @@ async fn serve_connection(
         async move { Ok::<_, Infallible>(st.handle(req).await) }
     });
     if is_h2 {
+        // HTTP/2 has no header-read timeout; ping idle peers instead and
+        // drop the ones that stop answering.
         let conn = hyper::server::conn::http2::Builder::new(hyper_util::rt::TokioExecutor::new())
+            .timer(hyper_util::rt::TokioTimer::new())
+            .keep_alive_interval(Some(limits.header_read_timeout))
+            .keep_alive_timeout(limits.header_read_timeout)
             .serve_connection(io, svc);
         let mut conn = std::pin::pin!(conn);
         tokio::select! {
@@ -165,6 +228,8 @@ async fn serve_connection(
         }
     } else {
         let conn = hyper::server::conn::http1::Builder::new()
+            .timer(hyper_util::rt::TokioTimer::new())
+            .header_read_timeout(limits.header_read_timeout)
             .serve_connection(io, svc)
             .with_upgrades();
         let mut conn = std::pin::pin!(conn);
@@ -185,7 +250,18 @@ impl ServerState {
         req: Request<hyper::body::Incoming>,
     ) -> HttpResponse<BoxBody<Bytes, Infallible>> {
         let is_head = req.method() == Method::HEAD;
-        let (status, headers, body) = match collect_body(req, self.built.body_limit).await {
+        let read = tokio::time::timeout(
+            self.built.limits.read_timeout,
+            collect_body(req, self.built.body_limit),
+        )
+        .await
+        .unwrap_or_else(|_elapsed| {
+            Err(Error::new(
+                StatusCode::REQUEST_TIMEOUT,
+                "timed out reading the request body",
+            ))
+        });
+        let (status, headers, body) = match read {
             Ok(parts) => match dispatch(&self.built, parts).await {
                 Ok(res) => res.into_parts(),
                 Err(e) => error_parts(e),
@@ -357,6 +433,38 @@ pub(crate) async fn dispatch(built: &Built, parts: RequestData) -> Result<Respon
 
     let ctx = Context::new(parts, params, built.state.clone(), route_pattern);
     run_at(chain, 0, endpoint, ctx).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accept_backoff_doubles_and_caps() {
+        let mut d = next_accept_backoff(None);
+        assert_eq!(d, ACCEPT_BACKOFF_MIN);
+        for _ in 0..20 {
+            let next = next_accept_backoff(Some(d));
+            assert!(next >= d && next <= ACCEPT_BACKOFF_MAX);
+            d = next;
+        }
+        assert_eq!(d, ACCEPT_BACKOFF_MAX);
+    }
+
+    #[test]
+    fn resource_exhaustion_is_not_connection_scoped() {
+        use std::io::{Error, ErrorKind};
+        assert!(is_connection_scoped_accept_error(&Error::from(
+            ErrorKind::ConnectionAborted
+        )));
+        // EMFILE has no stable ErrorKind; it must not be retried hot.
+        assert!(!is_connection_scoped_accept_error(
+            &Error::from_raw_os_error(24)
+        ));
+        assert!(!is_connection_scoped_accept_error(&Error::from(
+            ErrorKind::OutOfMemory
+        )));
+    }
 }
 
 #[cfg(test)]

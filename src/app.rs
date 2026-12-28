@@ -1,6 +1,7 @@
 use std::any::Any;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use http::Method;
 
@@ -26,12 +27,34 @@ pub(crate) struct BuiltRoute {
     pub bare_wildcard: bool,
 }
 
+/// Network-server limits, set with the `App` builder methods.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ServerLimits {
+    /// Max time to receive a request head (also bounds an idle keep-alive wait).
+    pub header_read_timeout: Duration,
+    /// Max time to receive a whole request body.
+    pub read_timeout: Duration,
+    /// Max simultaneously open connections.
+    pub max_connections: usize,
+}
+
+impl Default for ServerLimits {
+    fn default() -> Self {
+        Self {
+            header_read_timeout: Duration::from_secs(30),
+            read_timeout: Duration::from_secs(30),
+            max_connections: 10_000,
+        }
+    }
+}
+
 pub(crate) struct Built {
     pub by_method: HashMap<Method, matchit::Router<usize>>,
     pub routes: Vec<BuiltRoute>,
     pub app_chain: Arc<Vec<Arc<BoxedMiddleware>>>,
     pub state: Option<Arc<dyn Any + Send + Sync>>,
     pub body_limit: usize,
+    pub limits: ServerLimits,
 }
 
 /// The application. Configure it, then call `listen()`.
@@ -53,6 +76,7 @@ pub struct App {
     pub(crate) middlewares: Vec<Arc<BoxedMiddleware>>,
     pub(crate) state: Option<Arc<dyn Any + Send + Sync>>,
     pub(crate) body_limit: usize,
+    pub(crate) limits: ServerLimits,
     built: Option<Arc<Built>>,
 }
 
@@ -70,6 +94,7 @@ impl App {
             middlewares: Vec::new(),
             state: None,
             body_limit: 1024 * 1024,
+            limits: ServerLimits::default(),
             built: None,
         }
     }
@@ -84,6 +109,37 @@ impl App {
     /// Set the maximum request body size in bytes. Over the limit is a 413.
     pub fn body_limit(mut self, limit: usize) -> Self {
         self.body_limit = limit;
+        self.built = None;
+        self
+    }
+
+    /// Set how long a client may take to send a request head
+    /// (request line and headers). It also bounds how long an idle
+    /// keep-alive connection is kept open. Default 30 seconds. A client
+    /// that is slower is disconnected, so one stalled socket cannot hold
+    /// a connection forever. Applies to `listen`/`serve` only.
+    pub fn header_read_timeout(mut self, timeout: Duration) -> Self {
+        self.limits.header_read_timeout = timeout;
+        self.built = None;
+        self
+    }
+
+    /// Set how long a client may take to send a whole request body.
+    /// Default 30 seconds; a slower client gets a 408. This is a
+    /// deadline on the body as a whole, so it also stops a client that
+    /// trickles bytes. Applies to `listen`/`serve` only.
+    pub fn read_timeout(mut self, timeout: Duration) -> Self {
+        self.limits.read_timeout = timeout;
+        self.built = None;
+        self
+    }
+
+    /// Set the maximum number of open connections. While the cap is
+    /// reached, new connections wait in the OS accept queue until one
+    /// closes. Default 10,000; `0` is treated as `1`. Applies to
+    /// `listen`/`serve` only.
+    pub fn max_connections(mut self, max: usize) -> Self {
+        self.limits.max_connections = max.max(1);
         self.built = None;
         self
     }
@@ -177,6 +233,7 @@ impl App {
             &self.middlewares,
             self.state.clone(),
             self.body_limit,
+            self.limits,
         )?;
         self.built = Some(built.clone());
         Ok(built)
@@ -192,6 +249,7 @@ impl App {
             &self.middlewares,
             self.state.clone(),
             self.body_limit,
+            self.limits,
         )
     }
 }
@@ -201,6 +259,7 @@ fn build_built(
     app_middlewares: &[Arc<BoxedMiddleware>],
     state: Option<Arc<dyn Any + Send + Sync>>,
     body_limit: usize,
+    limits: ServerLimits,
 ) -> Result<Arc<Built>> {
     // Last registration wins for (method, user pattern): dedupe keeping
     // the final entry, preserving first-seen order otherwise.
@@ -254,6 +313,7 @@ fn build_built(
         app_chain,
         state,
         body_limit,
+        limits,
     }))
 }
 
