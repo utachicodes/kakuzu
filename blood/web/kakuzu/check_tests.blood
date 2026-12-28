@@ -1,0 +1,55 @@
+namespace kakuzu
+
+priv fn sample(body: str) -> str { "<!DOCTYPE html><html lang=\"en\"><head><title>T</title></head><body><h1>Hi</h1>$body</body></html>" }
+
+priv fn found(body: str) -> str {
+    let a = app()
+    a.get("/", { move _r => text("") })
+    a.get("/u/{name}", { move _r => text("") })
+    a.post("/send", { move _r => text("") })
+    a.asset("/site.css", "site.css")
+    let all = ""
+    for f in a.faults("/", sample(body)) { all = if all.is_empty() { f.clone() } else { "$all; $f" } }
+    all
+}
+
+test "good markup has no faults" {
+    assert found("<a href=\"/\">x</a> <a href=\"/u/ada?x=1&amp;y=2#top\">x</a> <a href=\"https://a.example/nope\">x</a>") == ""
+    assert found("<link rel=\"stylesheet\" href=\"/site.css\"><img src=\"/site.css\" alt=\"\">") == ""
+    assert found("<label>Name <input name=\"n\"></label><label for=\"e\">E</label><input id=\"e\"><input type=\"hidden\" name=\"h\"><input aria-label=\"Search\">") == ""
+    assert found("<form method=\"post\" action=\"/send\"></form><form></form>") == ""
+    assert found("<h2>a</h2><h3>b</h3><h2>c</h2><!-- <img src=\"/no.png\"> --><p id=\"end\"></p><a href=\"#end\">x</a>") == ""
+    assert found("<p>&lt;img src=x&gt; a &gt; b</p>") == ""
+}
+
+test "each fault is found" {
+    assert found("<a href=\"/abuot\">x</a>") == "/abuot is linked, but nothing answers there"
+    assert found("<a href=\"#nope\">x</a>") == "#nope is linked, but nothing has that id"
+    assert found("<img src=\"/site.css\">").contains("no alt text")
+    assert found("<input name=\"email\">") == "the field \"email\" has no label"
+    assert found("<label>a</label><textarea name=\"note\"></textarea>") == "the field \"note\" has no label"
+    assert found("<form method=\"POST\"></form>") == "a form sends to /, which has no POST route"
+    assert found("<p id=\"a\"></p><p id=\"a\"></p>") == "two elements share the id \"a\""
+    assert found("<h3>x</h3>") == "<h3> skips a heading level"
+    assert found("<h1>again</h1>").contains("needs exactly one")
+    assert found("<SCRIPT>x</SCRIPT>").contains("it has a script")
+    assert app().faults("/", "<html><h1>x</h1></html>").len() == 2
+}
+
+test "broken markup ends" {
+    for bad in ["<", "<a", "<a href", "<a href=", "<a href=\"", "<!--", "<a href='/x", "< >", "</", "é<é é=é>"] { let _ = app().faults("/", bad) }
+}
+
+test "check opens every page, private ones and the 404 included" {
+    let a = app()
+    a.require_user("/me")
+    a.get("/", { move _r => page(trusted(sample("<a href=\"/me\">x</a>"))) })
+    a.get("/me", { move _r => page(trusted(sample("<img src=\"/\">"))) })
+    a.get("/old", { move _r => redirect("/") })
+    a.get("/u/{name}", { move _r => page(trusted(sample("<a href=\"/gone\">x</a>"))) })
+    a.not_found({ move _r => page(trusted(sample("<a href=\"/lost\">x</a>"))) })
+    let faults = a.check()
+    assert faults.len() == 2
+    assert faults[0].page == "/me" && faults[1].page == "the 404 page"
+    assert a.check_page("/u/ada", a.handle(.Get, "/u/ada", "")).len() == 1
+}

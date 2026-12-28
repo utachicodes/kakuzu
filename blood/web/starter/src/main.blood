@@ -27,6 +27,10 @@ pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
     provide { std.sys.Host } { build().run_with_accounts("app.db")? }
 }
 
+test "no dead links, unlabelled fields or missing alt text" {
+    assert build().check() == []
+}
+
 test "public pages open and private ones ask you to sign in" {
     let app = build()
     for path in ["/", "/signup", "/login"] { assert app.handle(.Get, path, "").status == 200 }
