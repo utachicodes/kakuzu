@@ -1,0 +1,215 @@
+/// Parts of a page that change while it is open, with no JavaScript.
+/// The server never finishes sending the page. When data changes it sends the part again, further down the
+/// same page, and a stylesheet shows only the newest version that has arrived in full.
+namespace kakuzu
+
+/// Shows what the route at `path` answers, and keeps it up to date. That route answers with `part`.
+/// It is sent again right after a form changes data, and looked at every `every` seconds in case something
+/// else did. Use it once on a page.
+pub fn live(path: str, every: u64 = 15) -> Html {
+    let b = html.Buffer.new()
+    b.open("kakuzu-live", [("src", path.clone()), ("every", "${if every == 0 { 1 } else { every }}")])
+    b.close("kakuzu-live")
+    trusted(b.to_str())
+}
+
+/// Answers with a piece of a page, for `live`.
+pub fn part(markup: Html) -> Response { Response { part: true, ..page(markup) } }
+
+const LIVE_CSS_PATH: str = "/kakuzu-live.css"
+const LIVE_LINK: str = "<link rel=\"stylesheet\" href=\"/kakuzu-live.css\">"
+
+/// A version is shown once its end has arrived and until a later one has arrived in full.
+/// The notice appears when 40 seconds pass without a newer copy of it, which is how a page with no script
+/// can tell that the server has gone.
+const LIVE_CSS: str = r#".kakuzu-page { display: contents }
+.kakuzu-end, .kakuzu-now:not(:has(+ .kakuzu-end)), .kakuzu-now:has(~ .kakuzu-now + .kakuzu-end), .kakuzu-lost:has(~ .kakuzu-lost) { display: none }
+.kakuzu-lost { margin: 0; max-height: 0; overflow: hidden; visibility: hidden; animation: kakuzu-lost .01s 40s forwards !important }
+@keyframes kakuzu-lost { to { max-height: 12em; visibility: visible } }
+"#
+
+const LOST: str = "<p class=\"kakuzu-lost\">Connection lost. <a href=\"\">Reload</a> to see what is new.</p>"
+const STOPPED: str = "<p>This page has stopped updating. <a href=\"\">Reload</a> to see what is new.</p>"
+const GONE: str = "<p>This is no longer available. <a href=\"\">Reload</a> to see why.</p>"
+const UNREADY: str = "<p>This cannot be shown right now. It will appear when it can.</p>"
+
+/// A page cut at its live part.
+struct Cut { before: str, path: str, query: str, every: u64, after: str }
+
+priv const MARK: str = "<kakuzu-live "
+priv const MARK_END: str = "</kakuzu-live>"
+
+fn cut_live(page: str) -> Option<Cut> {
+    if !page.contains(MARK) { return .None }
+    let pieces = page.split(MARK)
+    let before = pieces[0].clone()
+    let rest = page[before.len()..page.len()].clone()
+    let words: Vec<str> = []
+    let ends = rest.split(MARK_END)
+    let tags = read_tags(ends[0], mut words)
+    if tags.is_empty() || ends.len() < 2 { return .None }
+    let src = tags[0].get("src") ?? ""
+    let halves = src.split("?")
+    let path = halves[0].clone()
+    let query = if halves.len() > 1 { src[path.len() + 1..src.len()].clone() } else { "" }
+    let every = std.num.parse_u64(tags[0].get("every") ?? "15") catch { _ => 15 }
+    let skip = ends[0].len() + MARK_END.len()
+    .Some(Cut { before, path, query, every, after: rest[skip..rest.len()].clone() })
+}
+
+fn has_live(page: str) -> bool { page.contains(MARK) }
+
+/// What goes before the first version and after the last.
+///
+/// The versions must be the last thing on the page while it is open. When only closing tags follow the live
+/// part, they already are. Otherwise the page goes into a template that has a slot where the part belongs,
+/// so what follows it can be shown before it is finished.
+fn around(c: Cut) -> (str, str) {
+    if only_closes(c.after) { return ("${c.before}$LIVE_LINK", c.after.clone()) }
+    let heads = c.before.split("<body")
+    let tails = c.after.split("</body>")
+    if heads.len() != 2 || tails.len() != 2 { return ("${c.before}$LIVE_LINK", c.after.clone()) }
+    let open = heads[1].split(">")[0].len() + 1
+    let words: Vec<str> = []
+    let styles = html.Buffer.new()
+    for t in read_tags(heads[0], mut words) {
+        if t.name == "link" && t.get("rel") == .Some("stylesheet") { styles.void_element("link", t.attrs) }
+    }
+    let first = "${heads[0]}<body${heads[1][0..open]}$LIVE_LINK<div class=\"kakuzu-page\"><template shadowrootmode=\"open\">${styles.to_str()}${heads[1][open..heads[1].len()]}<slot></slot>${tails[0]}</template>"
+    (first, "</div></body>${tails[1]}")
+}
+
+priv fn only_closes(after: str) -> bool {
+    let words: Vec<str> = []
+    for t in read_tags(after, mut words) { if !t.name.starts_with("/") { return false } }
+    for w in words { if !w.is_empty() { return false } }
+    after.trim().is_empty() || after.trim().ends_with(">")
+}
+
+fn version(markup: str) -> str { "<div class=\"kakuzu-now\">$markup</div><i class=\"kakuzu-end\"></i>" }
+
+/// Someone with a live page open.
+struct Viewer {
+    path: str
+    query: str
+    token: str
+    every_ms: u64
+    opening: str
+    closing: str
+    /// The version on their screen.
+    shown: str = ""
+    seen: u64 = 0
+    /// Not before, so a burst of changes becomes one update.
+    not_before: u64 = 0
+    look_again: u64 = 0
+    beat: u64 = 0
+    sent: u64 = 0
+    full: bool = false
+}
+
+struct Viewers {
+    /// Goes up with every change, so a viewer knows it is behind.
+    changes: u64 = 1
+    open: std.Map<u64, Viewer>
+    /// What each person sees at this moment, so a hundred people looking at the same thing cost one query.
+    ready: std.Map<str, Shown>
+    ready_at: u64 = 0
+}
+
+/// How a part turned out for one person.
+enum Shown { Fresh(str), Gone, Unready }
+
+/// More open pages than this, and new ones are sent once without staying open.
+const MAX_VIEWERS: u64 = 2000
+const TICK_MS: u64 = 250
+priv const BEAT_MS: u64 = 15000
+priv const GAP_MS: u64 = 100
+/// Old versions stay in the browser's memory, so a page ends after this many bytes of them.
+priv const MAX_SENT: u64 = 20000000
+/// The server drops a connection with more than 256 KiB waiting to be sent.
+priv const MAX_PART: u64 = 200000
+
+fn no_viewers() -> Viewers { Viewers { open: std.Map.new(), ready: std.Map.new() } }
+
+fn Viewers.changed(mut v: Viewers) { v.changes = v.changes + 1; v.ready = std.Map.new() }
+
+fn Viewers.add(mut v: Viewers, id: u64, c: Cut, token: str) {
+    let (opening, closing) = around(c)
+    let full = v.open.len() >= MAX_VIEWERS
+    let _ = v.open.put(id, Viewer { path: c.path.clone(), query: c.query.clone(), token: token.clone(), every_ms: c.every * 1000, opening, closing, full })
+}
+
+/// Takes a viewer who is due something. `.None` when there is nothing to send yet.
+fn Viewers.due(mut v: Viewers, id: u64, now: u64) -> Option<Viewer> {
+    let ready = match v.open.get_view(id) {
+        .Some(w) => now >= w.beat || now >= w.look_again || (w.seen != v.changes && now >= w.not_before)
+        .None => false
+    }
+    if ready { v.open.remove(id) } else { .None }
+}
+
+/// What to send a viewer now. True when it was the last of it.
+fn Viewer.next(mut w: Viewer, shown: Shown, changes: u64, now: u64) -> (str, bool) {
+    let out = ""
+    let first = !w.opening.is_empty()
+    if first { out = w.opening.clone(); w.opening = "" }
+    if now >= w.beat && !w.full { out = "$out$LOST"; w.beat = now + BEAT_MS }
+    w.seen = changes
+    w.not_before = now + GAP_MS
+    w.look_again = now + w.every_ms
+    let fresh = match shown {
+        .Fresh(markup) => markup.clone()
+        .Unready => if first { UNREADY } else { w.shown.clone() }
+        .Gone => return ("$out${version(GONE)}${w.closing}", true)
+    }
+    if first || fresh != w.shown { out = "$out${version(fresh)}"; w.shown = move fresh }
+    w.sent = w.sent + out.len()
+    if w.full || w.sent > MAX_SENT { return ("$out$STOPPED${w.closing}", true) }
+    (out, false)
+}
+
+/// Asks the part's route again, as the person looking at it. Signing out or losing access shows here.
+fn App.look(a: App, path: str, query: str, token: str) -> Shown needs { Store } {
+    let user: Option<User> = if token.is_empty() { .None } else { Store.who(token) }
+    let r = a.respond(.Get, Request { path: path.clone(), query: query.clone(), user })
+    if r.status >= 500 || r.body.len() > MAX_PART { return .Unready }
+    if r.status != 200 || !r.part || !(r.task() is .Nothing) { return .Gone }
+    .Fresh(std.text.from_utf8_slice(r.body) catch { _ => "" })
+}
+
+test "a live part is found, with its address decoded" {
+    let made = page(kakuzu.view"<main>${live("/list?a=1&b=2", 3)}</main>")
+    let .Some(c) = cut_live(std.text.from_utf8_slice(made.body)?) else { assert false; return }
+    assert c.before == "<main>" && c.after == "</main>"
+    assert c.path == "/list" && c.query == "a=1&b=2" && c.every == 3
+    assert cut_live("<p>&lt;kakuzu-live src=\"/x\"&gt;&lt;/kakuzu-live&gt;</p>").is_none()
+}
+
+test "what follows a live part is sent before it" {
+    let c = Cut { before: "<html><head><link rel=\"stylesheet\" href=\"/a.css\"></head><body class=\"b\"><h1>Hi</h1>", path: "/x", query: "", every: 15, after: "<footer>End</footer></body></html>" }
+    let (first, last) = around(c)
+    assert first.contains("<body class=\"b\"><link") && first.contains("<h1>Hi</h1><slot></slot><footer>End</footer></template>")
+    assert first.contains("shadowrootmode=\"open\"><link rel=\"stylesheet\" href=\"/a.css\"")
+    assert last == "</div></body></html>"
+    let (plain, end) = around(Cut { after: "\n</main></body></html>", ..c })
+    assert !plain.contains("template") && end == "\n</main></body></html>"
+}
+
+test "a viewer gets changes once, a heartbeat, and an end" {
+    let v = no_viewers()
+    v.add(7, Cut { before: "A", path: "/x", query: "", every: 15, after: "" }, "")
+    let .Some(w) = v.due(7, 1000) else { assert false; return }
+    let (one, _a) = w.next(.Fresh("1"), v.changes, 1000)
+    assert one.starts_with("A<link") && one.contains(LOST) && one.ends_with(version("1"))
+    let _ = v.open.put(7, move w)
+    assert v.due(7, 1050).is_none()
+    v.changed()
+    assert v.due(7, 1050).is_none()
+    let .Some(again) = v.due(7, 1100) else { assert false; return }
+    assert again.next(.Fresh("1"), v.changes, 1100) == ("", false)
+    assert again.next(.Unready, v.changes, 1200) == ("", false)
+    assert again.next(.Fresh("2"), v.changes, 1300) == (version("2"), false)
+    assert again.next(.Fresh("2"), v.changes, 17000) == (LOST, false)
+    let (bye, done) = again.next(.Gone, v.changes, 17100)
+    assert done && bye.contains("no longer available")
+}

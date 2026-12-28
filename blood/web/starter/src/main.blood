@@ -20,6 +20,7 @@ pub fn build() -> kakuzu.App {
     app.step("create table notes (id integer primary key, owner integer not null references kakuzu_users(id), title text not null, body text not null, unique (owner, title))")
     app.require_user("/notes")
     app.get("/notes", notes)
+    app.get("/notes/list", note_list)
     app.post("/notes", add_note)
     app.post("/notes/{id}/delete", delete_note)
 
@@ -48,7 +49,7 @@ test "public pages open and private ones ask you to sign in" {
 
 test "a note is checked, escaped and kept when it is refused" {
     let ada = kakuzu.User { id: 1, email: "ada@example.com" }
-    let list = notes_page(move kakuzu.Request { path: "/notes", user: .Some(ada.clone()) }, move kakuzu.rows(["id", "title", "body"], [["4", "<b>Milk</b>", "Oat"]]))
+    let list = note_lines(move kakuzu.Request { path: "/notes/list", user: .Some(ada.clone()) }, move kakuzu.rows(["id", "title", "body"], [["4", "<b>Milk</b>", "Oat"]]))
     let page = std.text.from_utf8_slice(list.body)?
     assert page.contains("&lt;b&gt;Milk&lt;/b&gt;") && page.contains("/notes/4/delete")
     let sent = kakuzu.Request { path: "/notes", body: "title=&body=keep+me", user: .Some(ada.clone()) }
