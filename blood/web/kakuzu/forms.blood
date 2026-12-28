@@ -1,7 +1,7 @@
 /// Forms from one definition: the HTML, the browser's own checks, the server's checks and the messages.
 namespace kakuzu
 
-priv enum Kind { Text, Email, Number { low: i64, high: i64 }, Long, Choice(Vec<str>), Tick }
+priv enum Kind { Text, Email, Number { low: i64, high: i64 }, Long, Choice(Vec<str>), Tick, Picture, File }
 
 /// One field. Start with `field("title", "Title")` and add what is true of it.
 pub struct Field {
@@ -32,6 +32,28 @@ pub fn Field.long(move f: Field) -> Field { Field { kind: .Long, most: 5000, ..f
 pub fn Field.choice(move f: Field, options: Vec<str>) -> Field { Field { kind: .Choice(options.clone()), ..f } }
 /// A checkbox. Read it with `r.ticked(name)`.
 pub fn Field.tick(move f: Field) -> Field { Field { kind: .Tick, ..f } }
+
+/// A PNG, JPEG, GIF or WebP, at most 5 MB. `validate` checks the file itself and takes out where and when it was taken.
+/// Read it with `r.file(name)`. The path it is sent to needs `app.allow_upload`.
+pub fn Field.picture(move f: Field) -> Field { Field { kind: .Picture, most: 5, ..f } }
+/// Any file, at most 5 MB. Nothing in it is checked, so give it back only with `kakuzu.download`.
+pub fn Field.file(move f: Field) -> Field { Field { kind: .File, most: 5, ..f } }
+/// The largest file this field takes, instead of 5 MB. Put it after `picture` or `file`.
+pub fn Field.megabytes(move f: Field, most: u64) -> Field { Field { most, ..f } }
+
+priv fn Field.takes_file(f: Field) -> bool { match f.kind { .Picture | .File => true, _ => false } }
+
+/// The same for a file.
+priv fn Field.refuse_file(f: Field, sent: Option<Upload>) -> Option<str> {
+    let .Some(u) = sent else { return if f.needed { .Some("Choose a file.") } else { .None } }
+    if u.bytes.is_empty() { return .Some("This file is empty.") }
+    if u.bytes.len() > f.most * MB { return .Some("Use a file of at most ${f.most} MB. This is ${(u.bytes.len() + MB - 1) / MB} MB.") }
+    if f.kind is .Picture {
+        if !is_picture(u.kind) { return .Some("Use a PNG, JPEG, GIF or WebP picture.") }
+        if clean_picture(u.kind, u.bytes).is_none() { return .Some("This picture is damaged. Try another one.") }
+    }
+    .None
+}
 
 priv fn letters(s: str) -> u64 {
     let n = 0u64
@@ -64,8 +86,18 @@ priv fn Field.refuse(f: Field, typed: str) -> Option<str> {
 /// Checks what was submitted. Then ask `r.ok()`, and show the same page again when it is not.
 pub fn Request.validate(move r: Request, fields: Vec<Field>) -> Request {
     let errors: Vec<(str, str)> = []
-    for f in fields { if f.refuse(r.form(f.name)) is .Some(why) { errors.push((f.name.clone(), why)) } }
-    Request { errors: move errors, ..r }
+    let files = r.files.clone()
+    for f in fields {
+        let wrong = if f.takes_file() { f.refuse_file(r.file(f.name)) } else { f.refuse(r.form(f.name)) }
+        if wrong is .Some(why) { errors.push((f.name.clone(), why)); continue }
+        if f.kind is .Picture {
+            for i in 0..files.len() {
+                if files[i].0 != f.name { continue }
+                if clean_picture(files[i].1.kind, files[i].1.bytes) is .Some(clean) { files[i].1.bytes = move clean }
+            }
+        }
+    }
+    Request { errors: move errors, files: move files, ..r }
 }
 
 /// Adds an error only you can know about, such as a name that is taken.
@@ -91,10 +123,14 @@ pub fn Request.ticked(r: Request, name: str) -> bool { !r.form(name).is_empty() 
 /// field, and puts the cursor in the first one to fix.
 pub fn form(r: Request, action: str, fields: Vec<Field>, button: str) -> Html {
     let b = html.Buffer.new()
-    b.open("form", [("method", "post"), ("action", action.clone()), ("class", "form")])
+    let attrs: Vec<(str, str)> = [("method", "post"), ("action", action.clone()), ("class", "form")]
+    for f in fields { if f.takes_file() { attrs.push(("enctype", "multipart/form-data")); break } }
+    b.open("form", attrs)
     let focused = false
     for f in fields {
         let why = r.error(f.name)
+        // Browsers never send a chosen file back, so say so.
+        if why.is_empty() && !r.ok() && r.file(f.name).is_some() { why = "Choose this file again. It was not kept." }
         let focus = !why.is_empty() && !focused
         if focus { focused = true }
         draw(mut b, f, if r.ok() { f.start.clone() } else { r.form(f.name) }, why, focus)
@@ -136,6 +172,11 @@ priv fn draw(mut b: html.Buffer, f: Field, now: str, why: str, focus: bool) {
             attrs.push(("type", "checkbox"))
             attrs.push(("value", "yes"))
             if !now.is_empty() { attrs.push(("checked", "")) }
+            b.void_element("input", attrs)
+        }
+        .Picture | .File => {
+            attrs.push(("type", "file"))
+            if f.kind is .Picture { attrs.push(("accept", "image/png,image/jpeg,image/gif,image/webp")) }
             b.void_element("input", attrs)
         }
         .Number { low, high } => {

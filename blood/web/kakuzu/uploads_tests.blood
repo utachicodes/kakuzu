@@ -1,0 +1,132 @@
+namespace kakuzu
+
+priv const PNG: str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg=="
+
+priv fn dot() -> Vec<u8> { std.enc.base64_decode_vec(std.bytes.of_str(PNG), .Standard) catch { _ => [] } }
+
+priv fn parts(body: str) -> Option<(str, Vec<(str, Upload)>)> { read_parts("multipart/form-data; boundary=XX", std.bytes.of_str(body)) }
+
+priv fn has(b: Vec<u8>, what: str) -> bool { std.bytes.find(b, 0, b.len(), std.bytes.of_str(what)) != b.len() }
+
+/// A block of a JPEG.
+priv fn block(marker: u8, inside: Vec<u8>) -> Vec<u8> {
+    let size = inside.len() + 2
+    let out: Vec<u8> = [0xff, marker, (size / 256).to_u8(), (size % 256).to_u8()]
+    out.append_move(inside.clone())
+    out
+}
+
+/// Pixels that hold an escaped FF, a restart and a fill byte, with a location before and a second picture after.
+priv fn photo(way: u8) -> Vec<u8> {
+    let out: Vec<u8> = [0xff, 0xd8]
+    let exif = b"Exif\x00\x00II\x2a\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00".to_vec()
+    exif.push(way)
+    exif.append_move(std.bytes.of_str("\0\0\0GPS-HERE"))
+    out.append_move(block(0xe1, exif))
+    out.append_move(block(0xe2, std.bytes.of_str("ICC_PROFILE-colours")))
+    out.append_move(block(0xed, std.bytes.of_str("CAPTION")))
+    out.append_move(block(0xfe, std.bytes.of_str("COMMENT")))
+    out.append_move(block(0xdb, std.bytes.of_str("table")))
+    out.append_move(block(0xda, std.bytes.of_str("scan")))
+    out.append_move(b"px\xff\x00px\xff\xd0px".to_vec())
+    out.append_move(block(0xda, std.bytes.of_str("more")))
+    out.append_move(b"end\xff\xd9\xff\xd8GPS-AGAIN\xff\xd9".to_vec())
+    out
+}
+
+test "a form with a file comes apart" {
+    let .Some(p) = parts("--XX\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\na&b=c\r\nd\r\n--XX\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"C:\\pics\\../../cat%22.png\"\r\nContent-Type: image/png\r\n\r\nGIF89a\r\n--X\r\n--XX\r\nContent-Disposition: form-data; name=\"empty\"\r\n\r\n\r\n--XX\r\nContent-Disposition: form-data; name=\"none\"; filename=\"\"\r\n\r\n\r\n--XX--\r\n") else { assert false; return }
+    let r = Request { path: "/", body: p.0.clone(), files: p.1.clone() }
+    assert r.form("title") == "a&b=c\nd" && r.form("b") == "" && r.form("empty") == ""
+    let .Some(f) = r.file("photo") else { assert false; return }
+    assert f.name == "cat\".png" && f.kind == "image/gif" && f.bytes == std.bytes.of_str("GIF89a\r\n--X")
+    assert r.file("none").is_none() && r.file("title").is_none()
+}
+
+test "a damaged form is refused, wherever it was cut" {
+    let whole = "--XX\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nb\r\n--XX--"
+    assert parts(whole).is_some()
+    for n in 0..whole.len() { assert parts(whole[0..n]).is_none() }
+    assert parts("--XX\r\nX: y\r\n\r\nb\r\n--XX--").is_none()
+    let many = ""
+    for _i in 0..300 { many = "$many--XX\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\n\r\n" }
+    assert parts("$many--XX--").is_none()
+    assert read_parts("multipart/form-data", std.bytes.of_str(whole)).is_none()
+    assert read_parts("multipart/form-data; boundary=\"XX\"", std.bytes.of_str(whole)).is_some()
+}
+
+test "the kind comes from the file, not its name" {
+    assert upload("x.png", std.bytes.of_str("<script>")).kind == "" && upload("x.txt", dot()).kind == "image/png"
+    assert upload("x.png", std.bytes.of_str("<svg onload=x()>")).kind == ""
+    assert picture(std.bytes.of_str("<script>")).status == 404 && picture([]).status == 404
+    assert picture(dot()).content_type == "image/png" && picture(std.bytes.of_str("%PDF-1.7")).status == 404
+}
+
+test "a photo loses its location and stays the right way up" {
+    let .Some(clean) = clean_picture("image/jpeg", photo(6)) else { assert false; return }
+    for gone in ["GPS", "CAPTION", "COMMENT"] { assert !has(clean, gone) }
+    for kept in ["ICC_PROFILE", "table", "scan", "more", "end"] { assert has(clean, kept) }
+    assert has(clean, "Exif") && turned(clean[6..40]) == 6
+    assert clean_picture("image/jpeg", clean) == .Some(clean)
+    let two = photo(6)[0..2].to_vec()
+    two.append_move(photo(6)[2..42].to_vec())
+    two.append_move(photo(1)[2..photo(1).len()].to_vec())
+    let .Some(first) = clean_picture("image/jpeg", two) else { assert false; return }
+    assert turned(first[6..40]) == 6 && !has(first, "GPS")
+    let .Some(plain) = clean_picture("image/jpeg", photo(1)) else { assert false; return }
+    assert !has(plain, "Exif")
+}
+
+test "PNG and WebP notes go too" {
+    let png = dot()
+    let noted: Vec<u8> = png[0..33].to_vec()
+    noted.append_move(b"\x00\x00\x00\x03tEXtGPSxxxx".to_vec())
+    noted.append_move(png[33..png.len()].to_vec())
+    noted.append_move(std.bytes.of_str("after"))
+    assert clean_picture("image/png", noted) == .Some(png)
+    let webp = b"RIFF\x26\x00\x00\x00WEBPVP8X\x02\x00\x00\x00\x0c\x01VP8L\x01\x00\x00\x00p\x00EXIF\x03\x00\x00\x00GPS\x00".to_vec()
+    assert clean_picture("image/webp", webp) == .Some(b"RIFF\x18\x00\x00\x00WEBPVP8X\x02\x00\x00\x00\x00\x01VP8L\x01\x00\x00\x00p\x00".to_vec())
+}
+
+test "no damaged picture stops the server" {
+    for whole in [("image/jpeg", photo(6)), ("image/png", dot()), ("image/webp", b"RIFF\x26\x00\x00\x00WEBPVP8X\x02\x00\x00\x00\x0c\x01EXIF\x03\x00\x00\x00GPS\x00".to_vec())] {
+        for n in 12..whole.1.len() { let _ = clean_picture(whole.0, whole.1[0..n]) }
+        for i in 12..whole.1.len() {
+            for v in [0u8, 1, 127, 218, 255] {
+                let bent = whole.1.clone()
+                bent[i] = v
+                let _ = clean_picture(whole.0, bent)
+            }
+        }
+    }
+}
+
+priv fn with(b: Vec<u8>) -> Request {
+    (Request { path: "/", files: [("photo", upload("a", b))] }).validate([field("photo", "Photo").picture().required().megabytes(1)])
+}
+
+test "file fields" {
+    let fields: Vec<Field> = [field("photo", "Photo").picture().required().megabytes(1), field("any", "File").file()]
+    assert (Request { path: "/" }).validate(fields).error("photo") == "Choose a file."
+    assert with([]).error("photo") == "This file is empty."
+    assert with(std.bytes.of_str("<svg>")).error("photo").starts_with("Use a PNG")
+    assert with(photo(1)[0..60].to_vec()).error("photo").contains("damaged")
+    let big = dot()
+    for _i in 0..14 { big.append_move(big.clone()) }
+    assert with(big).error("photo") == "Use a file of at most 1 MB. This is 2 MB."
+    let ok = with(photo(6))
+    let .Some(kept) = ok.file("photo") else { assert false; return }
+    assert ok.ok() && !has(kept.bytes, "GPS")
+    let page = form(ok.refuse("title", "No."), "/", fields, "Send").as_str().clone()
+    assert page.contains("enctype=\"multipart/form-data\"") && page.contains("accept=\"image/png") && page.contains("It was not kept.")
+}
+
+test "check sees a form that sends files where none are taken" {
+    let a = app()
+    a.post("/up", { move _r => text("") })
+    let page = kakuzu.page(kakuzu.view"<html lang='en'><head><title>T</title></head><body><h1>T</h1>${form(Request { path: "/" }, "/up", [field("p", "P").picture()], "Send")}</body></html>")
+    assert a.check_page("/", page).len() == 1
+    a.allow_upload("/up")
+    assert a.check_page("/", page) == []
+    assert a.upload_limit("//up") == .Some(10 * MB) && a.upload_limit("/other").is_none() && a.largest_body() == 10 * MB
+}

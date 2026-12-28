@@ -12,19 +12,42 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>): 
         b.add(.Post, "/*rest", 3)?
     }
 
+    /// Decides on a large body before it arrives, so a stranger cannot fill the memory with one.
+    fn check_head(_meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
+        let size = std.num.parse_u64(req.header("Content-Length") ?? "0") catch { _ => 0 }
+        if size <= MB { return .Proceed }
+        let path = std.text.from_utf8_slice(req.path()) catch { _ => "/" }
+        let most = app.upload_limit(path) ?? MB
+        if size > most { return .Reply(dress(too_big(most), headers("", [], true))) }
+        if from_elsewhere(req) { return .Reply(dress(elsewhere(), headers("", [], true))) }
+        if app.is_guarded(path) {
+            let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
+            if token.is_empty() || Store.who(token).is_none() { return .Reply(dress(redirect(app.sign_in_page), headers(app.sign_in_page, [], true))) }
+        }
+        .Proceed
+    }
+
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         if http.unmatched_response(req) is .Some(answer) { return .Reply(answer) }
         let path = std.text.from_utf8_slice(req.path()) catch { _ => "/" }
         let body = std.text.from_utf8_slice(req.body_bytes()) catch { _ => "" }
         let method = if req.route_id % 2 == 1 { Method.Post } else { Method.Get }
         let query = std.text.from_utf8_slice(req.query()) catch { _ => "" }
-        if method == .Post && cross_site(req.header("Sec-Fetch-Site") ?? "", req.header("Origin") ?? "", req.header("Host") ?? "") {
-            return .Reply(dress(text("403 this form was sent from another site\n").with_status(403), headers("", [], true)))
+        if method == .Post && from_elsewhere(req) { return .Reply(dress(elsewhere(), headers("", [], true))) }
+        let files: Vec<(str, Upload)> = []
+        let sent_as = req.header("Content-Type") ?? ""
+        if method == .Post && std.text.ascii_lower_str(sent_as.clone()).starts_with("multipart/") {
+            if app.upload_limit(path).is_none() { return .Reply(dress(text("415 this page does not take files\n").with_status(415), headers("", [], true))) }
+            let .Some(parts) = read_parts(sent_as, req.body_bytes()) else {
+                return .Reply(dress(text("400 that form is damaged\n").with_status(400), headers("", [], true)))
+            }
+            body = parts.0
+            files = parts.1
         }
         let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
         let user: Option<User> = if token.is_empty() { .None } else { Store.who(token) }
         let heard = read_notice(req.header("Cookie") ?? "")
-        let r = app.respond(method, Request { path: path.clone(), body, query, user: user.clone(), now: seconds_now(), notice: heard.clone() })
+        let r = app.respond(method, Request { path: path.clone(), body, files: move files, query, user: user.clone(), now: seconds_now(), notice: heard.clone() })
         let cookie = ""
         let changed = r.changed
         if r.task() is .Nothing {} else {
@@ -82,6 +105,14 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>): 
         std.sync.Shared.with_mutex(viewers) { mut v => { let _ = v.open.remove(meta.request_id) } }
     }
 }
+
+priv fn from_elsewhere(req: http.Request) -> bool {
+    cross_site(req.header("Sec-Fetch-Site") ?? "", req.header("Origin") ?? "", req.header("Host") ?? "")
+}
+
+priv fn elsewhere() -> Response { text("403 this form was sent from another site\n").with_status(403) }
+
+priv fn too_big(most: u64) -> Response { text("413 that is too big. The limit here is ${most / MB} MB. Go back and choose a smaller file.\n").with_status(413) }
 
 fn seconds_now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1000000000 }
 
@@ -166,9 +197,9 @@ pub fn App.export(a: App, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { 
 priv const MAX_OPEN: u64 = 4096
 
 /// Linux can hold a port for a moment after the last server exits, so a restart waits up to three seconds for it.
-priv fn listen(port: u16) needs { http.Exchange, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, Stopped } {
+priv fn listen(port: u16, largest: u64) needs { http.Exchange, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, Stopped } {
     for tries in 0..31 {
-        try { provide { http.WorkerLane.None, http.PipeLane.None, http.SseHub.None } { serve_on(port)? }; return } catch {
+        try { provide { http.WorkerLane.None, http.PipeLane.None, http.SseHub.None } { serve_on(port, largest)? }; return } catch {
             std.sys.IoError { path, kind } => {
                 if !port_taken(kind) { fail std.sys.IoError { path, kind } }
                 if tries == 30 { fail Stopped { why: "port $port is in use by another program. Set PORT to use a different one." } }
@@ -181,7 +212,7 @@ priv fn listen(port: u16) needs { http.Exchange, std.sys.Net, std.sys.Poll, std.
 
 /// The server's loop. `http.serve_exchange` would do, but Blood 0.0.25 cannot compile its io_uring half.
 /// It wakes for every request, and four times a second so open pages get their heartbeat.
-priv fn serve_on(port: u16) needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
+priv fn serve_on(port: u16, largest: u64) needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
     let router = http.compile_exchange()?
     let listener = http.listen_on(http.LOOPBACK, port)?
     defer { let _ = try std.sys.Net.close(move listener) }
@@ -190,7 +221,7 @@ priv fn serve_on(port: u16) needs { http.Exchange, http.SseHub, http.WorkerLane,
     let sockets = http.SocketTransport { listener: raw }
     let session = http.ExchangeSession.new()
     defer session.close()
-    let r = http.Reactor.open(http.Config { queue_at_cap: true }, raw, MAX_OPEN)?
+    let r = http.Reactor.open(http.Config { queue_at_cap: true, max_body: largest, max_chunked_wire: MB }, raw, MAX_OPEN)?
     defer r.close_sockets(sockets)
     let dates = http.DateCache.new()
     while true {
@@ -228,7 +259,8 @@ priv fn App.serve_plain(move a: App) needs { std.sys.Fs, std.sys.Net, std.sys.Po
     let .Some(port) = a.start()? else { return }
     let viewers = std.sync.Shared.new_mutex(no_viewers())
     defer std.sync.Shared.release_mutex(move viewers)
-    provide { Served(a, viewers), NoStore } { listen(port)? }
+    let largest = a.largest_body()
+    provide { Served(a, viewers), NoStore } { listen(port, largest)? }
 }
 
 priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError, Stopped } {
@@ -246,7 +278,8 @@ priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys
     defer std.sync.Shared.release_mutex_with(move shared, { move d => bsqlite.Database.close(move d) })
     let viewers = std.sync.Shared.new_mutex(no_viewers())
     defer std.sync.Shared.release_mutex(move viewers)
-    provide { Served(a, viewers), SqliteStore(shared, policy) } { listen(port)? }
+    let largest = a.largest_body()
+    provide { Served(a, viewers), SqliteStore(shared, policy) } { listen(port, largest)? }
 }
 
 /// For `check` and `export`: makes the tables in memory and tries every query a page can run.

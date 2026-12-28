@@ -17,13 +17,15 @@ pub fn build() -> kakuzu.App {
     app.post("/account", change_password)
 
     // Each step runs once. To change a table later, add another step.
-    app.step("create table notes (id integer primary key, owner integer not null references kakuzu_users(id), title text not null, body text not null, saved integer not null, unique (owner, title))")
+    app.step("create table notes (id integer primary key, owner integer not null references kakuzu_users(id), title text not null, body text not null, saved integer not null, photo blob, unique (owner, title))")
     app.require_user("/notes")
     app.get("/notes", notes)
     app.get("/notes/list", note_list)
     app.require_user("/notes.csv")
     app.get("/notes.csv", download_notes)
+    app.allow_upload("/notes", 10)
     app.post("/notes", add_note)
+    app.get("/notes/{id}/photo", photo)
     app.post("/notes/{id}/delete", delete_note)
 
     app.not_found(lost)

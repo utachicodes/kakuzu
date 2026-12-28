@@ -16,6 +16,8 @@ pub trait Param { fn to_param(v: Self) -> bsqlite.OwnedVal }
 
 impl Param for str { fn to_param(v: str) -> bsqlite.OwnedVal { .Text(std.bytes.of_str(v)) } }
 impl Param for i64 { fn to_param(v: i64) -> bsqlite.OwnedVal { .Int(v) } }
+/// Bytes, such as a picture.
+impl Param for Vec<u8> { fn to_param(v: Vec<u8>) -> bsqlite.OwnedVal { .Blob(v.clone()) } }
 impl Param for bool { fn to_param(v: bool) -> bsqlite.OwnedVal { .Int(if v { 1 } else { 0 }) } }
 impl<T: Param> Param for Option<T> {
     fn to_param(v: Option<T>) -> bsqlite.OwnedVal { match v { .Some(x) => x.to_param(), .None => .Null } }
@@ -110,6 +112,11 @@ pub fn Rows.int(r: Rows, row: u64, column: str) -> i64 {
         .Some(.Text(b)) => std.num.parse_i64(std.text.from_utf8_slice(b) catch { _ => "" }) catch { _ => 0 }
         _ => 0
     }
+}
+
+/// Bytes in a cell, such as a picture. Empty for anything else.
+pub fn Rows.bytes(r: Rows, row: u64, column: str) -> Vec<u8> {
+    match r.cell(row, column) { .Some(.Blob(b)) => b, _ => [] }
 }
 
 pub fn Rows.is_null(r: Rows, row: u64, column: str) -> bool { r.cell(row, column) is .Some(.Null) }

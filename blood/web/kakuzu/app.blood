@@ -10,6 +10,8 @@ pub struct Request {
     pub user: Option<User> = .None
     /// Filled by `validate`: a field's name and what is wrong with it.
     pub errors: Vec<(str, str)> = []
+    /// Files sent with the form, each with its field's name. Read one with `r.file("photo")`.
+    pub files: Vec<(str, Upload)> = []
     /// When the request arrived, in seconds since 1970. 0 in tests and exports unless you set it.
     pub now: i64 = 0
     /// What the last page asked this one to say. Show it with `kakuzu.notice(r)`.
@@ -82,6 +84,7 @@ pub struct App {
     priv guarded: Vec<str> = []
     priv sign_in_page: str = "/"
     priv steps: Vec<str> = []
+    priv uploads: Vec<(str, u64)> = []
 }
 
 pub fn app() -> App { App {} }

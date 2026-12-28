@@ -24,6 +24,7 @@ code { padding: .1em .35em; border-radius: 4px; background: var(--soft); font-si
 .notes li { padding-block: 1.1rem; border-top: 1px solid var(--line); overflow-wrap: anywhere }
 .notes h2 { margin: 0; font-size: 1.2rem }
 .notes p, .notes ul, .notes ol { margin: .3rem 0 }
+.notes img { display: block; max-width: 100%; max-height: 24rem; margin-block: .75rem; border-radius: 8px }
 .notes pre { overflow-x: auto }
 .notice { padding: .7rem 1rem; border-left: 4px solid var(--go); background: var(--soft) }
 .pages { display: flex; align-items: center; gap: 1.25rem }

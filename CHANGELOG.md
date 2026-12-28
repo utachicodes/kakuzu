@@ -29,6 +29,10 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - A standard library: safe Markdown, dates and "5 minutes ago", slugs, counts,
   paging, one-time notices, spreadsheet downloads and JSON. The website shows
   each one at `/library`, and the starter uses most of them.
+- File uploads, only on paths you name with `allow_upload`. `.picture()` checks the
+  file itself and removes where and when a photo was taken. Too large, from
+  another site or from a stranger on a private path: refused before it arrives.
+  The starter's notes take a photo.
 - The server runs on `epoll` or `kqueue`, no longer on `io_uring`.
 - The website has a sitemap, canonical addresses and a clearer title for search engines.
 - `run_with_accounts` is now `run_with_database`.

@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Standard library | Kakuzu</title>
-<meta name="description" content="Markdown, dates, paging, notices, spreadsheets and JSON, built into Kakuzu.">
+<meta name="description" content="Markdown, dates, paging, notices, uploads, spreadsheets and JSON, built into Kakuzu.">
 <meta name="theme-color" content="#0b302d">
 <link rel="canonical" href="https://kakuzu.utachi.website/library">
 <meta property="og:site_name" content="Kakuzu">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://kakuzu.utachi.website/library">
 <meta property="og:title" content="Standard library | Kakuzu">
-<meta property="og:description" content="Markdown, dates, paging, notices, spreadsheets and JSON, built into Kakuzu.">
+<meta property="og:description" content="Markdown, dates, paging, notices, uploads, spreadsheets and JSON, built into Kakuzu.">
 <meta property="og:image" content="https://kakuzu.utachi.website/share.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
@@ -102,6 +102,15 @@ kakuzu.notice(r)</code></pre>
 <div class="result"><p class="notice" role="status">Note saved.</p></div>
 </div>
 </article><article>
+<h2>Photos people send</h2>
+<p>It reads the file, not its name. It removes the place, the time and the phone, and leaves the pixels alone.</p>
+<div class="two">
+<pre tabindex="0" role="region" aria-label="How to use it: Photos people send"><code>app.allow_upload(&quot;/notes&quot;, 10)
+
+kakuzu.field(&quot;photo&quot;, &quot;Photo&quot;).picture()</code></pre>
+<div class="result"><p>Someone sends a web page named <code>cat.png</code>. The form says:</p><p class="notice">Use a PNG, JPEG, GIF or WebP picture.</p></div>
+</div>
+</article><article>
 <h2>Spreadsheets</h2>
 <p>Any query becomes a file to download. Text that a spreadsheet would run as a formula is made harmless.</p>
 <div class="two">
@@ -124,7 +133,7 @@ let sent: Option&lt;Item&gt; = r.json()</code></pre>
 <div class="result"><pre tabindex="0" role="region" aria-label="The JSON answer"><code>{&quot;title&quot;:&quot;Oat milk&quot;,&quot;price&quot;:3}</code></pre></div>
 </div>
 </article>
-<p>Not in the box yet: file uploads, sending email and limiting how often someone can call a route.</p>
+<p>Not in the box yet: sending email and limiting how often someone can call a route.</p>
 </div>
 </section>
 </main>

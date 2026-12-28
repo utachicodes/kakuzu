@@ -1,0 +1,241 @@
+/// Files people send. A route takes them only after `app.allow_upload("/notes", 10)`.
+namespace kakuzu
+
+/// One file from a form.
+@derive(Eq) pub struct Upload {
+    /// What the sender called it, without folders. They choose this, so never use it as a path.
+    pub name: str
+    /// Read from the file itself, never from what the browser said. Empty when it is none of the kinds Kakuzu knows.
+    pub kind: str
+    pub bytes: Vec<u8>
+}
+
+/// A file for a test: `kakuzu.Request { files: [("photo", kakuzu.upload("cat.png", bytes))], .. }`.
+pub fn upload(name: str, bytes: Vec<u8>) -> Upload { Upload { name: name.clone(), kind: kind_of(bytes), bytes: bytes.clone() } }
+
+/// The file sent in this field. `.None` when nobody chose one.
+pub fn Request.file(r: Request, name: str) -> Option<Upload> {
+    for f in r.files { if f.0 == name { return .Some(f.1.clone()) } }
+    .None
+}
+
+/// Lets forms send files to this path, up to `megabytes` for the whole form. Every other route takes 1 MB of text.
+/// Too much is refused before it arrives, and so is anything from another site or, on a private path, a stranger.
+pub fn App.allow_upload(mut a: App, pattern: str, megabytes: u64 = 10) {
+    a.uploads.push((pattern.clone(), (if megabytes < 1 { 1 } else if megabytes > 100 { 100 } else { megabytes }) * MB))
+}
+
+const MB: u64 = 1048576
+
+/// How many bytes a form sent to this path may have. `.None` when it may not send files.
+fn App.upload_limit(a: App, path: str) -> Option<u64> {
+    for u in a.uploads { if match_path(u.0, path).is_some() { return .Some(u.1) } }
+    .None
+}
+
+fn App.largest_body(a: App) -> u64 {
+    let most = MB
+    for u in a.uploads { if u.1 > most { most = u.1 } }
+    most
+}
+
+/// Answers with a picture kept in the database. Anything that is not one gets your 404 page.
+pub fn picture(bytes: Vec<u8>) -> Response {
+    let kind = kind_of(bytes)
+    if !is_picture(kind) { return not_found() }
+    Response { content_type: kind, body: bytes.clone() }
+}
+
+fn is_picture(kind: str) -> bool { kind.starts_with("image/") }
+
+/// SVG is left out on purpose: it is a document that can hold scripts, not a picture.
+priv fn kind_of(b: [u8]) -> str {
+    if std.bytes.starts_with(b, b"\x89PNG\r\n\x1a\n") { return "image/png" }
+    if std.bytes.starts_with(b, b"\xff\xd8\xff") { return "image/jpeg" }
+    if std.bytes.starts_with(b, b"GIF87a") || std.bytes.starts_with(b, b"GIF89a") { return "image/gif" }
+    if b.len() >= 12 && std.bytes.starts_with(b, b"RIFF") && std.bytes.eq(b[8..12], b"WEBP") { return "image/webp" }
+    if std.bytes.starts_with(b, b"%PDF-") { return "application/pdf" }
+    ""
+}
+
+/// More parts than this is not a form anyone made.
+priv const MAX_PARTS: u64 = 200
+
+/// The value of `key="..."` in a header. Browsers write a quote inside it as %22.
+priv fn quoted(header: str, key: str) -> Option<str> {
+    let parts = header.split("; $key=\"")
+    if parts.len() < 2 { return .None }
+    .Some(parts[1].split("\"")[0].replace("%22", "\"").replace("%0D", " ").replace("%0A", " "))
+}
+
+/// Takes a form with files apart: its text as an ordinary form body, and the files. `.None` when it is malformed.
+fn read_parts(content_type: str, body: [u8]) -> Option<(str, Vec<(str, Upload)>)> {
+    let halves = content_type.split("boundary=")
+    if halves.len() != 2 { return .None }
+    let mark = halves[1].split(";")[0].trim().replace("\"", "")
+    if mark.is_empty() || mark.len() > 70 { return .None }
+    let fence = std.bytes.of_str("\r\n--$mark")
+    let form = ""
+    let files: Vec<(str, Upload)> = []
+    let end = body.len()
+    // The first fence has no line break before it.
+    if !std.bytes.starts_with(body, std.bytes.of_str("--$mark")) { return .None }
+    let at = fence.len() - 2
+    for _n in 0..MAX_PARTS {
+        if at + 2 > end { return .None }
+        if body[at] == '-' && body[at + 1] == '-' { return .Some((form, files)) }
+        if body[at] != '\r' || body[at + 1] != '\n' { return .None }
+        let head_end = std.bytes.find(body, at, end, b"\r\n\r\n")
+        if head_end == end { return .None }
+        let data = head_end + 4
+        // An empty part's own line break is the one that ends its headers.
+        let stop = std.bytes.find(body, head_end + 2, end, fence)
+        if stop == end { return .None }
+        let from = if data > stop { stop } else { data }
+        let head = std.text.from_utf8_slice(body[at..head_end]) catch { _ => return .None }
+        let name: Option<str> = .None
+        let file: Option<str> = .None
+        for line in head.split("\r\n") {
+            if std.text.ascii_lower_str(line.clone()).starts_with("content-disposition: form-data") {
+                name = quoted(line, "name")
+                file = quoted(line, "filename")
+            }
+        }
+        let .Some(field_name) = name else { return .None }
+        match file {
+            .Some(sent) => {
+                let short = sent.split("/")
+                let last = short[short.len() - 1].split("\\")
+                // A file field nobody used arrives with no name and no bytes.
+                if !sent.is_empty() || stop > from { files.push((field_name, upload(shorten(last[last.len() - 1], 200), body[from..stop].to_vec()))) }
+            }
+            .None => {
+                let value = std.text.from_utf8_slice(body[from..stop]) catch { _ => return .None }
+                if !form.is_empty() { form = "$form&" }
+                std.url.push_query(mut form, field_name, value)
+            }
+        }
+        at = stop + fence.len()
+    }
+    .None
+}
+
+/// A picture without what the camera wrote about it: where, when, on whose phone. Pixels are not touched and
+/// a photo stays the right way up. `.None` when the file is damaged.
+fn clean_picture(kind: str, b: [u8]) -> Option<Vec<u8>> {
+    match kind {
+        "image/jpeg" => clean_jpeg(b)
+        "image/png" => clean_png(b)
+        "image/webp" => clean_webp(b)
+        "image/gif" => .Some(b.to_vec())
+        _ => .None
+    }
+}
+
+priv fn be16(b: [u8], at: u64) -> u64 { b[at].to_u64() * 256 + b[at + 1].to_u64() }
+priv fn be32(b: [u8], at: u64) -> u64 { be16(b, at) * 65536 + be16(b, at + 2) }
+priv fn le16(b: [u8], at: u64) -> u64 { b[at + 1].to_u64() * 256 + b[at].to_u64() }
+priv fn le32(b: [u8], at: u64) -> u64 { le16(b, at + 2) * 65536 + le16(b, at) }
+
+/// Which way up a photo goes, 1 to 8, from its Exif block. 1 when it does not say.
+priv fn turned(exif: [u8]) -> u8 {
+    if exif.len() < 14 { return 1 }
+    let t = exif[6..exif.len()]
+    let little = t[0] == 'I'
+    let first = if little { le32(t, 4) } else { be32(t, 4) }
+    if first + 2 > t.len() { return 1 }
+    let n = if little { le16(t, first) } else { be16(t, first) }
+    for i in 0..n {
+        let at = first + 2 + i * 12
+        if at + 12 > t.len() { return 1 }
+        let tag = if little { le16(t, at) } else { be16(t, at) }
+        if tag == 0x0112 {
+            let way = if little { le16(t, at + 8) } else { be16(t, at + 8) }
+            return if way >= 1 && way <= 8 { way.to_u8() } else { 1 }
+        }
+    }
+    1
+}
+
+priv fn clean_jpeg(b: [u8]) -> Option<Vec<u8>> {
+    let n = b.len()
+    let kept: Vec<u8> = []
+    let way = 0u8
+    let i = 2u64
+    let drawn = false
+    while true {
+        if i + 4 > n {
+            if !drawn { return .None }
+            break
+        }
+        if b[i] != 0xff { return .None }
+        let m = b[i + 1]
+        if m == 0xff { i = i + 1; continue }
+        // The end. Phones put a second picture after it, with its own notes. That goes too.
+        if m == 0xd9 { break }
+        let size = be16(b, i + 2)
+        let next = i + 2 + size
+        if size < 2 || next > n { return .None }
+        let inside = b[i + 4..next]
+        // Browsers believe the first block when there are two.
+        if way == 0 && m == 0xe1 && std.bytes.starts_with(inside, b"Exif\x00\x00") { way = turned(inside) }
+        let notes = (m >= 0xe1 && m <= 0xef && m != 0xee && !(m == 0xe2 && std.bytes.starts_with(inside, b"ICC_PROFILE"))) || m == 0xfe
+        if !notes { kept.append_move(b[i..next].to_vec()) }
+        i = next
+        if m == 0xda {
+            drawn = true
+            // The pixels run until a marker that is not a filler or a restart.
+            while i + 1 < n && !(b[i] == 0xff && b[i + 1] != 0 && b[i + 1] != 0xff && !(b[i + 1] >= 0xd0 && b[i + 1] <= 0xd7)) { i = i + 1 }
+            kept.append_move(b[next..i].to_vec())
+        }
+    }
+    if !drawn { return .None }
+    let out: Vec<u8> = [0xff, 0xd8]
+    if way > 1 {
+        out.append_copy(b"\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00")
+        out.push(way)
+        out.append_copy(b"\x00\x00\x00\x00\x00\x00")
+    }
+    out.append_move(move kept)
+    out.append_copy(b"\xff\xd9")
+    .Some(out)
+}
+
+priv fn clean_png(b: [u8]) -> Option<Vec<u8>> {
+    let out: Vec<u8> = b[0..8].to_vec()
+    let i = 8u64
+    while i + 12 <= b.len() {
+        let next = i + 12 + be32(b, i)
+        if next > b.len() { return .None }
+        let name = std.text.from_utf8_slice(b[i + 4..i + 8]) catch { _ => return .None }
+        if name != "eXIf" && name != "tEXt" && name != "iTXt" && name != "zTXt" && name != "tIME" { out.append_move(b[i..next].to_vec()) }
+        if name == "IEND" { return .Some(out) }
+        i = next
+    }
+    .None
+}
+
+priv fn clean_webp(b: [u8]) -> Option<Vec<u8>> {
+    let kept: Vec<u8> = []
+    let i = 12u64
+    while i + 8 <= b.len() {
+        let size = le32(b, i + 4)
+        let next = i + 8 + size + size % 2
+        if next > b.len() { return .None }
+        let name = std.text.from_utf8_slice(b[i..i + 4]) catch { _ => return .None }
+        if name != "EXIF" && name != "XMP " {
+            let from = kept.len()
+            kept.append_move(b[i..next].to_vec())
+            // The first block says which others follow. Take back the two that are gone.
+            if name == "VP8X" && size >= 1 { kept[from + 8] = kept[from + 8] & 0xf3 }
+        }
+        i = next
+    }
+    if kept.is_empty() { return .None }
+    let size = kept.len() + 4
+    let out: Vec<u8> = b"RIFF".to_vec()
+    for shift in [0u64, 8, 16, 24] { out.push(((size >> shift) & 0xff).to_u8()) }
+    out.append_copy(b"WEBP")
+    out.append_move(move kept)
+    .Some(out)
+}

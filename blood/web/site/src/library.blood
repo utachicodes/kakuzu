@@ -36,6 +36,7 @@ priv fn body_of(r: kakuzu.Response) -> str { std.text.from_utf8_slice(r.body) ca
 pub fn library(move _r: kakuzu.Request) -> kakuzu.Response {
     let found = kakuzu.rows(["title", "price"], [["Oat milk", "3"], ["=HYPERLINK(\"http://evil.example\")", "0"]])
     let asked = kakuzu.Request { path: "/library", query: "q=milk&page=2", notice: "Note saved." }
+    let tried = (kakuzu.Request { path: "/notes", files: [("photo", kakuzu.upload("cat.png", std.bytes.of_str("<script>")))] }).validate([kakuzu.field("photo", "Photo").picture()])
     let entries: Vec<kakuzu.Html> = [
         entry("Markdown from strangers", "Bold, lists, tables, links. Scripts and bad links do not survive it, so you can use it on comments.",
             "kakuzu.markdown(\"\"\"\n${POST.trim()}\n\"\"\")", kakuzu.markdown(POST)),
@@ -51,12 +52,16 @@ pub fn library(move _r: kakuzu.Request) -> kakuzu.Response {
             "let p = r.paging(20)\n\nkakuzu.sql\"select title from notes\n    limit $${p.size} offset $${p.skip()}\"\n\np.links(total)", asked.paging(20).links(60)),
         entry("“Saved.”", "Say something on the next page, once. If the change fails, nothing is said.",
             "kakuzu.write([change], \"/notes\")\n    .saying(\"Note saved.\")\n\n// on the next page\nkakuzu.notice(r)", kakuzu.notice(asked)),
+        entry("Photos people send", "It reads the file, not its name. It removes the place, the time and the phone, and leaves the pixels alone.",
+            "app.allow_upload(\"/notes\", 10)\n\nkakuzu.field(\"photo\", \"Photo\").picture()", kakuzu.view"""
+                <p>Someone sends a web page named <code>cat.png</code>. The form says:</p><p class="notice">${tried.error("photo")}</p>
+                """),
         entry("Spreadsheets", "Any query becomes a file to download. Text that a spreadsheet would run as a formula is made harmless.",
             "kakuzu.csv(found, \"prices.csv\")", code("The spreadsheet file", body_of(kakuzu.csv(found, "prices.csv")).replace("\r", ""))),
         entry("JSON", "For the phone app that wants your data. Reading it back checks the types.",
             "@derive(std.Json)\nstruct Item { title: str, price: i64 }\n\nkakuzu.json(Item { title: \"Oat milk\", price: 3 })\n\nlet sent: Option<Item> = r.json()", code("The JSON answer", body_of(kakuzu.json(Item { title: "Oat milk", price: 3 })))),
     ]
-    layout("/library", "Standard library | Kakuzu", "Markdown, dates, paging, notices, spreadsheets and JSON, built into Kakuzu.", kakuzu.view"""
+    layout("/library", "Standard library | Kakuzu", "Markdown, dates, paging, notices, uploads, spreadsheets and JSON, built into Kakuzu.", kakuzu.view"""
         <section class="night top">
         ${snow()}
         <div class="wrap">
@@ -67,7 +72,7 @@ pub fn library(move _r: kakuzu.Request) -> kakuzu.Response {
         <section class="field">
         <div class="wrap shelf">
         $entries
-        <p>Not in the box yet: file uploads, sending email and limiting how often someone can call a route.</p>
+        <p>Not in the box yet: sending email and limiting how often someone can call a route.</p>
         </div>
         </section>
         """)

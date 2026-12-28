@@ -90,6 +90,7 @@ The database is SQLite, in the file you give `run_with_database`. There is nothi
   form, so a link cannot change anything. Add `.if_taken(page, r)` to answer when a `unique` rule says no.
 - `app.step` changes the tables. Each step runs once, when the app starts. Edit one that has run and the
   app refuses to start. Add another instead. Back up the file before you deploy one.
+- `found.bytes(0, "photo")` reads a `blob`.
 - `kakuzu.not_found()` answers with your 404 page when a row is not there.
 - A failed query answers 500 and prints the statement, never the values.
 - `r.me()` is the id of whoever is signed in, 0 for nobody. Put it in the query. Kakuzu cannot know which rows are private.
@@ -113,8 +114,35 @@ was typed, says what is wrong next to each field, ties the message to the field 
 the cursor in the first one to fix.
 
 A field is a line of text until you add `.email()`, `.number(1, 9)`, `.long()`, `.choice([..])` or `.tick()`.
-`r.refuse("title", "That is taken.")` adds an error of your own. There are no file, date or password fields.
+`r.refuse("title", "That is taken.")` adds an error of your own. `.picture()` and `.file()` take files, see below. There are no date or password fields.
 `starter/src/notes.blood` uses all of this.
+
+## Files people send
+
+```blood
+app.allow_upload("/notes", 10)                               // this path takes files, 10 MB for the whole form
+
+kakuzu.field("photo", "Photo").picture()                     // in the list of fields
+
+let photo: Option<Vec<u8>> = match checked.file("photo") { .Some(f) => .Some(f.bytes.clone()), .None => .None }
+kakuzu.write([kakuzu.sql"insert into notes (photo) values ($photo)"], "/notes")
+
+kakuzu.picture(found.bytes(0, "photo"))                      // the answer of a route that shows it
+```
+
+- Files live in the database, in a `blob` column. One file to back up, and deleting the row deletes the picture.
+- `.picture()` takes PNG, JPEG, GIF and WebP, up to 5 MB. `.megabytes(8)` changes that. The kind is read from the
+  file, not from its name. SVG is refused, because it can hold scripts.
+- `validate` takes out what the camera wrote: place, time, phone. The pixels are untouched and photos stay the
+  right way up. GIF is kept as it is. Skip `validate` and you keep the original.
+- `.file()` takes anything and checks nothing but the size. Give it back with `kakuzu.download`, never as a page.
+- Over the form's limit, the answer is a plain 413 sent before the file arrives. Give the form more room than its
+  fields, so people get the message next to the field instead.
+- A large file from another site, or from a stranger on a private path, is also refused before it arrives. On a
+  public path anyone can send one, and each is held in memory while it arrives.
+- After a refused form people must choose the file again. Browsers do not send it back.
+- Put the owner in the query of the route that shows a picture, like any other private row.
+- Pictures are not resized. Nothing scans files for viruses. Every view reads the database again.
 
 ## Live pages
 
@@ -202,7 +230,7 @@ need real data: use `check_page` in a test. Passing it does not make a page acce
 
 ## What is missing
 
-No file uploads, email, rate limits for your own routes, islands or native windows. SQLite is the only database.
+No email, rate limits for your own routes, islands or native windows. SQLite is the only database.
 Handlers get the path, parameters, form, query string and user, not request headers.
 There is no TLS: put a proxy in front. Blood's own cryptography is unaudited.
 
