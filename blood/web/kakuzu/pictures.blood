@@ -9,19 +9,17 @@ priv const MOST_JPEG: u64 = 52000000
 priv const MOST_OTHER: u64 = 25000000
 priv const QUALITY: u32 = 82
 
-const TOO_MANY_PIXELS: str = "This picture has too many pixels. Use a smaller one."
-const UNREADABLE: str = "This picture is damaged. Try another one."
 
 /// The same file with a smaller picture in it. Anything that is no picture comes back as it was.
 fn shrink(move u: Upload, s: Sizes) -> Upload {
     if !is_picture(u.kind) { return u }
-    let .Some(clean) = clean_picture(u.kind, u.bytes) else { return Upload { trouble: UNREADABLE, ..u } }
+    let .Some(clean) = clean_picture(u.kind, u.bytes) else { return Upload { trouble: .Some(.BadPicture), ..u } }
     try {
         let (bytes, small) = smaller(u.kind, clean, s)?
         Upload { kind: kind_of(bytes), bytes, small, ..u }
     } catch {
-        image.Error.PixelLimit { .. } => Upload { trouble: TOO_MANY_PIXELS, ..u }
-        _ => Upload { trouble: UNREADABLE, ..u }
+        image.Error.PixelLimit { .. } => Upload { trouble: .Some(.HugePicture), ..u }
+        _ => Upload { trouble: .Some(.BadPicture), ..u }
     }
 }
 

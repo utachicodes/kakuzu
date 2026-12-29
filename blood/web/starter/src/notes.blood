@@ -44,7 +44,7 @@ fn note_lines(move r: kakuzu.Request, move answers: Vec<kakuzu.Rows>) -> kakuzu.
         lines.push(kakuzu.view"""
             <li>
             <h2>$title</h2>
-            <p class="help">Saved ${kakuzu.when(found.int(i, "saved"), r.now)}</p>
+            <p class="help">Saved ${r.when(found.int(i, "saved"))}</p>
             <div>${kakuzu.markdown(found.text(i, "body"))}</div>
             $photo
             <form method="post" action="/mail/${found.text(i, "id")}"><button class="link" aria-label="Email me $title">Email me this</button></form>
@@ -53,7 +53,7 @@ fn note_lines(move r: kakuzu.Request, move answers: Vec<kakuzu.Rows>) -> kakuzu.
             """)
     }
     kakuzu.part(kakuzu.view"""
-        <p>${kakuzu.count(total, "note")}</p>
+        <p>${r.count(total, "note")}</p>
         <ul class="notes">${kakuzu.join(lines)}</ul>
         ${r.paging(20).links(total)}
         """)

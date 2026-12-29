@@ -258,6 +258,32 @@ browsers open only six connections to one site over HTTP/1.1.
 Measured with 1,000 pages open on an Apple M3 Pro: a change reached all 50 windows of its owner in 22 ms,
 the server used 12 MB and 0.2% of one core while idle.
 
+## Languages and time zones
+
+```blood
+app.language(.French)
+app.time_zone("Africa/Dakar")
+```
+
+| Write | Get in English | Get in French |
+|---|---|---|
+| `r.when(at)`, `r.ago(at)` | 5 minutes ago | il y a 5 minutes |
+| `r.date(at)` | 1 January 2027 | 1er janvier 2027 |
+| `r.date_and_time(at)` | 1 January 2027 at 09:30 GMT | 1er janvier 2027 à 09:30 GMT |
+| `r.count(0, "note")` | 0 notes | 0 note |
+| `r.thousands(1234567)` | 1,234,567 | 1 234 567 |
+
+- Kakuzu's own sentences follow too: forms, paging, sign-in problems with `p.message(r.language)`, live pages,
+  refusals such as "too many tries", and the letters it writes. Your own words stay as you wrote them.
+- Write `<html lang="${r.language.code()}">`, so screen readers use the right voice.
+- English and French are what it knows. Without these lines you get English and UTC.
+- One language and one time zone for the whole app. Without a script the server cannot see a visitor's time zone.
+- `r.day("arrival")` is the moment that day starts in your time zone, and `r.date` gives the same day back.
+  In SQL, `date(at, 'unixepoch')` is still UTC.
+- Time zones are read from the computer when the app starts, from `TZDIR` or `/usr/share/zoneinfo`. An unknown name
+  stops the app. A small Linux image may need its `tzdata` package. Tests that never start the app see UTC.
+- `kakuzu.day`, `day_and_time`, `ago`, `when` and `count` are for code without a request. They are always English and UTC.
+
 ## The rest of the library
 
 https://kakuzu.utachi.website/library shows each of these with its result.
@@ -265,16 +291,16 @@ https://kakuzu.utachi.website/library shows each of these with its result.
 | Write | Get |
 |---|---|
 | `kakuzu.markdown(text)` | Safe markup from anyone's Markdown |
-| `kakuzu.when(at, r.now)` | `<time>` that reads "5 minutes ago". `ago`, `day` and `day_and_time` give the words alone |
+| `r.when(at)` | `<time>` that reads "5 minutes ago". `r.ago`, `r.date` and `r.date_and_time` give the words alone |
 | `kakuzu.slug(title)` | `creme-brulee-again` |
-| `kakuzu.count(n, "note")`, `thousands(n)`, `shorten(text, 80)` | `3 notes`, `1,234,567`, text cut between words |
+| `r.count(n, "note")`, `r.thousands(n)`, `kakuzu.shorten(text, 80)` | `3 notes`, `1,234,567`, text cut between words |
 | `let p = r.paging(20)` | `p.size` and `p.skip()` for the query, `p.links(total)` for the page |
 | `.saying("Note saved.")` | A sentence the next page shows once, with `kakuzu.notice(r)` |
 | `kakuzu.csv(found, "notes.csv")` | A spreadsheet to download. `download` sends any other file |
 | `kakuzu.json(value)`, `r.json()` | JSON out, and in with its types checked |
 
 - A moment is seconds since 1970, what SQLite calls `unixepoch()`. `r.now` is when the request arrived.
-  Dates are in English and UTC. `r.now` is 0 in tests and exported pages unless you set it.
+  `r.now` is 0 in tests and exported pages unless you set it.
 - Markdown is GitHub's kind. HTML in it is shown as text. Its headings start at `<h2>`. Pictures from other
   sites do not load, because the content policy refuses them.
 - `slug` keeps Latin letters and digits only. A title in Arabic or Chinese gives an empty one.

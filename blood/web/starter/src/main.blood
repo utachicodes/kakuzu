@@ -3,6 +3,9 @@ namespace starter
 
 pub fn build() -> kakuzu.App {
     let app = kakuzu.app()
+    // Kakuzu's own messages also come in French, and dates in any time zone. Without these it is English and UTC.
+    // app.language(.French)
+    // app.time_zone("Africa/Dakar")
     app.get("/", home)
     app.get("/signup", sign_up_page)
     app.post("/signup", sign_up)

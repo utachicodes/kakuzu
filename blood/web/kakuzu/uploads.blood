@@ -11,7 +11,7 @@ namespace kakuzu
     /// A small copy of a picture, for lists. Only when `fit_pictures` asked for one.
     pub small: Vec<u8> = []
     /// Why the picture could not be made smaller. `validate` shows it.
-    priv trouble: str = ""
+    priv trouble: Option<Say> = .None
 }
 
 /// A file for a test: `kakuzu.Request { files: [("photo", kakuzu.upload("cat.png", bytes))], .. }`.

@@ -28,10 +28,7 @@ const LIVE_CSS: str = r#".kakuzu-page { display: contents }
 @keyframes kakuzu-lost { to { max-height: 12em; visibility: visible } }
 "#
 
-const LOST: str = "<p class=\"kakuzu-lost\">Connection lost. <a href=\"\">Reload</a> to see what is new.</p>"
-const STOPPED: str = "<p>This page has stopped updating. <a href=\"\">Reload</a> to see what is new.</p>"
-const GONE: str = "<p>This is no longer available. <a href=\"\">Reload</a> to see why.</p>"
-const UNREADY: str = "<p>This cannot be shown right now. It will appear when it can.</p>"
+fn lost(l: Language) -> str { "<p class=\"kakuzu-lost\">${l.say(.Lost)}</p>" }
 
 /// A page cut at its live part.
 struct Cut { before: str, path: str, query: str, every: u64, after: str }
@@ -155,22 +152,22 @@ fn Viewers.due(mut v: Viewers, id: u64, now: u64) -> Option<Viewer> {
 }
 
 /// What to send a viewer now. True when it was the last of it.
-fn Viewer.next(mut w: Viewer, shown: Shown, changes: u64, now: u64) -> (str, bool) {
+fn Viewer.next(mut w: Viewer, l: Language, shown: Shown, changes: u64, now: u64) -> (str, bool) {
     let out = ""
     let first = !w.opening.is_empty()
     if first { out = w.opening.clone(); w.opening = "" }
-    if now >= w.beat && !w.full { out = "$out$LOST"; w.beat = now + BEAT_MS }
+    if now >= w.beat && !w.full { out = "$out${lost(l)}"; w.beat = now + BEAT_MS }
     w.seen = changes
     w.not_before = now + GAP_MS
     w.look_again = now + w.every_ms
     let fresh = match shown {
         .Fresh(markup) => markup.clone()
-        .Unready => if first { UNREADY } else { w.shown.clone() }
-        .Gone => return ("$out${version(GONE)}${w.closing}", true)
+        .Unready => if first { "<p>${l.say(.Unready)}</p>" } else { w.shown.clone() }
+        .Gone => return ("$out${version("<p>${l.say(.Gone)}</p>")}${w.closing}", true)
     }
     if first || fresh != w.shown { out = "$out${version(fresh)}"; w.shown = move fresh }
     w.sent = w.sent + out.len()
-    if w.full || w.sent > MAX_SENT { return ("$out$STOPPED${w.closing}", true) }
+    if w.full || w.sent > MAX_SENT { return ("$out<p>${l.say(.StoppedUpdating)}</p>${w.closing}", true) }
     (out, false)
 }
 
@@ -205,17 +202,17 @@ test "a viewer gets changes once, a heartbeat, and an end" {
     let v = no_viewers()
     v.add(7, Cut { before: "A", path: "/x", query: "", every: 15, after: "" }, "")
     let .Some(w) = v.due(7, 1000) else { assert false; return }
-    let (one, _a) = w.next(.Fresh("1"), v.changes, 1000)
-    assert one.starts_with("A<link") && one.contains(LOST) && one.ends_with(version("1"))
+    let (one, _a) = w.next(.English, .Fresh("1"), v.changes, 1000)
+    assert one.starts_with("A<link") && one.contains(lost(.English)) && one.ends_with(version("1"))
     let _ = v.open.put(7, move w)
     assert v.due(7, 1050).is_none()
     v.changed()
     assert v.due(7, 1050).is_none()
     let .Some(again) = v.due(7, 1100) else { assert false; return }
-    assert again.next(.Fresh("1"), v.changes, 1100) == ("", false)
-    assert again.next(.Unready, v.changes, 1200) == ("", false)
-    assert again.next(.Fresh("2"), v.changes, 1300) == (version("2"), false)
-    assert again.next(.Fresh("2"), v.changes, 17000) == (LOST, false)
-    let (bye, done) = again.next(.Gone, v.changes, 17100)
+    assert again.next(.English, .Fresh("1"), v.changes, 1100) == ("", false)
+    assert again.next(.English, .Unready, v.changes, 1200) == ("", false)
+    assert again.next(.English, .Fresh("2"), v.changes, 1300) == (version("2"), false)
+    assert again.next(.English, .Fresh("2"), v.changes, 17000) == (lost(.English), false)
+    let (bye, done) = again.next(.English, .Gone, v.changes, 17100)
     assert done && bye.contains("no longer available")
 }

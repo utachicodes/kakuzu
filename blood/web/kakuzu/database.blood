@@ -99,13 +99,13 @@ fn App.respond(a: App, method: Method, asked: Request) -> Response needs { Store
     for _i in 0..8 {
         match r.task() {
             .ReadOne { query, next, asked: with } => {
-                let .Some(found) = Store.read(query) else { return sorry() }
+                let .Some(found) = Store.read(query) else { return sorry(a.language) }
                 let run = next
                 r = run(move with.clone(), move found)
             }
             .Read { queries, next, asked: with } => {
                 let all: Vec<Rows> = []
-                for q in queries { let .Some(found) = Store.read(q) else { return sorry() }; all.push(move found) }
+                for q in queries { let .Some(found) = Store.read(q) else { return sorry(a.language) }; all.push(move found) }
                 let run = next
                 r = run(move with.clone(), move all)
             }
@@ -119,9 +119,9 @@ fn App.respond(a: App, method: Method, asked: Request) -> Response needs { Store
                         if !r.letters.is_empty() { Store.ring() }
                         return Response { changed: true, say: r.say.clone(), ..redirect(r.location) }
                     }
-                    .Failed => return sorry()
+                    .Failed => return sorry(a.language)
                     .Taken => {
-                        let .Some(again) = taken else { return text("409 that is already there\n").with_status(409) }
+                        let .Some(again) = taken else { return text(a.language.say(.Already)).with_status(409) }
                         let run = again.0
                         r = run(move again.1.clone())
                         status = 422
@@ -132,7 +132,7 @@ fn App.respond(a: App, method: Method, asked: Request) -> Response needs { Store
             .Nothing => {
                 if r.letters.is_empty() { return if r.status == 200 { r.with_status(status) } else { r } }
                 if method != .Post { return text("500 only a submitted form can send mail\n").with_status(500) }
-                if !post_letters(r) { return sorry() }
+                if !post_letters(r) { return sorry(a.language) }
                 return Response { letters: [], ..r }
             }
             _ => return if r.status == 200 { r.with_status(status) } else { r }
@@ -151,7 +151,7 @@ fn post_letters(r: Response) -> bool needs { Store } {
     true
 }
 
-priv fn sorry() -> Response { text("500 something went wrong on our side\n").with_status(500) }
+priv fn sorry(l: Language) -> Response { text(l.say(.Broken)).with_status(500) }
 
 /// A row that could come back from a query, to see what a page does with one.
 priv fn example(found: Rows, set: Vec<bsqlite.ColSpec>) -> Rows {

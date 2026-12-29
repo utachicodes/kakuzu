@@ -6,12 +6,13 @@ pub struct Paging {
     pub number: i64
     pub size: i64
     priv query: str
+    priv language: Language
 }
 
 /// Which page to show. Anything odd in the address is page 1.
 pub fn Request.paging(r: Request, size: i64) -> Paging {
     let n = std.num.parse_i64(r.search("page")) catch { _ => 1 }
-    Paging { number: if n < 1 || n > 1000000 { 1 } else { n }, size: if size < 1 { 1 } else if size > 1000 { 1000 } else { size }, query: r.query.clone() }
+    Paging { number: if n < 1 || n > 1000000 { 1 } else { n }, size: if size < 1 { 1 } else if size > 1000 { 1000 } else { size }, query: r.query.clone(), language: r.language }
 }
 
 /// How many rows come before this page.
@@ -37,16 +38,16 @@ pub fn Paging.links(p: Paging, total: i64) -> Html {
     if p.number > 1 {
         let to = if p.number > last { last } else { p.number - 1 }
         before = kakuzu.view"""
-            <a href="${p.address(to)}" rel="prev">Previous</a>
+            <a href="${p.address(to)}" rel="prev">${p.language.say(.Previous)}</a>
             """
     }
     if p.number < last {
         after = kakuzu.view"""
-            <a href="${p.address(p.number + 1)}" rel="next">Next</a>
+            <a href="${p.address(p.number + 1)}" rel="next">${p.language.say(.Next)}</a>
             """
     }
     kakuzu.view"""
-        <nav class="pages" aria-label="Pages">$before <span>Page ${thousands(p.number)} of ${thousands(last)}</span> $after</nav>
+        <nav class="pages" aria-label="${p.language.say(.Pages)}">$before <span>${p.language.say(.PageOf { this: p.language.thousands(p.number), last: p.language.thousands(last) })}</span> $after</nav>
         """
 }
 

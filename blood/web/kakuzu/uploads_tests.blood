@@ -169,7 +169,7 @@ test "a picture is made to fit, with a small copy" {
     let u = shrink(upload("a.png", png), Sizes { fit: 200, small: 50 })
     let (big, small) = (image.decode(u.bytes, image.Caps.default())?, image.decode(u.small, image.Caps.default())?)
     assert (big.w, big.h, small.w, small.h) == (200, 50, 50, 13)
-    assert corners(big) == "rgbw" && corners(small) == "rgbw" && u.trouble == ""
+    assert corners(big) == "rgbw" && corners(small) == "rgbw" && u.trouble.is_none()
     // Small enough already, so not a byte changes.
     assert shrink(upload("a.png", png), Sizes { fit: 400, small: 0 }).bytes == png
     assert shrink(upload("a.png", png), Sizes { fit: 0, small: 50 }).bytes == png
@@ -195,11 +195,11 @@ test "a picture that cannot be read says why" {
     for i in [18u64, 19, 22, 23] { huge[i] = 255 }
     let crc = std.hash.crc32(huge[12..29])
     for i in 0..4u64 { huge[29 + i] = ((crc >> (24 - i.to_u32() * 8)) & 0xff).to_u8() }
-    assert shrink(upload("a.png", huge), Sizes { fit: 20, small: 0 }).trouble == TOO_MANY_PIXELS
+    assert shrink(upload("a.png", huge), Sizes { fit: 20, small: 0 }).trouble is .Some(.HugePicture)
     let broken = png.clone()
     broken[50] = broken[50] ^ 0xff
     let u = shrink(upload("a.png", broken), Sizes { fit: 20, small: 0 })
-    assert u.trouble == UNREADABLE
+    assert u.trouble is .Some(.BadPicture)
     let asked = (Request { path: "/", files: [("photo", u)] }).validate([field("photo", "Photo").picture()])
     assert !asked.ok()
     let words = upload("a.txt", b"hello".to_vec())

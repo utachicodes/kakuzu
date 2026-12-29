@@ -51,14 +51,14 @@ pub fn Field.megabytes(move f: Field, most: u64) -> Field { Field { most, ..f } 
 priv fn Field.takes_file(f: Field) -> bool { match f.kind { .Picture | .File => true, _ => false } }
 
 /// The same for a file.
-priv fn Field.refuse_file(f: Field, sent: Option<Upload>) -> Option<str> {
-    let .Some(u) = sent else { return if f.needed { .Some("Choose a file.") } else { .None } }
-    if u.bytes.is_empty() { return .Some("This file is empty.") }
-    if u.bytes.len() > f.most * MB { return .Some("Use a file of at most ${f.most} MB. This is ${(u.bytes.len() + MB - 1) / MB} MB.") }
+priv fn Field.refuse_file(f: Field, l: Language, sent: Option<Upload>) -> Option<str> {
+    let .Some(u) = sent else { return if f.needed { .Some(l.say(.ChooseFile)) } else { .None } }
+    if u.bytes.is_empty() { return .Some(l.say(.EmptyFile)) }
+    if u.bytes.len() > f.most * MB { return .Some(l.say(.HeavyFile { most: f.most, this: (u.bytes.len() + MB - 1) / MB })) }
     if f.kind is .Picture {
-        if !is_picture(u.kind) { return .Some("Use a PNG, JPEG, GIF or WebP picture.") }
-        if !u.trouble.is_empty() { return .Some(u.trouble.clone()) }
-        if clean_picture(u.kind, u.bytes).is_none() { return .Some(UNREADABLE) }
+        if !is_picture(u.kind) { return .Some(l.say(.NotPicture)) }
+        if u.trouble is .Some(t) { return .Some(l.say(t)) }
+        if clean_picture(u.kind, u.bytes).is_none() { return .Some(l.say(.BadPicture)) }
     }
     .None
 }
@@ -70,31 +70,31 @@ priv fn letters(s: str) -> u64 {
 }
 
 /// Why this value cannot be accepted, in words for the person who typed it.
-priv fn Field.refuse(f: Field, typed: str) -> Option<str> {
+priv fn Field.refuse(f: Field, l: Language, typed: str) -> Option<str> {
     if typed.trim().is_empty() && !(f.kind is .Password { .. } && !typed.is_empty()) {
         if !f.needed { return .None }
-        return .Some(match f.kind { .Tick => "Tick this to go on.", .Choice(_) => "Choose one.", _ => "Fill this in." })
+        return .Some(l.say(match f.kind { .Tick => Say.Tick, .Choice(_) => Say.ChooseOne, _ => Say.FillIn }))
     }
-    if typed.contains("\0") { return .Some("This has a character that cannot be saved.") }
+    if typed.contains("\0") { return .Some(l.say(.BadCharacter)) }
     match f.kind {
         .Number { low, high } => {
-            let n = std.num.parse_i64(typed.trim()) catch { _ => return .Some("Use a whole number.") }
-            if n < low || n > high { return .Some("Use a number from $low to $high.") }
+            let n = std.num.parse_i64(typed.trim()) catch { _ => return .Some(l.say(.WholeNumber)) }
+            if n < low || n > high { return .Some(l.say(.Between { low, high })) }
         }
-        .Choice(options) => { if !options.contains(typed) { return .Some("Choose one of the options.") } }
-        .Email => { if clean_email(typed).is_none() { return .Some("Use an email address, like ada@example.com.") } }
+        .Choice(options) => { if !options.contains(typed) { return .Some(l.say(.NotAnOption)) } }
+        .Email => { if clean_email(typed).is_none() { return .Some(l.say(.NotEmail)) } }
         .Date { first, last } => {
             let ok = typed.len() == 10 && moment_of(typed).is_some()
-            if !ok { return .Some("Use a date, like 2026-12-29.") }
+            if !ok { return .Some(l.say(.NotDate)) }
             // Written like this, dates sort as text.
-            if !first.is_empty() && typed < first { return .Some("Use ${spoken(first)} or later.") }
-            if !last.is_empty() && typed > last { return .Some("Use ${spoken(last)} or earlier.") }
+            if !first.is_empty() && typed < first { return .Some(l.say(.From(spoken(l, first)))) }
+            if !last.is_empty() && typed > last { return .Some(l.say(.Until(spoken(l, last)))) }
         }
-        .Password { fresh } => { if fresh && letters(typed) < 12 { return .Some("Use at least 12 characters.") } }
+        .Password { fresh } => { if fresh && letters(typed) < 12 { return .Some(l.say(.ShortPassword)) } }
         _ => {}
     }
     let n = letters(typed)
-    if n > f.most { return .Some("Use at most ${f.most} characters. This has $n.") }
+    if n > f.most { return .Some(l.say(.TooLong { most: f.most, this: n })) }
     .None
 }
 
@@ -102,17 +102,20 @@ priv fn moment_of(text: str) -> Option<i64> {
     try { .Some(std.time.days_from_civil(std.time.parse_date(text)?) * 86400) } catch { _ => .None }
 }
 
-priv fn spoken(text: str) -> str { match moment_of(text) { .Some(at) => day(at), .None => text.clone() } }
+priv fn spoken(l: Language, text: str) -> str { match moment_of(text) { .Some(at) => day_in(l, at), .None => text.clone() } }
 
-/// A submitted day, as the moment it starts in UTC. `kakuzu.day` writes it out. `.None` when it is missing or no date.
-pub fn Request.day(r: Request, name: str) -> Option<i64> { moment_of(r.form(name)) }
+/// A submitted day, as the moment it starts in the app's time zone. `r.date` writes it out. `.None` when it is missing or no date.
+pub fn Request.day(r: Request, name: str) -> Option<i64> {
+    let .Some(midnight) = moment_of(r.form(name)) else { return .None }
+    .Some(r.zone.start_of(midnight))
+}
 
 /// Checks what was submitted. Then ask `r.ok()`, and show the same page again when it is not.
 pub fn Request.validate(move r: Request, fields: Vec<Field>) -> Request {
     let errors: Vec<(str, str)> = []
     let files = r.files.clone()
     for f in fields {
-        let wrong = if f.takes_file() { f.refuse_file(r.file(f.name)) } else { f.refuse(r.form(f.name)) }
+        let wrong = if f.takes_file() { f.refuse_file(r.language, r.file(f.name)) } else { f.refuse(r.language, r.form(f.name)) }
         if wrong is .Some(why) { errors.push((f.name.clone(), why)); continue }
         if f.kind is .Picture {
             for i in 0..files.len() {
@@ -156,17 +159,17 @@ pub fn form(r: Request, action: str, fields: Vec<Field>, button: str) -> Html {
     for f in fields {
         let why = r.error(f.name)
         // Browsers never send a chosen file back, so say so.
-        if why.is_empty() && !r.ok() && r.file(f.name).is_some() { why = "Choose this file again. It was not kept." }
+        if why.is_empty() && !r.ok() && r.file(f.name).is_some() { why = r.language.say(.FileAgain) }
         let focus = !why.is_empty() && !focused
         if focus { focused = true }
-        draw(mut b, f, if r.ok() { f.start.clone() } else { r.form(f.name) }, why, focus, signs_in)
+        draw(mut b, r.language, f, if r.ok() { f.start.clone() } else { r.form(f.name) }, why, focus, signs_in)
     }
     b.element("button", [], button)
     b.close("form")
     trusted(b.to_str())
 }
 
-priv fn draw(mut b: html.Buffer, f: Field, now: str, why: str, focus: bool, signs_in: bool) {
+priv fn draw(mut b: html.Buffer, l: Language, f: Field, now: str, why: str, focus: bool, signs_in: bool) {
     let id = "field-${f.name}"
     let attrs: Vec<(str, str)> = [("id", id.clone()), ("name", f.name.clone())]
     if f.needed { attrs.push(("required", "")) }
@@ -188,7 +191,7 @@ priv fn draw(mut b: html.Buffer, f: Field, now: str, why: str, focus: bool, sign
         }
         .Choice(options) => {
             b.open("select", attrs)
-            b.element("option", [("value", "")], "Choose")
+            b.element("option", [("value", "")], l.say(.Choose))
             for o in options {
                 if o == now { b.element("option", [("value", o.clone()), ("selected", "")], o) } else { b.element("option", [("value", o.clone())], o) }
             }
