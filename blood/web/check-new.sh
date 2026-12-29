@@ -17,5 +17,11 @@ cd my-app
 if grep -rn starter . ; then echo "FAIL the template's name is still in the app"; exit 1; fi
 blood test
 blood build -o "$tmp/app" --release
-STARTER_BIN="$tmp/app" "$here/check-accounts.sh"
-STARTER_BIN="$tmp/app" "$here/check-mail.sh"
+# At the same time: each has its own server, port and database. Both finish before either one's failure counts.
+port=${CHECK_PORT:-8798}
+CHECK_PORT=$((port - 1)) STARTER_BIN="$tmp/app" "$here/check-mail.sh" > "$tmp/mail.log" 2>&1 & mail=$!
+bad=0
+CHECK_PORT=$port STARTER_BIN="$tmp/app" "$here/check-accounts.sh" || bad=1
+wait $mail || bad=1
+cat "$tmp/mail.log"
+exit $bad

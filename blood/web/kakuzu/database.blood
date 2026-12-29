@@ -94,7 +94,11 @@ fn App.run_steps(a: App, mut d: bsqlite.Database) needs { std.sys.Fs } fails { B
 
 /// Answers a request, reading and writing as the handlers ask.
 fn App.respond(a: App, method: Method, asked: Request) -> Response needs { Store } {
-    let r = a.answer(method, asked)
+    a.carry_out(method, asked, a.answer(method, asked))
+}
+
+/// Does what the handler's answer asks for, until there is a finished one.
+fn App.carry_out(a: App, method: Method, asked: Request, move r: Response) -> Response needs { Store } {
     let status = r.status
     for _i in 0..8 {
         match r.task() {
