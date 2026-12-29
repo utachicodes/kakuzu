@@ -1,0 +1,9 @@
+/// A window of its own for a Kakuzu app, drawn by the computer's web view.
+namespace window
+
+pub shareable extern service Screen {
+    fn open(title: [u8], url: [u8]) = "kakuzu_window_open";
+}
+
+/// Opens the window and stays here until it is closed. Call it from the main thread.
+pub fn show(title: str, url: str) needs { Screen } { let t = std.bytes.of_str(title); let u = std.bytes.of_str(url); Screen.open(t.view_of(), u.view_of()) }

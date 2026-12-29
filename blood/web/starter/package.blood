@@ -3,5 +3,5 @@ Package {
     version: "0.0.1"
     entry: "starter.main"
     src: "src"
-    deps: [Dep { name: "kakuzu", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }]
+    deps: [Dep { name: "kakuzu", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }, Dep { name: "window", caps: [], allow_ffi: true }]
 }

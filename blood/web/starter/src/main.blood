@@ -70,8 +70,13 @@ pub fn build() -> kakuzu.App {
 }
 
 pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
-    // Accounts and notes live in app.db. Use `run()` instead if you need neither.
-    provide { kakuzu.Host } { build().run_with_database("app.db")? }
+    provide { kakuzu.Host } {
+        // The window starts this same program again as its server, and stops it when it closes.
+        if std.os.args().len() == 0 {
+            let at = "http://localhost:${std.sys.Env.var_non_empty("PORT") ?? "3000"}/"
+            provide { window.Screen } { window.show("Notes", at) }
+        } else { build().run_with_database("app.db")? }
+    }
 }
 
 test "no dead links, unlabelled fields or missing alt text" {

@@ -1,0 +1,9 @@
+Package {
+    name: "window"
+    version: "0.0.1"
+    caps: []
+    ffi: .Some { value: Ffi {
+        symbols: ["kakuzu_window_*"]
+        macos: Link { c_sources: ["mac/window.m"], c_flags: ["-fobjc-arc"], frameworks: ["AppKit", "WebKit"] }
+    } }
+}
