@@ -140,7 +140,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <div><dt>Headers are not homework</dt><dd>Content policy, framing, sniffing, referrer and permissions are set on every response before you write a line.</dd></div>
         <div><dt>Redirects stay home</dt><dd>A redirect to another site becomes a redirect to <code>/</code>. Files are served by name, so there is no folder to climb out of.</dd></div>
         <div><dt>SQL injection has nowhere to go</dt><dd>Values in <code>kakuzu.sql</code> travel apart from the statement. Only a submitted form can change data, so a link never deletes anything.</dd></div>
-        <div><dt>Login is not a weekend project</dt><dd>Passwords are hashed with Argon2id. Sessions are stored as hashes, so a stolen database signs nobody in. Guessing stops after ten tries. Your code never touches any of it.</dd></div>
+        <div><dt>Login is not a weekend project</dt><dd>Passwords are hashed with Argon2id. Sessions are stored as hashes, so a stolen database signs nobody in. Guessing stops after ten tries. Hashing happens on other threads, so a crowd signing in slows nobody down. Your code never touches any of it.</dd></div>
         <div><dt>Ready for quantum computers, with an asterisk</dt><dd>This site is served with <code>X25519MLKEM768</code>, a post-quantum key exchange, to browsers that support it. Our host does that part. Kakuzu does not do its own TLS yet, and says so.</dd></div>
         </dl>
         </div>

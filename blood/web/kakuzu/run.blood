@@ -8,8 +8,8 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/*rest", 2)?
-        b.add(.Post, "/", 1)?
-        b.add(.Post, "/*rest", 3)?
+        b.add_with_plan(.Post, "/", 1, .Worker {})?
+        b.add_with_plan(.Post, "/*rest", 3, .Worker {})?
     }
 
     /// Decides before the body arrives, so nobody can fill the memory or skip their limit with one.
@@ -37,73 +37,17 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
             }
         }
         let now = std.sys.Clock.now() / 1000000
-        let fits = std.sync.Shared.with_mutex(gate) { mut g => g.expect(meta.conn_id.slot.to_u64(), size, app.largest_body(), now, now + app.patience_ms()) }
+        let fits = std.sync.Shared.with_mutex(gate) { mut g => g.expect(meta.conn_id.raw(), size, app.largest_body(), now, now + app.patience_ms()) }
         if !fits { return .Reply(dress(text("503 too many large files are arriving at once. Go back and try again in a minute.\n").with_status(503), slow_down(30))) }
         .Proceed
     }
 
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        std.sync.Shared.with_mutex(gate) { mut g => g.arrived(meta.conn_id.slot.to_u64()) }
-        if http.unmatched_response(req) is .Some(answer) { return .Reply(answer) }
-        let path = std.text.from_utf8_slice(req.path()) catch { _ => "/" }
-        let body = std.text.from_utf8_slice(req.body_bytes()) catch { _ => "" }
-        let method = if req.route_id % 2 == 1 { Method.Post } else { Method.Get }
-        let query = std.text.from_utf8_slice(req.query()) catch { _ => "" }
-        if method == .Post && from_elsewhere(req) { return .Reply(dress(elsewhere(), headers("", [], true))) }
-        let files: Vec<(str, Upload)> = []
-        let sent_as = req.header("Content-Type") ?? ""
-        if method == .Post && std.text.ascii_lower_str(sent_as.clone()).starts_with("multipart/") {
-            if app.upload_limit(path).is_none() { return .Reply(dress(text("415 this page does not take files\n").with_status(415), headers("", [], true))) }
-            let .Some(parts) = read_parts(sent_as, req.body_bytes()) else {
-                return .Reply(dress(text("400 that form is damaged\n").with_status(400), headers("", [], true)))
-            }
-            body = parts.0
-            files = parts.1
+        // Forms come here only in an app without a database, and those cannot do tasks.
+        match begin_answer(app, gate, meta, req) {
+            .Ready(answer) => move answer
+            .Begun(b) => { let failed: Option<Outcome> = if b.r.task() is .Nothing { .None } else { .Some(.Failed) }; end_answer(app, viewers, meta, move b, failed) }
         }
-        let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
-        let user: Option<User> = if token.is_empty() { .None } else { Store.who(token) }
-        let heard = read_notice(req.header("Cookie") ?? "")
-        let r = app.respond(method, Request { path: path.clone(), body, files: move files, query: query.clone(), user: user.clone(), now: seconds_now(), notice: heard.clone() })
-        let cookie = ""
-        let changed = r.changed
-        if r.task() is .Nothing {} else {
-            // A link must never change an account, so tasks only run on POST.
-            let outcome = if method == .Post { Store.settle(r.task(), user, token) } else { Outcome.Failed }
-            match outcome {
-                .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Store.session_secs()); changed = true; let _ = post_letters(r); Store.ring() }
-                .SignedOut => { cookie = session_cookie("", 0); changed = true; let _ = post_letters(r) }
-                .Changed => { changed = true; let _ = post_letters(r); Store.ring() }
-                .Sent => { Store.ring(); let _ = post_letters(r) }
-                .Refused(p) => {
-                    // The form still needs the link it was opened with.
-                    let link = std.url.query_param(query, "link") catch { _ => "" }
-                    let keep = ""
-                    if !link.is_empty() { std.url.push_query(mut keep, "link", link); keep.push("&") }
-                    r = redirect("$path?${keep}problem=${p.code()}")
-                }
-                .Failed => { r = text("500 this needs a database. Start the app with run_with_database\n").with_status(500) }
-            }
-        }
-        if changed { std.sync.Shared.with_mutex(viewers) { mut v => v.changed() } }
-        let shows = r.location.is_empty() && r.content_type.starts_with("text/html")
-        let cookies: Vec<str> = []
-        if !cookie.is_empty() { cookies.push(cookie) }
-        if !r.say.is_empty() { cookies.push(notice_cookie(r.say)) } else if shows && !heard.is_empty() { cookies.push(notice_cookie("")) }
-        let private_page = user.is_some() || !cookies.is_empty() || app.is_guarded(path)
-        if shows {
-            if r.live_cut() is .Some(c) {
-                std.sync.Shared.with_mutex(viewers) { mut v => v.add(meta.request_id, c, token) }
-                let head = http.ResponseHead.new(r.status)
-                for h in headers("", cookies, true) { let _ = try head.headers.append(h.0, h.1) }
-                let _ = try head.headers.set("Content-Type", r.content_type)
-                // Asks a proxy in front to pass each piece on as it comes.
-                let _ = try head.headers.set("X-Accel-Buffering", "no")
-                return .Pull { head: move head, flight: http.FlightId.new(meta.request_id) }
-            }
-        }
-        let extra = headers(r.location, cookies, private_page)
-        if !r.save_as.is_empty() { extra.push(("Content-Disposition", "attachment; filename=\"${r.save_as}\"")) }
-        .Reply(dress(r, extra))
     }
 
     fn pull(_meta: http.RequestMeta, flight: http.FlightId, mut out: std.bytes.Bytes) -> http.PullStep {
@@ -130,6 +74,80 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
     }
 }
 
+/// An answer that may still wait for its task.
+struct Begun { r: Response, user: Option<User>, token: str, path: str, query: str, heard: str }
+
+enum Start { Ready(http.Outcome), Begun(Begun) }
+
+/// Runs the handler for a request that has arrived in full.
+fn begin_answer(app: App, gate: std.sync.Shared<std.sync.Mutex<Gate>>, meta: http.RequestMeta, req: http.Request) -> Start needs { Store, std.sys.Clock } {
+    std.sync.Shared.with_mutex(gate) { mut g => g.arrived(meta.conn_id.raw()) }
+    if http.unmatched_response(req) is .Some(answer) { return .Ready(.Reply(answer)) }
+    let path = std.text.from_utf8_slice(req.path()) catch { _ => "/" }
+    let body = std.text.from_utf8_slice(req.body_bytes()) catch { _ => "" }
+    let method = if req.route_id % 2 == 1 { Method.Post } else { Method.Get }
+    let query = std.text.from_utf8_slice(req.query()) catch { _ => "" }
+    if method == .Post && from_elsewhere(req) { return .Ready(.Reply(dress(elsewhere(), headers("", [], true)))) }
+    let files: Vec<(str, Upload)> = []
+    let sent_as = req.header("Content-Type") ?? ""
+    if method == .Post && std.text.ascii_lower_str(sent_as.clone()).starts_with("multipart/") {
+        if app.upload_limit(path).is_none() { return .Ready(.Reply(dress(text("415 this page does not take files\n").with_status(415), headers("", [], true)))) }
+        let .Some(parts) = read_parts(sent_as, req.body_bytes()) else {
+            return .Ready(.Reply(dress(text("400 that form is damaged\n").with_status(400), headers("", [], true))))
+        }
+        body = parts.0
+        files = parts.1
+    }
+    let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
+    let user: Option<User> = if token.is_empty() { .None } else { Store.who(token) }
+    let heard = read_notice(req.header("Cookie") ?? "")
+    let r = app.respond(method, Request { path: path.clone(), body, files: move files, query: query.clone(), user: user.clone(), now: seconds_now(), notice: heard.clone() })
+    .Begun(Begun { r: move r, user, token, path, query, heard })
+}
+
+/// Turns what the handler said, and what became of its task, into the answer.
+fn end_answer(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, meta: http.RequestMeta, move b: Begun, outcome: Option<Outcome>) -> http.Outcome needs { Store, std.sys.Clock } {
+    let Begun { r, user, token, path, query, heard } = move b
+    let cookie = ""
+    let changed = r.changed
+    if outcome is .Some(done) {
+        match done {
+            .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Store.session_secs()); changed = true; let _ = post_letters(r); Store.ring() }
+            .SignedOut => { cookie = session_cookie("", 0); changed = true; let _ = post_letters(r) }
+            .Changed => { changed = true; let _ = post_letters(r); Store.ring() }
+            .Sent => { Store.ring(); let _ = post_letters(r) }
+            .Refused(p) => {
+                // The form still needs the link it was opened with.
+                let link = std.url.query_param(query, "link") catch { _ => "" }
+                let keep = ""
+                if !link.is_empty() { std.url.push_query(mut keep, "link", link); keep.push("&") }
+                r = redirect("$path?${keep}problem=${p.code()}")
+            }
+            .Failed => { r = text("500 this needs a database. Start the app with run_with_database\n").with_status(500) }
+        }
+    }
+    if changed { std.sync.Shared.with_mutex(viewers) { mut v => v.changed() } }
+    let shows = r.location.is_empty() && r.content_type.starts_with("text/html")
+    let cookies: Vec<str> = []
+    if !cookie.is_empty() { cookies.push(cookie) }
+    if !r.say.is_empty() { cookies.push(notice_cookie(r.say)) } else if shows && !heard.is_empty() { cookies.push(notice_cookie("")) }
+    let private_page = user.is_some() || !cookies.is_empty() || app.is_guarded(path)
+    if shows {
+        if r.live_cut() is .Some(c) {
+            std.sync.Shared.with_mutex(viewers) { mut v => v.add(meta.request_id, c, token) }
+            let head = http.ResponseHead.new(r.status)
+            for h in headers("", cookies, true) { let _ = try head.headers.append(h.0, h.1) }
+            let _ = try head.headers.set("Content-Type", r.content_type)
+            // Asks a proxy in front to pass each piece on as it comes.
+            let _ = try head.headers.set("X-Accel-Buffering", "no")
+            return .Pull { head: move head, flight: http.FlightId.new(meta.request_id) }
+        }
+    }
+    let extra = headers(r.location, cookies, private_page)
+    if !r.save_as.is_empty() { extra.push(("Content-Disposition", "attachment; filename=\"${r.save_as}\"")) }
+    .Reply(dress(r, extra))
+}
+
 priv fn from_elsewhere(req: http.Request) -> bool {
     cross_site(req.header("Sec-Fetch-Site") ?? "", req.header("Origin") ?? "", req.header("Host") ?? "")
 }
@@ -141,6 +159,8 @@ priv fn too_big(most: u64) -> Response { text("413 that is too big. The limit he
 priv fn too_many(wait: i64) -> Response {
     text("429 too many tries. Wait ${count(wait, "second")}, then go back and try again.\n").with_status(429)
 }
+
+fn busy() -> http.Outcome { .Reply(dress(text("503 too many people are signing in at once. Go back and try again.\n").with_status(503), slow_down(2))) }
 
 priv fn slow_down(wait: i64) -> Vec<(str, str)> {
     let out = headers("", [], true)
@@ -244,9 +264,9 @@ pub fn App.export(a: App, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { 
 priv const MAX_OPEN: u64 = 4096
 
 /// Linux can hold a port for a moment after the last server exits, so a restart waits up to three seconds for it.
-priv fn listen(port: u16, largest: u64, patience_ms: u64) needs { http.Exchange, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, Stopped } {
+priv fn listen(port: u16, largest: u64, patience_ms: u64) needs { http.Exchange, http.WorkerLane, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, Stopped } {
     for tries in 0..31 {
-        try { provide { http.WorkerLane.None, http.PipeLane.None, http.SseHub.None } { serve_on(port, largest, patience_ms)? }; return } catch {
+        try { provide { http.PipeLane.None, http.SseHub.None } { serve_on(port, largest, patience_ms)? }; return } catch {
             std.sys.IoError { path, kind } => {
                 if !port_taken(kind) { fail std.sys.IoError { path, kind } }
                 if tries == 30 { fail Stopped { why: "port $port is in use by another program. Set PORT to use a different one." } }
@@ -270,6 +290,11 @@ priv fn serve_on(port: u16, largest: u64, patience_ms: u64) needs { http.Exchang
     defer session.close()
     let r = http.Reactor.open(http.Config { queue_at_cap: true, max_body: largest, max_chunked_wire: MB, idle_ms: patience_ms, read_progress_ms: 20000 }, raw, MAX_OPEN)?
     defer r.close_sockets(sockets)
+    // A thread that hashed a password wakes the loop to finish the answer.
+    if http.WorkerLane.is_active() {
+        if !http.WorkerLane.claim_reactor(r.id(), http.OffloadWake.from_waker(r.waker()?)) { return }
+    }
+    defer http.WorkerLane.release_reactor(r.id())
     let dates = http.DateCache.new()
     while true {
         r.wait_until(std.sys.Clock.now() / 1000000, .Some(TICK_MS))?
@@ -313,7 +338,7 @@ priv fn App.serve_plain(move a: App) needs { std.sys.Fs, std.sys.Net, std.sys.Po
     let patience = a.patience_ms()
     let gate = std.sync.Shared.new_mutex(new_gate())
     defer std.sync.Shared.release_mutex(move gate)
-    provide { Served(a, viewers, gate), NoStore } { listen(port, largest, patience)? }
+    provide { Served(a, viewers, gate), NoStore, http.WorkerLane.None } { listen(port, largest, patience)? }
 }
 
 priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.tasks.Tasks } fails { std.sys.IoError, Stopped } {
@@ -324,7 +349,7 @@ priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys
     make_private(file)?
     let db = bsqlite.Database.open_rw(file) catch { e => fail Stopped { why: "cannot open $file: $e" } }
     db.set_busy_timeout(std.time.Duration { ns: 3000000000 })
-    try { create_tables(mut db)? } catch {
+    try { ready_file(mut db)?; create_tables(mut db)? } catch {
         bsqlite.Error.Busy => { bsqlite.Database.close(move db); fail Stopped { why: "$file is in use. Is the app already running?" } }
         e => { bsqlite.Database.close(move db); fail Stopped { why: "cannot prepare $file: $e" } }
     }
@@ -339,11 +364,22 @@ priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys
     defer std.sync.Shared.release_mutex(move gate)
     let bell = std.sync.Shared.new_atomic<u64>(0)
     defer std.sync.Shared.release_atomic(move bell)
-    scope {
-        let postman = fork { post_mail(shared, bell, mail) }
-        // When the server stops, so does the mail thread. A letter it was sending stays in the outbox.
-        defer std.tasks.Task.cancel(move postman)
-        provide { Served(a, viewers, gate), SqliteStore(shared, policy, site, bell) } { listen(port, largest, patience)? }
+    let desk = std.sync.Channel.new<Hashing>(MAX_FORMS)
+    defer close_desk(move desk)
+    let lane = std.sync.Shared.new_mutex(new_lane())
+    defer std.sync.Shared.release_mutex_with(move lane, { move l => close_lane(move l) })
+    provide { SqliteStore(shared, policy, site, bell) } {
+        provide { Served(a, viewers, gate), FormLane(lane, a, viewers, gate, desk) } {
+            scope {
+                let postman = fork { post_mail(shared, bell, mail) }
+                // When the server stops, so does the mail thread. A letter it was sending stays in the outbox.
+                defer std.tasks.Task.cancel(move postman)
+                let hashers = fork { hash_all(desk, policy) }
+                defer std.tasks.Task.join_ok<()>(move hashers)
+                defer desk.close()
+                listen(port, largest, patience)?
+            }
+        }
     }
 }
 
@@ -369,6 +405,13 @@ priv fn mail_settings() -> Option<MailServer> needs { std.sys.Env, std.sys.Fs } 
         let _ = tls.TrustStore.from_pem(server.ca) catch { _ => fail Stopped { why: "$file, which SMTP_CA names, holds no certificate" } }
     }
     .Some(server)
+}
+
+/// New data goes to the end of `app.db-wal` first, which takes one wait for the disk
+/// instead of about four, and it is on the disk before anyone is told that it was saved.
+priv fn ready_file(mut db: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.Error } {
+    let _ = db.exec("pragma journal_mode = wal")?
+    let _ = db.exec("pragma synchronous = full")?
 }
 
 /// For `check` and `export`: makes the tables in memory and tries every query a page can run.

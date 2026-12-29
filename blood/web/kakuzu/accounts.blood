@@ -9,9 +9,18 @@ namespace kakuzu
     pub confirmed: bool = false
 }
 
-/// What an accounts response asks the server to do.
+/// What a response asks the server to do.
 enum Task {
     Nothing
+    Account(Errand)
+    Read { queries: Vec<Sql>, next: fn(move Request, move Vec<Rows>) -> Response, asked: Request }
+    ReadOne { query: Sql, next: fn(move Request, move Rows) -> Response, asked: Request }
+    Write { changes: Vec<Sql>, taken: Option<(fn(move Request) -> Response, Request)> }
+    NotFound
+}
+
+/// Something to do with an account.
+enum Errand {
     SignUp { email: str, password: str, page: str }
     SignIn { email: str, password: str }
     ChangePassword { current: str, next: str }
@@ -21,10 +30,6 @@ enum Task {
     Confirm { link: str }
     ChangeEmail { email: str, password: str, page: str }
     ResetPassword { link: str, next: str }
-    Read { queries: Vec<Sql>, next: fn(move Request, move Vec<Rows>) -> Response, asked: Request }
-    ReadOne { query: Sql, next: fn(move Request, move Rows) -> Response, asked: Request }
-    Write { changes: Vec<Sql>, taken: Option<(fn(move Request) -> Response, Request)> }
-    NotFound
 }
 
 /// Why a form was refused. It travels as a short code, so a link cannot put words on your page.
@@ -57,32 +62,32 @@ pub fn Request.problem(r: Request) -> Option<Problem> {
 /// Creates the account, signs it in and goes to `then`. A refused form goes back to its own path.
 /// With a `confirm` page, it also mails a link there to check that the address is theirs.
 pub fn sign_up(email: str, password: str, then: str, confirm: str = "") -> Response {
-    Response { tasks: [.SignUp { email: email.clone(), password: password.clone(), page: confirm.clone() }], ..redirect(then) }
+    Response { tasks: [.Account(.SignUp { email: email.clone(), password: password.clone(), page: confirm.clone() })], ..redirect(then) }
 }
 
 pub fn sign_in(email: str, password: str, then: str) -> Response {
-    Response { tasks: [.SignIn { email: email.clone(), password: password.clone() }], ..redirect(then) }
+    Response { tasks: [.Account(.SignIn { email: email.clone(), password: password.clone() })], ..redirect(then) }
 }
 
 /// Changes the password and signs out every other device.
 pub fn change_password(current: str, next: str, then: str) -> Response {
-    Response { tasks: [.ChangePassword { current: current.clone(), next: next.clone() }], ..redirect(then) }
+    Response { tasks: [.Account(.ChangePassword { current: current.clone(), next: next.clone() })], ..redirect(then) }
 }
 
 /// Mails whoever is signed in a link to `page`, to check that the address is theirs.
 pub fn send_confirm(page: str, then: str) -> Response {
-    Response { tasks: [.SendConfirm { page: page.clone() }], ..redirect(then) }
+    Response { tasks: [.Account(.SendConfirm { page: page.clone() })], ..redirect(then) }
 }
 
 /// Uses the link this page was opened with. It works only for whoever is signed in to that account. Otherwise someone
 /// could sign up with your address and wait for you to confirm it for them.
 pub fn confirm_email(r: Request, then: str) -> Response {
-    Response { tasks: [.Confirm { link: r.search("link") }], ..redirect(then) }
+    Response { tasks: [.Account(.Confirm { link: r.search("link") })], ..redirect(then) }
 }
 
 /// Mails a link to the new address. The account keeps the old one until that link is used, and the old one is told.
 pub fn change_email(email: str, password: str, page: str, then: str) -> Response {
-    Response { tasks: [.ChangeEmail { email: email.clone(), password: password.clone(), page: page.clone() }], ..redirect(then) }
+    Response { tasks: [.Account(.ChangeEmail { email: email.clone(), password: password.clone(), page: page.clone() })], ..redirect(then) }
 }
 
 priv const CONFIRM_WORDS: str = "Open this link to confirm that this address is yours:\n\nLINK\n\nIt works once, for 30 minutes, while you are signed in. If you did not ask for this, do nothing."
@@ -92,16 +97,16 @@ priv const RESET_WORDS: str = "Someone asked to reset the password of this accou
 /// Sends a link to `page` when the address has an account, then goes to `then`. The answer is the same either way,
 /// so nobody learns who has one. `LINK` in the words becomes the link.
 pub fn send_reset(email: str, page: str, then: str, subject: str = "Reset your password", words: str = RESET_WORDS) -> Response {
-    Response { tasks: [.SendReset { email: email.clone(), page: page.clone(), subject: subject.clone(), words: words.clone() }], ..redirect(then) }
+    Response { tasks: [.Account(.SendReset { email: email.clone(), page: page.clone(), subject: subject.clone(), words: words.clone() })], ..redirect(then) }
 }
 
 /// Sets a new password with the link this page was opened with, and signs out every device.
 /// Nobody is signed in by it: `then` is usually the sign-in page.
 pub fn reset_password(r: Request, next: str, then: str) -> Response {
-    Response { tasks: [.ResetPassword { link: r.search("link"), next: next.clone() }], ..redirect(then) }
+    Response { tasks: [.Account(.ResetPassword { link: r.search("link"), next: next.clone() })], ..redirect(then) }
 }
 
-pub fn sign_out(then: str) -> Response { Response { tasks: [.SignOut], ..redirect(then) } }
+pub fn sign_out(then: str) -> Response { Response { tasks: [.Account(.SignOut)], ..redirect(then) } }
 
 /// Limits. The defaults follow OWASP for Argon2id: 19 MiB, two passes, one lane.
 @derive(Copy) pub struct Policy {
@@ -126,7 +131,10 @@ fn session_cookie(token: str, max_age: i64) -> str {
 
 service Store {
     fn who(token: str) -> Option<User>
-    fn settle(task: Task, user: Option<User>, token: str) -> Outcome
+    /// What has to be hashed before `finish` can do the task. `.None` when the database failed.
+    /// `checking` holds the addresses whose password is being checked right now.
+    fn begin(task: Errand, user: Option<User>, checking: Vec<str>) -> Option<Work>
+    fn finish(task: Errand, user: Option<User>, token: str, proof: Proof) -> Outcome
     fn session_secs() -> i64
     fn read(query: Sql) -> Option<Rows>
     fn write(changes: Vec<Sql>) -> Written
@@ -138,7 +146,8 @@ const NO_DATABASE: str = "a page asked for the database. Start the app with run_
 
 layer NoStore: Store needs { std.sys.Stdio } {
     fn who(token: str) -> Option<User> { .None }
-    fn settle(task: Task, user: Option<User>, token: str) -> Outcome { .Failed }
+    fn begin(task: Errand, user: Option<User>, checking: Vec<str>) -> Option<Work> { .None }
+    fn finish(task: Errand, user: Option<User>, token: str, proof: Proof) -> Outcome { .Failed }
     fn session_secs() -> i64 { 0 }
     fn read(query: Sql) -> Option<Rows> { std.sys.Stdio.eprintln("kakuzu: $NO_DATABASE"); .None }
     fn write(changes: Vec<Sql>) -> Written { std.sys.Stdio.eprintln("kakuzu: $NO_DATABASE"); .Failed }
@@ -152,10 +161,18 @@ layer SqliteStore(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, policy:
             e => { std.sys.Stdio.eprintln("kakuzu: cannot read sessions: $e"); .None }
         }
     }
-    fn settle(task: Task, user: Option<User>, token: str) -> Outcome {
+    fn begin(task: Errand, user: Option<User>, checking: Vec<str>) -> Option<Work> {
         let now = seconds()
-        try { std.sync.Shared.with_mutex(db) { mut d => settle_in(mut d, policy, site, task, user, token, now)? } } catch {
-            e => { std.sys.Stdio.eprintln("kakuzu: accounts failed: ${e.why}"); .Failed }
+        try { std.sync.Shared.with_mutex(db) { mut d => Option.Some(prepare(mut d, policy, task, user, now, checking)?) } } catch {
+            e => { std.sys.Stdio.eprintln("kakuzu: accounts failed: $e"); .None }
+        }
+    }
+    fn finish(task: Errand, user: Option<User>, token: str, proof: Proof) -> Outcome {
+        if !proof.broken.is_empty() { std.sys.Stdio.eprintln("kakuzu: accounts failed: ${proof.broken}"); return .Failed }
+        let now = seconds()
+        try { std.sync.Shared.with_mutex(db) { mut d => d.transaction_immediate { mut t => finish_task(mut t, policy, task, user, token, now, site, proof)? }? } } catch {
+            std.os.Errno { .. } => { std.sys.Stdio.eprintln("kakuzu: accounts failed: no randomness"); .Failed }
+            _ => { std.sys.Stdio.eprintln("kakuzu: accounts failed: the database refused a query"); .Failed }
         }
     }
     fn session_secs() -> i64 { policy.session_secs }
@@ -278,17 +295,95 @@ fn check_password(password: str, stored: str) -> bool {
     } catch { std.Malformed { .. } => false, _e => false }
 }
 
-priv fn settle_in(mut d: bsqlite.Database, policy: Policy, site: str, task: Task, user: Option<User>, token: str, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { Broken } {
-    try { settle_task(mut d, policy, task, user, token, now, site)? } catch {
-        std.os.Errno { .. } => fail Broken { why: "no randomness" }
-        std.crypto.Argon2Error.InvalidParallelism | std.crypto.Argon2Error.InvalidIterations | std.crypto.Argon2Error.MemoryTooSmall => fail Broken { why: "Policy is below what Argon2 allows" }
-        _ => fail Broken { why: "the database refused a query" }
+/// The slow part of a task: a password to check, one to hash, or both.
+struct Work { refused: Option<Problem> = .None, guess: Option<Guess> = .None, fresh: str = "" }
+
+/// `stored` is empty when nobody has that address.
+struct Guess { id: i64, email: str, password: str, stored: str }
+
+/// True when there is something to hash.
+fn Work.is_slow(w: Work) -> bool { w.refused.is_none() && (w.guess.is_some() || !w.fresh.is_empty()) }
+
+/// What came out of it. `broken` says why nothing did.
+struct Proof { refused: Option<Problem> = .None, guess: Option<Guess> = .None, right: bool = false, hash: str = "", broken: str = "" }
+
+/// What a task needs hashed. A form that will be refused anyway costs no hashing.
+fn prepare(mut d: bsqlite.Database, policy: Policy, task: Errand, user: Option<User>, now: i64, checking: Vec<str>) -> Work needs { std.sys.Fs } fails { bsqlite.Error } {
+    match task {
+        .SignUp { email, password, .. } => {
+            let .Some(address) = clean_email(email) else { return Work { refused: .Some(.Email) } }
+            if password_problem(password) is .Some(p) { return Work { refused: .Some(p) } }
+            if has_account(mut d, address)? { return Work { refused: .Some(.Taken) } }
+            Work { fresh: password.clone() }
+        }
+        .SignIn { email, password } => take_guess(mut d, policy, clean_email(email) ?? "", password, now, checking)?
+        .ChangePassword { current, next } => {
+            let .Some(who) = user else { return Work { refused: .Some(.Wrong) } }
+            if password_problem(next) is .Some(p) { return Work { refused: .Some(p) } }
+            Work { fresh: next.clone(), ..take_guess(mut d, policy, who.email, current, now, checking)? }
+        }
+        .ChangeEmail { email, password, .. } => {
+            let .Some(who) = user else { return Work { refused: .Some(.Account) } }
+            if mail_address(email).is_none() { return Work { refused: .Some(.Email) } }
+            take_guess(mut d, policy, who.email, password, now, checking)?
+        }
+        .ResetPassword { link, next } => {
+            if reset_link(mut d, link, now)?.is_empty() { return Work { refused: .Some(.Link) } }
+            // A password that is refused does not use up the link.
+            if password_problem(next) is .Some(p) { return Work { refused: .Some(p) } }
+            Work { fresh: next.clone() }
+        }
+        _ => Work {}
     }
 }
 
-fn settle_task(mut d: bsqlite.Database, policy: Policy, task: Task, user: Option<User>, token: str, now: i64, site: str = "http://localhost:3000") -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno, std.crypto.Argon2Error } {
+/// Guesses still being checked count as wrong, so sending many at once gives nobody extra ones.
+priv fn take_guess(mut d: bsqlite.Database, policy: Policy, email: str, password: str, now: i64, checking: Vec<str>) -> Work needs { std.sys.Fs } fails { bsqlite.Error } {
+    let tries = failures(mut d, policy, email, now)?
+    for c in checking { if c == email { tries = tries + 1 } }
+    if tries >= policy.max_failures { return Work { refused: .Some(.Wait) } }
+    let rows = d.query_params("select id, password from kakuzu_users where email = ?1", [sql(email)])?
+    Work { guess: .Some(Guess { id: int_cell(rows, 0), email: email.clone(), password: password.clone(), stored: text_cell(rows, 1) }) }
+}
+
+/// Unknown addresses cost the same time as wrong passwords.
+fn Work.prove(w: Work, policy: Policy) -> Proof needs { std.sys.Random } fails { std.os.Errno, std.crypto.Argon2Error } {
+    if w.refused is .Some(p) { return Proof { refused: .Some(p) } }
+    if w.guess is .Some(g) {
+        let right = false
+        if g.password.len() <= 1024 {
+            if g.stored.is_empty() { let _ = hash_password(g.password, policy)? } else { right = check_password(g.password, g.stored) }
+        }
+        if !right { return Proof { guess: w.guess.clone() } }
+    }
+    Proof { guess: w.guess.clone(), right: true, hash: if w.fresh.is_empty() { "" } else { hash_password(w.fresh, policy)? } }
+}
+
+/// The account whose password was right. `.None` when that password or address was changed while it was checked.
+priv fn accept(mut d: bsqlite.Database, proof: Proof) -> Option<i64> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let .Some(g) = proof.guess else { return .None }
+    if d.query_params("select 1 from kakuzu_users where id = ?1 and email = ?2 and password = ?3", [.Int(g.id), sql(g.email), sql(g.stored)])?.is_empty() { return .None }
+    d.exec_params("delete from kakuzu_failures where email = ?1", [sql(g.email)])?
+    .Some(g.id)
+}
+
+priv fn has_account(mut d: bsqlite.Database, address: str) -> bool needs { std.sys.Fs } fails { bsqlite.Error } {
+    !d.query_params("select 1 from kakuzu_users where email = ?1", [sql(address)])?.is_empty()
+}
+
+priv fn reset_link(mut d: bsqlite.Database, link: str, now: i64) -> bsqlite.RowSet needs { std.sys.Fs } fails { bsqlite.Error } {
+    d.query_params("select l.user_id, u.email from kakuzu_links l join kakuzu_users u on u.id = l.user_id where l.link = ?1 and l.kind = 'reset' and l.expires > ?2", [fingerprint(link), .Int(now)])?
+}
+
+/// Does the task, inside a transaction. Time has passed since `prepare`, so whatever could have changed is looked at again.
+fn finish_task(mut d: bsqlite.Database, policy: Policy, task: Errand, user: Option<User>, token: str, now: i64, site: str, proof: Proof) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno } {
+    if proof.refused is .Some(p) { return .Refused(p) }
+    if proof.guess is .Some(g) && !proof.right {
+        d.exec_params("delete from kakuzu_failures where at <= ?1", [.Int(now - policy.window_secs)])?
+        d.exec_params("insert into kakuzu_failures (email, at) values (?1, ?2)", [sql(g.email), .Int(now)])?
+        return .Refused(if failures(mut d, policy, g.email, now)? >= policy.max_failures { Problem.Wait } else { Problem.Wrong })
+    }
     match task {
-        .Nothing | .NotFound | .Read { .. } | .ReadOne { .. } | .Write { .. } => .Failed
         .SignOut => {
             d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
             .SignedOut
@@ -302,8 +397,8 @@ fn settle_task(mut d: bsqlite.Database, policy: Policy, task: Task, user: Option
         .ChangeEmail { email, password, page } => {
             let .Some(who) = user else { return .Refused(.Account) }
             let .Some(address) = mail_address(email) else { return .Refused(.Email) }
-            let .Some(id) = verify(mut d, policy, who.email, password, now)? else { return .Refused(if blocked(mut d, policy, who.email, now)? { Problem.Wait } else { Problem.Wrong }) }
-            if !d.query_params("select 1 from kakuzu_users where email = ?1", [sql(address)])?.is_empty() { return .Refused(.Taken) }
+            let .Some(id) = accept(mut d, proof)? else { return .Refused(.Wrong) }
+            if has_account(mut d, address)? { return .Refused(.Taken) }
             if !send_link(mut d, policy, .Some(id), "confirm", address, "$site$page", "Confirm your new address", CONFIRM_WORDS, now)? { return .Refused(.Wait) }
             .Sent
         }
@@ -314,14 +409,12 @@ fn settle_task(mut d: bsqlite.Database, policy: Policy, task: Task, user: Option
             if int_cell(rows, 0) != who.id { return .Refused(.Account) }
             let address = text_cell(rows, 1)
             if !d.query_params("select 1 from kakuzu_users where email = ?1 and id <> ?2", [sql(address), .Int(who.id)])?.is_empty() { return .Refused(.Taken) }
-            d.transaction_immediate { mut t => {
-                let _ = t.exec_params("update kakuzu_users set email = ?1, confirmed = 1 where id = ?2", [sql(address), .Int(who.id)])?
-                // Links sent to the old address must not open the account any more.
-                let _ = t.exec_params("delete from kakuzu_links where user_id = ?1", [.Int(who.id)])?
-                if address != who.email && mail_address(who.email).is_some() {
-                    let _ = t.exec_params("insert into kakuzu_mail (address, subject, body, created, due) values (?1, 'Your address was changed', ?2, ?3, ?3)", [sql(who.email), sql("Your account now uses $address. Letters no longer come here.\n\nIf you did not do this, someone knows your password. Tell us right away."), .Int(now)])?
-                }
-            } }?
+            d.exec_params("update kakuzu_users set email = ?1, confirmed = 1 where id = ?2", [sql(address), .Int(who.id)])?
+            // Links sent to the old address must not open the account any more.
+            d.exec_params("delete from kakuzu_links where user_id = ?1", [.Int(who.id)])?
+            if address != who.email && mail_address(who.email).is_some() {
+                d.exec_params("insert into kakuzu_mail (address, subject, body, created, due) values (?1, 'Your address was changed', ?2, ?3, ?3)", [sql(who.email), sql("Your account now uses $address. Letters no longer come here.\n\nIf you did not do this, someone knows your password. Tell us right away."), .Int(now)])?
+            }
             .Changed
         }
         .SendReset { email, page, subject, words } => {
@@ -331,45 +424,34 @@ fn settle_task(mut d: bsqlite.Database, policy: Policy, task: Task, user: Option
             let _ = send_link(mut d, policy, id, "reset", address, "$site$page", subject, words, now)?
             .Sent
         }
-        .ResetPassword { link, next } => {
-            let rows = d.query_params("select l.user_id, u.email from kakuzu_links l join kakuzu_users u on u.id = l.user_id where l.link = ?1 and l.kind = 'reset' and l.expires > ?2", [fingerprint(link), .Int(now)])?
+        .ResetPassword { link, .. } => {
+            let rows = reset_link(mut d, link, now)?
             if rows.is_empty() { return .Refused(.Link) }
-            // A password that is refused does not use up the link.
-            if password_problem(next) is .Some(p) { return .Refused(p) }
             let id = int_cell(rows, 0)
-            let hash = hash_password(next, policy)?
-            d.transaction_immediate { mut t => {
-                // The link came by mail, so the address is theirs too.
-                let _ = t.exec_params("update kakuzu_users set password = ?1, confirmed = 1 where id = ?2", [sql(hash), .Int(id)])?
-                let _ = t.exec_params("delete from kakuzu_sessions where user_id = ?1", [.Int(id)])?
-                let _ = t.exec_params("delete from kakuzu_links where user_id = ?1", [.Int(id)])?
-                let _ = t.exec_params("delete from kakuzu_failures where email = ?1", [sql(text_cell(rows, 1))])?
-            } }?
+            // The link came by mail, so the address is theirs too.
+            d.exec_params("update kakuzu_users set password = ?1, confirmed = 1 where id = ?2", [sql(proof.hash), .Int(id)])?
+            d.exec_params("delete from kakuzu_sessions where user_id = ?1", [.Int(id)])?
+            d.exec_params("delete from kakuzu_links where user_id = ?1", [.Int(id)])?
+            d.exec_params("delete from kakuzu_failures where email = ?1", [sql(text_cell(rows, 1))])?
             .SignedOut
         }
-        .SignUp { email, password, page } => {
+        .SignUp { email, page, .. } => {
             let .Some(address) = clean_email(email) else { return .Refused(.Email) }
-            if password_problem(password) is .Some(p) { return .Refused(p) }
-            if !d.query_params("select 1 from kakuzu_users where email = ?1", [sql(address)])?.is_empty() { return .Refused(.Taken) }
-            let hash = hash_password(password, policy)?
-            d.exec_params("insert into kakuzu_users (email, password, created) values (?1, ?2, ?3)", [sql(address), sql(hash), .Int(now)])?
+            if has_account(mut d, address)? { return .Refused(.Taken) }
+            d.exec_params("insert into kakuzu_users (email, password, created) values (?1, ?2, ?3)", [sql(address), sql(proof.hash), .Int(now)])?
             let id = d.last_insert_rowid()
             if !page.is_empty() { let _ = send_link(mut d, policy, .Some(id), "confirm", address, "$site$page", "Confirm your address", CONFIRM_WORDS, now)? }
             d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
             open_session(mut d, policy, id, now)?
         }
-        .SignIn { email, password } => {
-            let address = clean_email(email) ?? ""
-            let .Some(id) = verify(mut d, policy, address, password, now)? else { return .Refused(if blocked(mut d, policy, address, now)? { Problem.Wait } else { Problem.Wrong }) }
+        .SignIn { .. } => {
+            let .Some(id) = accept(mut d, proof)? else { return .Refused(.Wrong) }
             d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
             open_session(mut d, policy, id, now)?
         }
-        .ChangePassword { current, next } => {
-            let .Some(who) = user else { return .Refused(.Wrong) }
-            if password_problem(next) is .Some(p) { return .Refused(p) }
-            let .Some(id) = verify(mut d, policy, who.email, current, now)? else { return .Refused(if blocked(mut d, policy, who.email, now)? { Problem.Wait } else { Problem.Wrong }) }
-            let hash = hash_password(next, policy)?
-            d.exec_params("update kakuzu_users set password = ?1 where id = ?2", [sql(hash), .Int(id)])?
+        .ChangePassword { .. } => {
+            let .Some(id) = accept(mut d, proof)? else { return .Refused(.Wrong) }
+            d.exec_params("update kakuzu_users set password = ?1 where id = ?2", [sql(proof.hash), .Int(id)])?
             d.exec_params("delete from kakuzu_sessions where user_id = ?1", [.Int(id)])?
             open_session(mut d, policy, id, now)?
         }
@@ -382,35 +464,16 @@ priv fn send_link(mut d: bsqlite.Database, policy: Policy, id: Option<i64>, kind
     d.exec_params("delete from kakuzu_asks where at <= ?1", [.Int(now - 3600)])?
     if int_cell(d.query_params("select count(*) from kakuzu_asks where email = ?1 and kind = ?2", [sql(address), sql(kind)])?, 0) >= policy.links_an_hour { return false }
     let link = new_token()?
-    d.transaction_immediate { mut t => {
-        let _ = t.exec_params("insert into kakuzu_asks (email, at, kind) values (?1, ?2, ?3)", [sql(address), .Int(now), sql(kind)])?
-        if id is .Some(user_id) {
-            let _ = t.exec_params("delete from kakuzu_links where expires <= ?1", [.Int(now)])?
-            let _ = t.exec_params("insert into kakuzu_links (link, user_id, kind, expires, email) values (?1, ?2, ?3, ?4, ?5)", [fingerprint(link), .Int(user_id), sql(kind), .Int(now + policy.link_secs), sql(address)])?
-            let _ = t.exec_params("insert into kakuzu_mail (address, subject, body, created, due) values (?1, ?2, ?3, ?4, ?4)", [sql(address), sql(subject), sql(words.replace("LINK", "$page?link=$link")), .Int(now)])?
-        }
-    } }?
+    d.exec_params("insert into kakuzu_asks (email, at, kind) values (?1, ?2, ?3)", [sql(address), .Int(now), sql(kind)])?
+    if id is .Some(user_id) {
+        d.exec_params("delete from kakuzu_links where expires <= ?1", [.Int(now)])?
+        d.exec_params("insert into kakuzu_links (link, user_id, kind, expires, email) values (?1, ?2, ?3, ?4, ?5)", [fingerprint(link), .Int(user_id), sql(kind), .Int(now + policy.link_secs), sql(address)])?
+        d.exec_params("insert into kakuzu_mail (address, subject, body, created, due) values (?1, ?2, ?3, ?4, ?4)", [sql(address), sql(subject), sql(words.replace("LINK", "$page?link=$link")), .Int(now)])?
+    }
     true
 }
 
-priv fn blocked(mut d: bsqlite.Database, policy: Policy, email: str, now: i64) -> bool needs { std.sys.Fs } fails { bsqlite.Error } {
-    let rows = d.query_params("select count(*) from kakuzu_failures where email = ?1 and at > ?2", [sql(email), .Int(now - policy.window_secs)])?
-    int_cell(rows, 0) >= policy.max_failures
-}
-
-/// The user id when the password is right. Unknown emails cost the same time as wrong passwords.
-priv fn verify(mut d: bsqlite.Database, policy: Policy, email: str, password: str, now: i64) -> Option<i64> needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno, std.crypto.Argon2Error } {
-    if blocked(mut d, policy, email, now)? { return .None }
-    let rows = d.query_params("select id, password from kakuzu_users where email = ?1", [sql(email)])?
-    let right = false
-    if password.len() <= 1024 {
-        if rows.is_empty() { let _ = hash_password(password, policy)? } else { right = check_password(password, text_cell(rows, 1)) }
-    }
-    if right {
-        d.exec_params("delete from kakuzu_failures where email = ?1", [sql(email)])?
-        return .Some(int_cell(rows, 0))
-    }
-    d.exec_params("delete from kakuzu_failures where at <= ?1", [.Int(now - policy.window_secs)])?
-    d.exec_params("insert into kakuzu_failures (email, at) values (?1, ?2)", [sql(email), .Int(now)])?
-    .None
+/// Wrong guesses for this address that still count.
+priv fn failures(mut d: bsqlite.Database, policy: Policy, email: str, now: i64) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } {
+    int_cell(d.query_params("select count(*) from kakuzu_failures where email = ?1 and at > ?2", [sql(email), .Int(now - policy.window_secs)])?, 0)
 }
