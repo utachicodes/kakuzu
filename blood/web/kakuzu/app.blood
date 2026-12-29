@@ -92,6 +92,8 @@ pub struct App {
     priv confirmed: Vec<(str, str)> = []
     priv sign_in_page: str = "/"
     priv code_page: str = ""
+    /// Services people can sign in with, and where they arrive.
+    priv doors: Vec<(Service, str)> = []
     priv steps: Vec<str> = []
     priv uploads: Vec<(str, u64)> = []
     priv sizes: Vec<(str, Sizes)> = []

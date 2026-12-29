@@ -1,0 +1,303 @@
+/// Signing in with GitHub or Google. An app names the service and links to `/sign-in-with/github`. Kakuzu answers there.
+namespace kakuzu
+
+@derive(Copy, Eq, Show) pub enum Service { GitHub, Google }
+
+pub fn Service.name(s: Service) -> str { match s { .GitHub => "GitHub", .Google => "Google" } }
+fn Service.word(s: Service) -> str { match s { .GitHub => "github", .Google => "google" } }
+
+/// Lets people sign in with this service. Link to `/sign-in-with/github` or `/sign-in-with/google`, and they come back
+/// to `then`. Someone who is signed in already connects the service to their account that way.
+/// Needs `GITHUB_ID` and `GITHUB_SECRET`, or `GOOGLE_ID` and `GOOGLE_SECRET`, and an app with a database.
+pub fn App.sign_in_with(mut a: App, service: Service, then: str) { a.doors.push((service, then.clone())) }
+
+const DOORS: str = "/sign-in-with/"
+/// Only good for coming back from the service, in the browser that left.
+const AWAY_COOKIE: str = "__Host-away"
+
+fn App.door(a: App, path: str) -> Option<(Service, str)> {
+    for d in a.doors { if path == "$DOORS${d.0.word()}" { return .Some(d.clone()) } }
+    .None
+}
+
+/// What the app needs to talk to one service.
+struct Keys {
+    service: Service
+    id: str
+    secret: str
+    /// Where people are sent, and who the service says it is.
+    start: str
+    issuer: str
+    /// Host and port for the code, then for asking who it is.
+    door: (str, u16)
+    door_path: str
+    desk: (str, u16)
+    desk_path: str = ""
+    ca: Vec<u8> = []
+}
+
+fn keys_for(service: Service, id: str, secret: str) -> Keys {
+    match service {
+        .GitHub => Keys {
+            service, id: id.clone(), secret: secret.clone(), start: "https://github.com/login/oauth/authorize", issuer: ""
+            door: ("github.com", 443), door_path: "/login/oauth/access_token", desk: ("api.github.com", 443)
+        }
+        .Google => Keys {
+            service, id: id.clone(), secret: secret.clone(), start: "https://accounts.google.com/o/oauth2/v2/auth", issuer: "https://accounts.google.com"
+            door: ("oauth2.googleapis.com", 443), door_path: "/token", desk: ("oauth2.googleapis.com", 443)
+        }
+    }
+}
+
+/// The same service at another address: GitHub Enterprise, or a stand-in for tests.
+fn Keys.moved(move k: Keys, origin: str) -> Keys fails { Stopped } {
+    let bad = "${std.text.ascii_upper_str(k.service.word())}_URL is not right. It looks like https://github.example.com"
+    let u = std.url.parse(origin) catch { _ => fail Stopped { why: bad } }
+    if u.scheme != "https" || u.host.is_empty() || (u.path != "" && u.path != "/") || u.query.is_some() || u.fragment.is_some() || !u.userinfo.is_empty() { fail Stopped { why: bad } }
+    let at = (u.host.clone(), u.port ?? 443)
+    let base = if origin.ends_with("/") { origin[0..origin.len() - 1].clone() } else { origin.clone() }
+    match k.service {
+        .GitHub => Keys { start: "$base/login/oauth/authorize", door: at.clone(), desk: at, desk_path: "/api/v3", ..k }
+        .Google => Keys { start: "$base/o/oauth2/v2/auth", issuer: base, door: at.clone(), desk: at, ..k }
+    }
+}
+
+/// Reads the keys once, when the app starts. A service without them is off, and the terminal says so.
+fn read_keys(a: App) -> Vec<Keys> needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Stopped } {
+    let out: Vec<Keys> = []
+    let ca: Vec<u8> = []
+    if std.sys.Env.var_non_empty("SIGN_IN_CA") is .Some(file) {
+        ca = std.sys.Fs.read(file) catch { _ => fail Stopped { why: "cannot read $file, which SIGN_IN_CA names" } }
+    }
+    for d in a.doors {
+        let word = std.text.ascii_upper_str(d.0.word())
+        let id = std.sys.Env.var_non_empty("${word}_ID") ?? ""
+        let secret = std.sys.Env.var_non_empty("${word}_SECRET") ?? ""
+        if id.is_empty() && secret.is_empty() {
+            std.sys.Stdio.eprintln("kakuzu: signing in with ${d.0.name()} is off. Set ${word}_ID and ${word}_SECRET to turn it on")
+            continue
+        }
+        if id.is_empty() || secret.is_empty() { fail Stopped { why: "set both ${word}_ID and ${word}_SECRET, or neither" } }
+        let k = Keys { ca: ca.clone(), ..keys_for(d.0, id, secret) }
+        out.push(if std.sys.Env.var_non_empty("${word}_URL") is .Some(origin) { (move k).moved(origin)? } else { k })
+    }
+    out
+}
+
+/// Three values from the one secret in the browser's cookie. Nothing about someone who left is kept here.
+/// The service is part of them, so an answer from one cannot pass for an answer from the other.
+fn derived(secret: str, service: Service, purpose: str) -> str {
+    std.enc.base64_str(std.crypto.sha256(std.bytes.of_str("kakuzu $purpose ${service.word()} $secret")), .UrlNoPad)
+}
+
+fn back_address(site: str, service: Service) -> str { "$site$DOORS${service.word()}/back" }
+
+/// Where to send someone who wants to sign in.
+fn Keys.leave(k: Keys, site: str, secret: str) -> str {
+    let proof = std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(derived(secret, k.service, "verifier"))), .UrlNoPad)
+    let q = ""
+    std.url.push_query(mut q, "client_id", k.id)
+    q.push("&")
+    std.url.push_query(mut q, "redirect_uri", back_address(site, k.service))
+    q.push("&response_type=code&code_challenge_method=S256&code_challenge=$proof&state=${derived(secret, k.service, "state")}")
+    q.push(match k.service { .GitHub => "&scope=user%3Aemail", .Google => "&scope=openid%20email&nonce=${derived(secret, k.service, "nonce")}" })
+    "${k.start}?$q"
+}
+
+/// True when this browser left for this service and this is the answer to that.
+fn came_back(secret: str, service: Service, state: str) -> bool {
+    let want = derived(secret, service, "state")
+    !secret.is_empty() && state.len() == want.len() && std.crypto.ct_eq(std.bytes.of_str(state), std.bytes.of_str(want))
+}
+
+/// Someone a service knows. `sure` means it checked that the address is theirs.
+@derive(Eq, Show) struct Person { service: Service, subject: str, email: str, sure: bool }
+
+/// Who it was, or why nobody can tell.
+struct Met { who: Option<Person> = .None, why: str = "" }
+
+/// One visit to a service: which one, the code it gave, the browser's secret and the address it came back to.
+struct Visit { keys: Keys, code: str, secret: str, back: str }
+
+@derive(std.Json) priv struct Ticket { access_token: str = "", id_token: str = "", error: str = "" }
+@derive(std.Json) priv struct Profile { id: i64 = 0 }
+@derive(std.Json) priv struct Address { email: str = "", primary: bool = false, verified: bool = false }
+@derive(std.Json) priv struct Claims { iss: str = "", aud: str = "", exp: i64 = 0, nonce: str = "", sub: str = "", email: str = "", email_verified: bool = false }
+
+priv fn wrong(why: str) -> Trouble { Trouble { why: why.clone(), whose: .Letter } }
+
+/// Gives the code back to the service, with the app's secret, and asks whose it is.
+fn meet(v: Visit) -> Person needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { Trouble } {
+    let form = "grant_type=authorization_code"
+    for p in [("client_id", v.keys.id.clone()), ("client_secret", v.keys.secret.clone()), ("code", v.code.clone()), ("redirect_uri", v.back.clone()), ("code_verifier", derived(v.secret, v.keys.service, "verifier"))] {
+        form.push("&")
+        std.url.push_query(mut form, p.0, p.1)
+    }
+    let ticket = read_ticket(ask_web(v.keys.door, v.keys.ca, "POST", v.keys.door_path, "", form)?)?
+    match v.keys.service {
+        .GitHub => {
+            let key = ticket.access_token.clone()
+            if key.is_empty() || has_control(key) { fail wrong("it gave no key") }
+            let profile = ask_web(v.keys.desk, v.keys.ca, "GET", "${v.keys.desk_path}/user", key, "")?
+            let addresses = ask_web(v.keys.desk, v.keys.ca, "GET", "${v.keys.desk_path}/user/emails", key, "")?
+            read_github(profile, addresses)?
+        }
+        // This came straight from Google over a line that is safe, so the signature on it adds nothing.
+        .Google => read_google(ticket.id_token, v.keys, derived(v.secret, .Google, "nonce"), seconds_now())?
+    }
+}
+
+fn read_ticket(answer: (u64, str)) -> Ticket fails { Trouble } {
+    let t = std.json.decode<Ticket>(answer.1) catch { _ => fail wrong("it answered ${answer.0}, and not with a key") }
+    if !t.error.is_empty() || answer.0 != 200 { fail wrong("it answered ${answer.0} ${if has_control(t.error) { "" } else { t.error.clone() }}") }
+    t
+}
+
+fn read_github(profile: (u64, str), addresses: (u64, str)) -> Person fails { Trouble } {
+    if profile.0 != 200 || addresses.0 != 200 { fail wrong("it answered ${profile.0} and ${addresses.0}") }
+    let who = std.json.decode<Profile>(profile.1) catch { _ => fail wrong("it did not say who it is") }
+    // The name can go to someone else one day. The number cannot.
+    if who.id <= 0 { fail wrong("it did not say who it is") }
+    let all = std.json.decode<Vec<Address>>(addresses.1) catch { _ => fail wrong("it did not list the addresses") }
+    for e in all { if e.primary { return Person { service: .GitHub, subject: "${who.id}", email: e.email.clone(), sure: e.verified } } }
+    Person { service: .GitHub, subject: "${who.id}", email: "", sure: false }
+}
+
+fn read_google(token: str, k: Keys, nonce: str, now: i64) -> Person fails { Trouble } {
+    let parts = token.split(".")
+    if parts.len() != 3 { fail wrong("it did not say who it is") }
+    let raw = std.enc.base64_decode_vec(std.bytes.of_str(parts[1]), .UrlNoPad) catch { _ => fail wrong("it did not say who it is") }
+    let c = std.json.decode_bytes<Claims>(raw) catch { _ => fail wrong("it did not say who it is") }
+    if c.iss != k.issuer && "https://${c.iss}" != k.issuer { fail wrong("someone else wrote this") }
+    if c.aud != k.id { fail wrong("this was meant for another app") }
+    if c.exp <= now { fail wrong("this is too old") }
+    if c.nonce != nonce { fail wrong("this belongs to another sign-in") }
+    if c.sub.is_empty() || c.sub.len() > 255 { fail wrong("it did not say who it is") }
+    Person { service: .Google, subject: c.sub.clone(), email: c.email.clone(), sure: c.email_verified }
+}
+
+/// How long one question may take in all, and how much of an answer is read.
+priv const PATIENCE_MS: u64 = 15000
+priv const MAX_ANSWER: u64 = 262144
+
+/// One question over HTTPS, and the answer.
+fn ask_web(at: (str, u16), ca: Vec<u8>, method: str, path: str, key: str, form: str) -> (u64, str) needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { Trouble } {
+    let end = std.sys.Clock.now() / 1000000 + PATIENCE_MS
+    let s = MailServer { host: at.0.clone(), port: at.1, from: "", ca: ca.clone() }
+    let host = if at.1 == 443 { at.0.clone() } else { "${at.0}:${at.1}" }
+    let words = "$method $path HTTP/1.1\r\nHost: $host\r\nUser-Agent: kakuzu\r\nAccept: application/json\r\nConnection: close\r\n"
+    if !key.is_empty() { words.push("Authorization: Bearer $key\r\n") }
+    if !form.is_empty() { words.push("Content-Type: application/x-www-form-urlencoded\r\nContent-Length: ${form.len()}\r\n") }
+    words.push("\r\n$form")
+    let fd = dial(s)?
+    std.sys.Net.set_nonblocking(fd, true) catch { _ => { std.sys.Net.close(move fd) ?? (); fail wrong("the connection broke") } }
+    let first = say(lock(.Open { fd: move fd }, s)?, words)?
+    let heard = std.bytes.Bytes.new()
+    loop (w: Wire = first) {
+        let found: Result<Option<(u64, str)>, Trouble> = try { .Ok(read_answer(heard)?) } catch { e => .Err(e) }
+        match found {
+            .Err(e) => { hang_up(move w); fail e }
+            .Ok(.Some(answer)) => { hang_up(move w); break answer.clone() }
+            .Ok(.None) => {
+                if std.sys.Clock.now() / 1000000 > end { hang_up(move w); fail wrong("${s.host} took too long") }
+                let held = hear(move w, mut heard)?
+                continue(held)
+            }
+        }
+    }
+}
+
+/// The status and body of an HTTP answer. `.None` while it is still arriving.
+fn read_answer(heard: [u8]) -> Option<(u64, str)> fails { Trouble } {
+    if heard.len() > MAX_ANSWER { fail wrong("the answer is too long") }
+    let cut = std.bytes.find(heard, 0, heard.len(), "\r\n\r\n")
+    if cut == heard.len() { return .None }
+    let head = std.text.from_utf8_slice(heard[0..cut]) catch { _ => fail wrong("that is not a web server") }
+    let lines = head.split("\r\n")
+    let first = lines[0].split(" ")
+    if !lines[0].starts_with("HTTP/1.") || first.len() < 2 { fail wrong("that is not a web server") }
+    let status = std.num.parse_u64(first[1]) catch { _ => fail wrong("that is not a web server") }
+    let size: Option<u64> = .None
+    let chunked = false
+    for i in 1..lines.len() {
+        let name = lines[i].split(":")[0]
+        if name.len() == lines[i].len() { continue }
+        let value = lines[i][name.len() + 1..lines[i].len()].trim()
+        if name.eq_ignore_ascii_case("content-length") { size = .Some(std.num.parse_u64(value) catch { _ => fail wrong("that is not a web server") }) }
+        if name.eq_ignore_ascii_case("transfer-encoding") { chunked = value.eq_ignore_ascii_case("chunked") }
+    }
+    let at = cut + 4
+    let body: Vec<u8> = []
+    if chunked {
+        while true {
+            let stop = std.bytes.find(heard, at, heard.len(), "\r\n")
+            if stop == heard.len() { return .None }
+            let line = std.text.from_utf8_slice(heard[at..stop]) catch { _ => fail wrong("that is not a web server") }
+            let n = std.num.parse_u64_radix(line.split(";")[0].trim(), 16u8) catch { _ => fail wrong("that is not a web server") }
+            if n > MAX_ANSWER { fail wrong("the answer is too long") }
+            if n == 0 { break }
+            if heard.len() < stop + 2 + n + 2 { return .None }
+            body.append_move(heard[stop + 2..stop + 2 + n].to_vec())
+            at = stop + 2 + n + 2
+        }
+    } else {
+        let .Some(n) = size else { fail wrong("the answer does not say how long it is") }
+        if n > MAX_ANSWER { fail wrong("the answer is too long") }
+        if heard.len() - at < n { return .None }
+        body = heard[at..at + n].to_vec()
+    }
+    .Some((status, (std.text.from_utf8_slice(body) catch { _ => fail wrong("the answer is not text") }).clone()))
+}
+
+/// Does one visit after another until the desk closes.
+fn travel(desk: std.sync.Channel<Chore>) needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } {
+    while true {
+        let next = desk.recv() catch { _ => return }
+        let Chore { job, what } = move next
+        let met = match move what {
+            .Visit(v) => try { Met { who: .Some(meet(v)?) } } catch { e => Met { why: "signing in with ${v.keys.service.name()} failed: ${e.why}" } }
+            _ => Met { why: "this desk only does visits" }
+        }
+        let _ = job.complete(Done.Visit(move met))
+    }
+}
+
+/// Lets in whoever the service says it is. Accounts are joined by address only when both sides checked it.
+fn arrive(mut d: bsqlite.Database, policy: Policy, l: Language, p: Person, user: Option<User>, token: str, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno } {
+    let word = p.service.word()
+    let known = d.query_params("select user_id from kakuzu_doors where service = ?1 and subject = ?2", [sql(word), sql(p.subject)])?
+    if user is .Some(u) {
+        if !known.is_empty() { return if int_cell(known, 0) == u.id { Outcome.Changed } else { .Refused(.Theirs) } }
+        connect(mut d, l, p, u.id, u.email, now)?
+        return .Changed
+    }
+    if !known.is_empty() { return enter(mut d, policy, int_cell(known, 0), token, now)? }
+    let .Some(address) = clean_email(p.email) else { return .Refused(.NoAddress) }
+    if !p.sure { return .Refused(.NoAddress) }
+    let old = d.query_params("select id, confirmed from kakuzu_users where email = ?1", [sql(address)])?
+    if !old.is_empty() {
+        // Whoever made this account never showed that the address is theirs.
+        if int_cell(old, 1) != 1 { return .Refused(.Known) }
+        connect(mut d, l, p, int_cell(old, 0), address, now)?
+        return enter(mut d, policy, int_cell(old, 0), token, now)?
+    }
+    // No password fits an empty one. They can choose one with a reset link.
+    d.exec_params("insert into kakuzu_users (email, password, created, confirmed) values (?1, '', ?2, 1)", [sql(address), .Int(now)])?
+    let id = d.last_insert_rowid()
+    d.exec_params("insert into kakuzu_doors (service, subject, user_id) values (?1, ?2, ?3)", [sql(word), sql(p.subject), .Int(id)])?
+    enter(mut d, policy, id, token, now)?
+}
+
+priv fn connect(mut d: bsqlite.Database, l: Language, p: Person, id: i64, address: str, now: i64) needs { std.sys.Fs } fails { bsqlite.Error } {
+    d.exec_params("insert into kakuzu_doors (service, subject, user_id) values (?1, ?2, ?3)", [sql(p.service.word()), sql(p.subject), .Int(id)])?
+    if mail_address(address) is .Some(to) {
+        let _ = d.exec_params("insert into kakuzu_mail (address, subject, body, created, due) values (?1, ?2, ?3, ?4, ?4)", [sql(to), sql(l.say(.DoorSubject(p.service.name()))), sql(l.say(.DoorWords(p.service.name()))), .Int(now)])?
+    }
+}
+
+/// Signs someone in, or asks for the second step first.
+fn enter(mut d: bsqlite.Database, policy: Policy, id: i64, token: str, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno } {
+    d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
+    if int_cell(d.query_params("select second_on from kakuzu_users where id = ?1", [.Int(id)])?, 0) == 1 { return open_half(mut d, id, now)? }
+    open_session(mut d, policy, id, now)?
+}

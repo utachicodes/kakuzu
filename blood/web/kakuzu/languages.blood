@@ -60,7 +60,7 @@ fn load_zone(mut a: App) needs { std.sys.Fs, std.sys.Env } fails { Stopped } {
     Lost, StoppedUpdating, Gone, Unready
     Refused(Problem)
     ConfirmSubject, ConfirmNewSubject, ConfirmWords, ResetSubject, ResetWords, MovedSubject, MovedWords(str)
-    ScanThis, QrLabel, OrType, KeepThese, GuessedSubject, GuessedWords
+    ScanThis, QrLabel, OrType, KeepThese, GuessedSubject, GuessedWords, DoorSubject(str), DoorWords(str)
     NotFound, NotAllowed, Broken, Already, Elsewhere, TooBig(u64), TooManyTries(i64), Busy, ManyFiles, NoFiles, Damaged
 }
 
@@ -112,6 +112,10 @@ priv fn english(what: Say) -> str {
             .Link => "That link was used already, or it is too old. Ask for a new one."
             .Account => "Sign in to the account this link belongs to, then open it again."
             .Code => "That code is not right, or it was used already. Try the next one."
+            .Away => "That did not work. Try again, or sign in another way."
+            .Theirs => "Someone else here already signs in with that."
+            .NoAddress => "That service has not checked an email address of yours yet."
+            .Known => "An account with your address exists already, and nobody confirmed that it is yours. Sign in with its password first. Forgot it? Ask for a new one."
         }
         .ConfirmSubject => "Confirm your address"
         .ConfirmNewSubject => "Confirm your new address"
@@ -126,6 +130,8 @@ priv fn english(what: Say) -> str {
         .KeepThese => "Keep these recovery codes somewhere safe. Each one works once, for when you lose your phone. They are not shown again."
         .GuessedSubject => "Someone knows your password"
         .GuessedWords => "Someone signed in to your account with the right password and then typed several wrong codes. They did not get in.\n\nIf it was not you, change your password now."
+        .DoorSubject(name) => "$name can now open your account"
+        .DoorWords(name) => "Your account is now connected to $name. Whoever signs in there can sign in here.\n\nIf this was not you, tell us right away."
         .NotFound => "404 not found\n"
         .NotAllowed => "405 method not allowed\n"
         .Broken => "500 something went wrong on our side\n"
@@ -187,6 +193,10 @@ priv fn french(what: Say) -> str {
             .Link => "Ce lien a déjà servi, ou il est trop ancien. Demandez-en un nouveau."
             .Account => "Connectez-vous au compte lié à ce lien, puis ouvrez-le à nouveau."
             .Code => "Ce code n’est pas le bon, ou il a déjà servi. Essayez le suivant."
+            .Away => "Cela n’a pas marché. Réessayez, ou connectez-vous autrement."
+            .Theirs => "Quelqu’un d’autre se connecte déjà ici avec ce compte."
+            .NoAddress => "Ce service n’a pas encore vérifié d’adresse e-mail à vous."
+            .Known => "Un compte avec votre adresse existe déjà, et personne n’a confirmé qu’elle est à vous. Connectez-vous d’abord avec son mot de passe. Vous l’avez oublié ? Demandez-en un nouveau."
         }
         .ConfirmSubject => "Confirmez votre adresse"
         .ConfirmNewSubject => "Confirmez votre nouvelle adresse"
@@ -201,6 +211,8 @@ priv fn french(what: Say) -> str {
         .KeepThese => "Gardez ces codes de secours en lieu sûr. Chacun marche une seule fois, si vous perdez votre téléphone. Ils ne seront plus affichés."
         .GuessedSubject => "Quelqu’un connaît votre mot de passe"
         .GuessedWords => "Quelqu’un a donné le bon mot de passe de votre compte, puis plusieurs codes faux. Cette personne n’est pas entrée.\n\nSi ce n’était pas vous, changez votre mot de passe maintenant."
+        .DoorSubject(name) => "$name peut maintenant ouvrir votre compte"
+        .DoorWords(name) => "Votre compte est maintenant lié à $name. Qui se connecte là-bas peut se connecter ici.\n\nSi ce n’était pas vous, prévenez-nous tout de suite."
         .NotFound => "404 page introuvable\n"
         .NotAllowed => "405 cette page ne reçoit pas ce genre de demande\n"
         .Broken => "500 quelque chose n’a pas marché de notre côté\n"

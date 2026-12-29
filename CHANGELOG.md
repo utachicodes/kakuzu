@@ -39,6 +39,8 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - A second step at sign-in: codes from any authenticator app, ten recovery codes, and a letter
   to the owner when someone guesses. The starter has the pages. `kakuzu.qr` draws the QR code
   and works for any other text.
+- Sign in with GitHub or Google: `app.sign_in_with(.GitHub, "/account")`, a link, and two keys
+  in the environment. Accounts are joined only when both sides checked the address.
 - A saved change waits for the disk once instead of about four times. New data
   now goes to `app.db-wal` first, so copy a running app's database with
   `sqlite3 app.db ".backup copy.db"`, not by copying `app.db` alone.

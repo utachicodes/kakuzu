@@ -52,7 +52,7 @@ priv fn wait_for(fd: std.os.BorrowedFd, what: std.sys.InterestFlag) needs { std.
         let events: Vec<std.sys.PollEvent> = []
         std.sys.Poll.wait(mut p, mut events, .Some(SILENCE_MS * 1000000))?
     } catch { _ => fail away("the connection broke") }
-    if n == 0 { fail away("the mail server went silent") }
+    if n == 0 { fail away("the other side went silent") }
 }
 
 /// Adds what the server says next to `into`.
@@ -64,7 +64,7 @@ priv fn hear(move w: Wire, mut into: std.bytes.Bytes) -> Wire needs { std.sys.Ne
                 match flow {
                     .Moved { .. } => break Wire.Safe { stream: move after }
                     .Blocked => { let held = wait_or_close(.Safe { stream: move after }, .Readable)?; continue(held) }
-                    .Ended | .Failed { .. } => { after.close(); fail away("the mail server hung up") }
+                    .Ended | .Failed { .. } => { after.close(); fail away("the other side hung up") }
                 }
             }
             .Open { fd } => {
@@ -73,7 +73,7 @@ priv fn hear(move w: Wire, mut into: std.bytes.Bytes) -> Wire needs { std.sys.Ne
                     _ => .Some(0)
                 }
                 match n {
-                    .Some(0) => { std.sys.Net.close(move fd) ?? (); fail away("the mail server hung up") }
+                    .Some(0) => { std.sys.Net.close(move fd) ?? (); fail away("the other side hung up") }
                     .Some(_) => break Wire.Open { fd: move fd }
                     .None => { let held = wait_or_close(.Open { fd: move fd }, .Readable)?; continue(held) }
                 }

@@ -25,3 +25,4 @@ jobs:
         working-directory: blood/web
       - run: blood/web/check-site.sh
       - run: blood/web/check-new.sh
+      - run: blood/web/check-services.sh
