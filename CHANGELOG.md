@@ -38,6 +38,7 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   fixed amount of memory.
 - A slow phone gets more than a minute to send a file. A silent sender is dropped
   after 20 seconds.
+- Date and password fields. The starter's sign-in pages use them.
 - The server runs on `epoll` or `kqueue`, no longer on `io_uring`.
 - The website has a sitemap, canonical addresses and a clearer title for search engines.
 - `run_with_accounts` is now `run_with_database`.

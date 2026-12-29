@@ -113,8 +113,10 @@ One list of fields makes the form, the browser's checks and the server's checks.
 was typed, says what is wrong next to each field, ties the message to the field for screen readers and puts
 the cursor in the first one to fix.
 
-A field is a line of text until you add `.email()`, `.number(1, 9)`, `.long()`, `.choice([..])` or `.tick()`.
-`r.refuse("title", "That is taken.")` adds an error of your own. `.picture()` and `.file()` take files, see below. There are no date or password fields.
+A field is a line of text until you add `.email()`, `.number(1, 9)`, `.long()`, `.choice([..])`, `.tick()`,
+`.date("2026-01-01", "")`, `.password()` or `.new_password()`.
+`r.refuse("title", "That is taken.")` adds an error of your own. `.picture()` and `.file()` take files, see below. `r.day("arrival")` reads a date.
+Passwords are never sent back to the page.
 `starter/src/notes.blood` uses all of this.
 
 ## Files people send

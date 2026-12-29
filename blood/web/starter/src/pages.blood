@@ -66,11 +66,7 @@ fn sign_up_page(move r: kakuzu.Request) -> kakuzu.Response {
     layout("Create an account", r, kakuzu.view"""
         <h1>Create an account</h1>
         ${problem(r)}
-        <form class="card" method="post">
-        <label>Email <input name="email" type="email" autocomplete="username" required></label>
-        <label>Password, 12 characters or more <input name="password" type="password" autocomplete="new-password" minlength="12" required></label>
-        <button class="button">Create account</button>
-        </form>
+        ${kakuzu.form(r, "/signup", [kakuzu.field("email", "Email").email().required(), kakuzu.field("password", "Password").new_password().help("12 characters or more.")], "Create account")}
         <p>Already have one? <a href="/login">Sign in</a>.</p>
         """)
 }
@@ -83,11 +79,7 @@ fn sign_in_page(move r: kakuzu.Request) -> kakuzu.Response {
     layout("Sign in", r, kakuzu.view"""
         <h1>Sign in</h1>
         ${problem(r)}
-        <form class="card" method="post">
-        <label>Email <input name="email" type="email" autocomplete="username" required></label>
-        <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
-        <button class="button">Sign in</button>
-        </form>
+        ${kakuzu.form(r, "/login", [kakuzu.field("email", "Email").email().required(), kakuzu.field("password", "Password").password()], "Sign in")}
         <p>New here? <a href="/signup">Create an account</a>.</p>
         """)
 }
@@ -104,11 +96,7 @@ fn account(move r: kakuzu.Request) -> kakuzu.Response {
         <h1>Your account</h1>
         <p>Signed in as <strong>$email</strong>. Only you can see this page.</p>
         ${problem(r)}
-        <form class="card" method="post">
-        <label>Current password <input name="current" type="password" autocomplete="current-password" required></label>
-        <label>New password, 12 characters or more <input name="next" type="password" autocomplete="new-password" minlength="12" required></label>
-        <button class="button">Change password</button>
-        </form>
+        ${kakuzu.form(r, "/account", [kakuzu.field("current", "Current password").password(), kakuzu.field("next", "New password").new_password().help("12 characters or more.")], "Change password")}
         """)
 }
 
