@@ -9,29 +9,66 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request makes the run for the old one pointless. Runs on main always finish.
+concurrency:
+  group: web-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  BLOOD: 0.0.26
+  PLAYWRIGHT: 1.66.1
+
+# Everything here runs side by side, each on its own machine, so the slowest one decides how long it takes.
 jobs:
-  site:
-    name: test, build, check export
+  check:
+    name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: unit tests, run: blood test }
+          - { name: website, run: ./check-site.sh }
+          - { name: a new app, run: ./check-new.sh }
+          - { name: GitHub and Google sign-in, run: ./check-services.sh }
+    defaults:
+      run:
+        working-directory: blood/web
     steps:
       - uses: actions/checkout@v4
-      - name: Install Blood 0.0.26
+      - name: Install Blood
         run: |
-          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.26
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version "$BLOOD"
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: blood pkg fetch
-        working-directory: blood/web
-      - run: blood test
-        working-directory: blood/web
-      - run: blood/web/check-site.sh
-      - run: blood/web/check-new.sh
-      - run: blood/web/check-services.sh
-      - name: Live pages in Chrome, Firefox and WebKit
-        # Two minutes is normal. A browser download once hung for twenty.
-        timeout-minutes: 8
+      - run: ${{ matrix.run }}
+
+  browser:
+    name: live pages in ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood
         run: |
-          mkdir -p "$RUNNER_TEMP/browsers" && cd "$RUNNER_TEMP/browsers"
-          npm init -y > /dev/null && npm install --silent playwright@1.66.1
-          npx playwright install --with-deps chromium firefox webkit > /dev/null
-          (cd "$GITHUB_WORKSPACE/blood/web" && blood build starter.main -o "$RUNNER_TEMP/browsers/app" --release)
-          STARTER_BIN="$PWD/app" node "$GITHUB_WORKSPACE/blood/web/check-browsers.mjs"
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version "$BLOOD"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      # Kept between runs. A download once hung for twenty minutes.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ env.PLAYWRIGHT }}-${{ matrix.browser }}
+      - name: Install the browser and build the app
+        run: |
+          (cd blood/web && blood pkg fetch && blood build starter.main -o "$RUNNER_TEMP/app" --release) & build=$!
+          mkdir "$RUNNER_TEMP/browser" && cd "$RUNNER_TEMP/browser"
+          npm init -y > /dev/null && npm install --silent "playwright@$PLAYWRIGHT"
+          npx playwright install --with-deps ${{ matrix.browser }} > /dev/null
+          wait $build
+      - name: Use the app in ${{ matrix.browser }}
+        run: PLAYWRIGHT_FROM="$RUNNER_TEMP/browser" STARTER_BIN="$RUNNER_TEMP/app" node blood/web/check-browsers.mjs ${{ matrix.browser }}

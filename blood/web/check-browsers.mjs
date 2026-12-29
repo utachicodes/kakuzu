@@ -1,5 +1,6 @@
 // Opens the starter in Chrome, Firefox and WebKit, the engine of Safari, and watches its live page.
 //   STARTER_BIN=./app node check-browsers.mjs            needs `playwright` and its three browsers
+//   STARTER_BIN=./app node check-browsers.mjs webkit     only that one
 // Kakuzu itself needs none of this. It is only for testing.
 import { spawn, execFileSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -27,7 +28,8 @@ if (!only) {
   process.exit(bad ? 1 : 0);
 }
 
-const port = Number(process.argv[3]);
+if (!['chromium', 'firefox', 'webkit'].includes(only)) { console.error(`there is no '${only}'. Use chromium, firefox or webkit`); process.exit(2); }
+const port = Number(process.argv[3] ?? 4700);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const is = (what, ok, got) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${only}: ${what}${ok ? '' : ' ' + JSON.stringify(got)}`); if (!ok) bad = true; };
 const within = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(`no reply in ${ms} ms`)), ms))]);
