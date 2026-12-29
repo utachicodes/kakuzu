@@ -6,6 +6,9 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 ### Website and Blood framework
 
+- Kakuzu now needs Blood 0.0.26. Change your `package.blood`: set `toolchain` to
+  `"0.0.26"` and Kakuzu's `rev` to a commit from after this change, then run
+  `blood pkg lock`.
 - New website at `blood/web/site`, written with Kakuzu on Blood. It ships no
   JavaScript and its content policy refuses scripts.
 - `blood/web/kakuzu`: routes with parameters, `kakuzu.view` templates with

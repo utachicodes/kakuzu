@@ -10,7 +10,7 @@ Early pre-alpha: it works, and it will change.
 ## Make an app
 
 ```sh
-curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.26
 curl -fsSL https://kakuzu.utachi.website/new.sh | sh -s my-app
 cd my-app && blood run     # http://localhost:3000
 ```
@@ -435,15 +435,16 @@ openssl s_client -connect kakuzu.utachi.website:443 -groups X25519MLKEM768 -brie
 
 ## Numbers
 
-Measured 2026-12-28 on an Apple M3 Pro, release build, one process, loopback.
+Measured 2026-12-29 with Blood 0.0.26 on an Apple M3 Pro, release build, one process, loopback.
 
 | Measure | Result |
 |---|---|
-| Resident memory after 60,000 requests for `/` | 2.8 MB |
-| Requests per second (`ab`, keep-alive, 32 connections) | about 24,000 |
-| Site program size | 1.1 MB |
+| Resident memory after 60,000 requests for `/` | 4.0 MB |
+| Requests per second (`ab`, keep-alive, 32 connections), `/`, 19 KB of HTML | about 6,500 |
+| Site program size | 2.8 MB |
 
-`ab` uses one thread and is probably the limit here. `bench/frameworks` compares servers with a faster client.
+Every request builds the page again, so a longer page is slower: `/start`, 6 KB, gives about 15,000. The day before, `/` was
+10 KB and gave 24,000. `bench/frameworks` compares servers with a faster client.
 
 ```sh
 blood build site.main -o site-bin --release && PORT=8080 ./site-bin &

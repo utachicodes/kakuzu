@@ -1,7 +1,7 @@
 namespace site
 
 priv const INSTALL: str = """
-    curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25
+    curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.26
     """
 
 priv const NEW: str = """

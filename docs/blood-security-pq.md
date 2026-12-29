@@ -13,7 +13,7 @@ Status: design direction (founder-requested). Not an audit. Not a claim of "perf
 
 - Rolling our own TLS or crypto primitives would be unsafe. We will not invent new crypto.
 - "Perfect" is not a verifiable state. The goal is: conservative design, proven primitives, small attack surface, tests/fuzzing, and external audit before production claims.
-- Blood 0.0.25 is pre-alpha; its built-in crypto/TLS packages are marked early/unaudited in the Blood skill. They are not a production security base.
+- Blood 0.0.26 is pre-alpha; its built-in crypto/TLS packages are marked early/unaudited in the Blood skill. They are not a production security base.
 - Until a PQ-capable TLS stack is wired and audited, production deployments run behind a reverse proxy (Caddy/nginx) configured for TLS 1.3 + PQ hybrid.
 
 ## PQ TLS target
