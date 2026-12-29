@@ -399,7 +399,8 @@ need real data: use `check_page` in a test. Passing it does not make a page acce
 
 ## What is missing
 
-No islands or native windows. SQLite is the only database.
+No native windows. There will be no interactive islands: browsers cannot start WebAssembly without JavaScript, and Kakuzu sends
+none. Build a drawing tool or a game with something else. SQLite is the only database.
 Handlers get the path, parameters, form, query string and user, not request headers.
 There is no TLS: put a proxy in front. Blood's own cryptography is unaudited.
 
