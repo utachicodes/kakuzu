@@ -16,6 +16,9 @@ pub fn build() -> kakuzu.App {
     app.code_page("/code")
     app.get("/code", code_page)
     app.post("/code", code)
+    // To let people sign in with GitHub, turn this on and add <a href="/sign-in-with/github">Sign in with GitHub</a> to
+    // sign_in_page. Kakuzu's README says where the keys come from. Google works the same way.
+    // app.sign_in_with(.GitHub, "/account")
     app.get("/forgot", forgot_page)
     app.post("/forgot", forgot)
     app.get("/reset", reset_page)

@@ -1,0 +1,94 @@
+namespace kakuzu
+
+priv const CHEAP: Policy = Policy { mem_kib: 64, passes: 1 }
+
+priv fn github(subject: str, email: str, sure: bool) -> Person { Person { service: .GitHub, subject: subject.clone(), email: email.clone(), sure } }
+
+priv fn claims(body: str) -> str { "e30.${std.enc.base64_str(std.bytes.of_str(body), .UrlNoPad)}.sig" }
+
+priv fn why_not(body: str) -> str {
+    try { let _ = read_google(claims(body), keys_for(.Google, "app-1", "s"), "n1", 1000)?; "" } catch { e => e.why }
+}
+
+test "leaving for a service and coming back" {
+    let k = keys_for(.GitHub, "id&x", "topsecret")
+    let to = k.leave("https://a.example", "s3cret")
+    assert to.starts_with("https://github.com/login/oauth/authorize?client_id=id%26x&redirect_uri=https%3A%2F%2Fa.example%2Fsign-in-with%2Fgithub%2Fback&")
+    assert !to.contains("topsecret") && !to.contains("s3cret") && !to.contains(derived("s3cret", .GitHub, "verifier"))
+    let state = derived("s3cret", .GitHub, "state")
+    assert to.contains("&state=$state") && came_back("s3cret", .GitHub, state)
+    assert !came_back("other", .GitHub, state) && !came_back("s3cret", .Google, state) && !came_back("s3cret", .GitHub, "")
+    // Nobody left, so nobody can come back.
+    assert !came_back("", .GitHub, derived("", .GitHub, "state"))
+}
+
+test "what Google says is checked" {
+    let good = "{\"iss\":\"https://accounts.google.com\",\"aud\":\"app-1\",\"exp\":2000,\"nonce\":\"n1\",\"sub\":\"42\",\"email\":\"a@b.co\",\"email_verified\":true,\"extra\":[1]}"
+    assert read_google(claims(good), keys_for(.Google, "app-1", "s"), "n1", 1000)? == Person { service: .Google, subject: "42", email: "a@b.co", sure: true }
+    assert why_not(good.replace("https://accounts.google.com", "accounts.google.com")) == ""
+    assert why_not(good.replace("accounts.google.com", "evil.example")).contains("someone else")
+    assert why_not(good.replace("app-1", "app-2")).contains("another app")
+    assert why_not(good.replace("\"exp\":2000", "\"exp\":1000")).contains("too old")
+    assert why_not(good.replace("n1", "n2")).contains("another sign-in") && why_not(good.replace("\"nonce\":\"n1\",", "")).contains("another sign-in")
+    assert !why_not(good.replace("\"42\"", "\"\"")).is_empty() && !why_not("[]").is_empty() && !why_not("").is_empty()
+}
+
+test "GitHub's main address counts, and only when it was checked" {
+    let two = "[{\"email\":\"x@y.z\",\"primary\":false,\"verified\":true,\"visibility\":null},{\"email\":\"a@b.co\",\"primary\":true,\"verified\":false,\"visibility\":\"public\"}]"
+    assert read_github((200, "{\"id\":7,\"login\":\"ada\",\"email\":null}"), (200, two))? == github("7", "a@b.co", false)
+    assert read_github((200, "{\"id\":7}"), (200, "[]"))? == github("7", "", false)
+    for bad in [("{}", 200u64), ("{\"id\":-1}", 200u64), ("{\"id\":7}", 401u64)] {
+        let ok = try { let _ = read_github((bad.1, bad.0.clone()), (200, "[]"))?; true } catch { _ => false }
+        assert !ok
+    }
+}
+
+test "an answer is read however it is cut" {
+    let plain = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
+    let pieces = "HTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\n\r\n3;x=y\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n"
+    assert read_answer(std.bytes.of_str(plain))? == .Some((200, "hello")) && read_answer(std.bytes.of_str(pieces))? == .Some((201, "hello"))
+    for i in 0..plain.len() { assert read_answer(std.bytes.of_str(plain[0..i]))? == .None }
+    for bad in ["HTTP/1.1 200 OK\r\n\r\n", "SSH-2.0\r\n\r\n", "HTTP/1.1 x\r\n\r\n", "HTTP/1.1 200\r\nContent-Length: 99999999999999999999\r\n\r\n", "HTTP/1.1 200\r\nContent-Length: 18446744073709551615\r\n\r\n", "HTTP/1.1 200\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\n", "HTTP/1.1 200\r\nTransfer-Encoding: chunked\r\n\r\n-1\r\n"] {
+        let ok = try { let _ = read_answer(std.bytes.of_str(bad))?; true } catch { _ => false }
+        assert !ok
+    }
+}
+
+test "accounts are joined only when both sides checked the address" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        // New here: an account of their own, confirmed, that no password opens.
+        let .SignedIn { token: first } = arrive(mut d, CHEAP, .English, github("1", "Ada@example.com", true), .None, "", 1000)? else { assert false; return }
+        let .Some(ada) = find_session(mut d, first, 1000)? else { assert false; return }
+        assert ada.email == "ada@example.com" && ada.confirmed
+        for guess in ["", " ", "correct horse battery"] {
+            let proof = prepare(mut d, CHEAP, .SignIn { email: "ada@example.com", password: guess.clone() }, .None, 1000, [])?.prove(CHEAP)?
+            assert !proof.right
+        }
+        // The same person again, whatever their address is by now.
+        let .SignedIn { token: again } = arrive(mut d, CHEAP, .English, github("1", "new@example.com", false), .None, "", 1000)? else { assert false; return }
+        assert find_session(mut d, again, 1000)? == .Some(ada.clone())
+        // Someone else with an address nobody checked.
+        assert arrive(mut d, CHEAP, .English, github("2", "ada@example.com", false), .None, "", 1000)? == .Refused(.NoAddress)
+        assert arrive(mut d, CHEAP, .English, github("2", "", true), .None, "", 1000)? == .Refused(.NoAddress)
+
+        // A stranger signed up with Bo's address before Bo did. Bo must not end up in the stranger's account.
+        let _ = d.exec("insert into kakuzu_users (email, password, created) values ('bo@example.com', 'x', 1)")?
+        assert arrive(mut d, CHEAP, .English, github("3", "bo@example.com", true), .None, "", 1000)? == .Refused(.Known)
+        let _ = d.exec("update kakuzu_users set confirmed = 1, second_on = 1 where email = 'bo@example.com'")?
+        // Once it is confirmed they are the same person, and the second step still counts.
+        assert arrive(mut d, CHEAP, .English, github("3", "bo@example.com", true), .None, "", 1000)? is .NeedsCode { .. }
+        assert int_cell(d.query("select count(*) from kakuzu_mail where address = 'bo@example.com'")?, 0) == 1
+
+        // Signed in already: connect it, unless it opens another account.
+        assert arrive(mut d, CHEAP, .English, github("3", "x@y.co", true), .Some(ada.clone()), again, 1000)? == .Refused(.Theirs)
+        assert arrive(mut d, CHEAP, .English, github("9", "x@y.co", false), .Some(ada.clone()), again, 1000)? == .Changed
+        assert arrive(mut d, CHEAP, .English, github("9", "x@y.co", false), .Some(ada.clone()), again, 1000)? == .Changed
+        assert int_cell(d.query("select count(*) from kakuzu_doors where user_id = 1")?, 0) == 2 && int_cell(d.query("select count(*) from kakuzu_users")?, 0) == 2
+        // The same number at another service is someone else.
+        assert arrive(mut d, CHEAP, .English, Person { service: .Google, ..github("1", "cy@example.com", true) }, .None, "", 1000)? is .SignedIn { .. }
+        assert int_cell(d.query("select count(*) from kakuzu_users")?, 0) == 3
+    }
+}

@@ -84,7 +84,7 @@ where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has e
 - At most 256 passwords wait at once. After that people are asked to try again.
 - Safari refuses the session cookie on `http://localhost`. Use Chrome or Firefox there.
 
-Kakuzu has no sign-in with other services. Nobody outside the project has audited any of this.
+Nobody outside the project has audited any of this.
 
 ### A second step
 
@@ -111,6 +111,38 @@ kakuzu.stop_second_step(r.form("password"), "/account/second-step")
   `update kakuzu_users set second_on = 0, second_key = '', second_last = 0, second_used = 0 where email = '…'`.
   Make sure first that it is really them.
 - A code can be stolen by a fake copy of your site. Passkeys cannot, but browsers offer them only to JavaScript.
+
+### Sign in with GitHub or Google
+
+```blood
+app.sign_in_with(.GitHub, "/account")        // where people arrive
+```
+
+```html
+<a href="/sign-in-with/github">Sign in with GitHub</a>
+```
+
+```sh
+GITHUB_ID=... GITHUB_SECRET=... GOOGLE_ID=... GOOGLE_SECRET=... SITE_URL=https://example.com ./app
+```
+
+That is all of it. Kakuzu answers at both addresses it needs, `/sign-in-with/github` and `/sign-in-with/github/back`.
+
+- Keys from GitHub: Settings, Developer settings, OAuth Apps. Its callback is `https://example.com/sign-in-with/github/back`.
+  Keys from Google: Google Cloud console, an OAuth client for a web application, with the redirect address
+  `https://example.com/sign-in-with/google/back`. For your laptop use `http://localhost:3000` at the start.
+- Without keys a service is off, and the terminal says so.
+- Someone new gets an account with the address the service checked. They have no password until they ask for a reset link.
+  Changing the address and turning on a second step need one.
+- An account with the same address is joined only when both sides checked it. Otherwise the person signs in with
+  the password first. That way a stranger who signed up with your address does not get your account.
+- Someone who is signed in and follows the link connects the service to their account. The owner gets a letter.
+- A second step still counts, whichever way they came in.
+- It uses `state`, `nonce` and PKCE. Nothing is stored about someone who left and did not come back.
+- Another thread talks to the service, one person at a time, so pages and passwords do not wait for it. If a service is slow,
+  others who sign in with a service wait too.
+- `GITHUB_URL` is for GitHub Enterprise, and `SIGN_IN_CA` for a certificate of your own.
+- There is no button yet to disconnect a service, and no other services.
 
 ## Your own data
 

@@ -13,8 +13,8 @@ priv fn hash_threads() -> u64 needs { std.tasks.Tasks } {
     if cores <= 2 { 1 } else if cores > MAX_THREADS { MAX_THREADS } else { cores - 1 }
 }
 
-priv enum What { Password(Work), Pictures { files: Vec<(str, Upload)>, sizes: Sizes } }
-priv enum Done { Password(Proof), Pictures(Vec<(str, Upload)>) }
+enum What { Password(Work), Pictures { files: Vec<(str, Upload)>, sizes: Sizes }, Visit(Visit) }
+enum Done { Password(Proof), Pictures(Vec<(str, Upload)>), Visit(Met) }
 
 linear struct Chore { job: http.OffloadJob<Done>, what: What }
 
@@ -40,6 +40,7 @@ fn do_chores(desk: std.sync.Channel<Chore>, policy: Policy) needs { std.sys.Rand
                 _ => Proof { broken: "Policy is below what Argon2 allows" }
             })
             .Pictures { files, sizes } => .Pictures(shrink_all(move files, sizes))
+            .Visit(_) => .Visit(Met { why: "this desk does not do visits" })
         }
         let _ = job.complete(move done)
     }
@@ -53,6 +54,7 @@ fn close_desk(move desk: std.sync.Channel<Chore>) {
 /// A form that is with a thread. An answer waits without the handler's functions: those may not be kept here.
 priv enum Waiting {
     Pictures { meta: http.RequestMeta, asked: Asked }
+    Visit { meta: http.RequestMeta, token: str, then: str }
     Password {
         meta: http.RequestMeta, errand: Errand, user: Option<User>, token: str, path: str, query: str, heard: str
         checking: str, status: u16, location: str, say: str, letters: Vec<Letter>
@@ -78,7 +80,7 @@ priv enum Next { Answer(http.Outcome), Wait { what: What, form: Waiting } }
 
 /// Answers forms. The server's loop hands each one in and collects the answers, so one can wait for a thread
 /// while other people get theirs.
-layer FormLane(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, gate: std.sync.Shared<std.sync.Mutex<Gate>>, desk: std.sync.Channel<Chore>, darkroom: std.sync.Channel<Chore>): http.WorkerLane needs { Store, std.sys.Clock } {
+layer FormLane(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, gate: std.sync.Shared<std.sync.Mutex<Gate>>, desk: std.sync.Channel<Chore>, darkroom: std.sync.Channel<Chore>, trips: std.sync.Channel<Chore>, doors: Vec<Keys>, site: str): http.WorkerLane needs { Store, std.sys.Clock, std.sys.Stdio } {
     fn is_active() -> bool { true }
     fn is_closed() -> bool { false }
     fn max_response_bytes() -> u64 { 1024 * MB }
@@ -90,14 +92,14 @@ layer FormLane(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: s
     fn try_submit(_id: u64, conn: http.ConnId, meta: http.RequestMeta, move req: http.Request, move _body: http.CompletedBody) -> Result<(), (http.Overloaded, http.Request)> {
         let next = match read_request(app, req) {
             .Ready(answer) => Next.Answer(move answer)
-            .Asked(a) => match picture_work(app, a) {
+            .Asked(a) => if a.path.starts_with(DOORS) && a.method == .Get { at_door(lane, app, viewers, meta, doors, site, move a) } else { match picture_work(app, a) {
                 .Some(sizes) => Next.Wait { what: .Pictures { files: std.mem.take(mut a.files), sizes }, form: .Pictures { meta, asked: move a } }
                 .None => weigh(lane, app, viewers, meta, move a)
-            }
+            } }
         }
         // Pictures that wait still take their room.
         if next is .Wait { form: .Pictures { .. }, .. } {} else { std.sync.Shared.with_mutex(gate) { mut g => g.arrived(conn.raw()) } }
-        settle(app.language, lane, desk, darkroom, conn, move next)
+        settle(app.language, lane, desk, darkroom, trips, conn, move next)
         .Ok(())
     }
 
@@ -111,11 +113,18 @@ layer FormLane(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: s
             match move form {
                 .Pictures { meta, asked } => {
                     std.sync.Shared.with_mutex(gate) { mut g => g.arrived(conn.raw()) }
-                    match move value { .Pictures(files) => { asked.files = move files }, .Password(_) => {} }
-                    settle(app.language, lane, desk, darkroom, conn, weigh(lane, app, viewers, meta, move asked))
+                    match move value { .Pictures(files) => { asked.files = move files }, _ => {} }
+                    settle(app.language, lane, desk, darkroom, trips, conn, weigh(lane, app, viewers, meta, move asked))
+                }
+                .Visit { meta, token, then } => {
+                    let met = match move value { .Visit(m) => m, _ => Met {} }
+                    if !met.why.is_empty() { std.sys.Stdio.eprintln("kakuzu: ${met.why}") }
+                    let user = who_is(token)
+                    let outcome = match met.who { .Some(p) => Store.arrive(p, user, token), .None => Outcome.Refused(.Away) }
+                    out.push(http.OffloadResult { conn, value: end_answer(app, viewers, meta, back_from(app, user, token, then), .Some(outcome)) })
                 }
                 .Password { meta, errand, user, token, path, query, heard, checking: _, status, location, say, letters } => {
-                    let outcome = match move value { .Password(proof) => Store.finish(errand, user, token, proof), .Pictures(_) => Outcome.Failed }
+                    let outcome = match move value { .Password(proof) => Store.finish(errand, user, token, proof), _ => Outcome.Failed }
                     let r = Response { say, letters: move letters, ..redirect(location).with_status(status) }
                     out.push(http.OffloadResult { conn, value: end_answer(app, viewers, meta, Begun { r: move r, user, token, path, query, heard }, .Some(outcome)) })
                 }
@@ -149,7 +158,7 @@ priv fn let_go(lane: std.sync.Shared<std.sync.Mutex<Lane>>, id: u64) {
 }
 
 /// Keeps an answer for the loop, or hands the work to a thread.
-priv fn settle(l: Language, lane: std.sync.Shared<std.sync.Mutex<Lane>>, desk: std.sync.Channel<Chore>, darkroom: std.sync.Channel<Chore>, conn: http.ConnId, move next: Next) {
+priv fn settle(l: Language, lane: std.sync.Shared<std.sync.Mutex<Lane>>, desk: std.sync.Channel<Chore>, darkroom: std.sync.Channel<Chore>, trips: std.sync.Channel<Chore>, conn: http.ConnId, move next: Next) {
     match move next {
         .Answer(answer) => std.sync.Shared.with_mutex(lane) { mut l => l.ready.push(http.OffloadResult { conn, value: move answer }) }
         .Wait { what, form } => {
@@ -159,7 +168,9 @@ priv fn settle(l: Language, lane: std.sync.Shared<std.sync.Mutex<Lane>>, desk: s
                 return
             }
             std.sync.Shared.with_mutex(lane) { mut l => { let _ = l.waiting.put(conn.raw(), move form) } }
-            if what is .Pictures { .. } { hand_over(darkroom, Chore { job: move job, what: move what }) } else { hand_over(desk, Chore { job: move job, what: move what }) }
+            if what is .Pictures { .. } { hand_over(darkroom, Chore { job: move job, what: move what }) }
+            else if what is .Visit(_) { hand_over(trips, Chore { job: move job, what: move what }) }
+            else { hand_over(desk, Chore { job: move job, what: move what }) }
         }
     }
 }
@@ -196,4 +207,34 @@ priv fn weigh(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: st
         meta, errand: move errand, user: b.user.clone(), token: b.token.clone(), path: b.path.clone(), query: b.query.clone(), heard: b.heard.clone()
         checking: address, status: b.r.status, location: b.r.location.clone(), say: b.r.say.clone(), letters: b.r.letters.clone()
     } }
+}
+
+/// The answer to someone who comes back. A refusal shows on the sign-in page, or where they were going if they are signed in.
+priv fn back_from(app: App, user: Option<User>, token: str, then: str) -> Begun {
+    let page = if user.is_some() { then.clone() } else { app.sign_in_page.clone() }
+    Begun { r: redirect(then), user: user.clone(), token: token.clone(), path: page, query: "", heard: "" }
+}
+
+/// `/sign-in-with/github` sends people away, and `/sign-in-with/github/back` is where they return.
+priv fn at_door(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, meta: http.RequestMeta, doors: Vec<Keys>, site: str, move asked: Asked) -> Next needs { Store, std.sys.Clock } {
+    let returning = asked.path.ends_with("/back")
+    let at = if returning { asked.path[0..asked.path.len() - 5].clone() } else { asked.path.clone() }
+    let .Some((service, then)) = app.door(at) else { return weigh(lane, app, viewers, meta, move asked) }
+    let b = back_from(app, who_is(asked.token), asked.token, then)
+    let keys: Option<Keys> = .None
+    for k in doors { if k.service == service { keys = .Some(k.clone()) } }
+    let .Some(k) = move keys else { return .Answer(end_answer(app, viewers, meta, move b, .Some(.Refused(.Away)))) }
+    if !returning {
+        let secret = Store.secret()
+        if secret.is_empty() { return .Answer(end_answer(app, viewers, meta, move b, .Some(.Refused(.Away)))) }
+        return .Answer(send_away(k.leave(site, secret), secret))
+    }
+    let asked_for = Request { path: "/", query: asked.query.clone() }
+    let code = asked_for.search("code")
+    // They said no over there, or this is not the browser that left.
+    if code.is_empty() || code.len() > 2048 || !came_back(asked.away, service, asked_for.search("state")) {
+        return .Answer(end_answer(app, viewers, meta, move b, .Some(.Refused(.Away))))
+    }
+    let visit = Visit { keys: move k, code, secret: asked.away.clone(), back: back_address(site, service) }
+    .Wait { what: .Visit(move visit), form: .Visit { meta, token: asked.token.clone(), then } }
 }
