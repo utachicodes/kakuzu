@@ -35,6 +35,7 @@ code { padding: .1em .35em; border-radius: 4px; background: var(--soft); font-si
 input, select, textarea { width: 100%; min-height: 46px; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit }
 .button, .form button { display: inline-flex; justify-content: center; align-items: center; min-height: 46px; padding: .5rem 1.25rem; border: 0; border-radius: 8px; background: var(--go); color: #fff; font: 650 1rem/1.2 system-ui, sans-serif; text-decoration: none; cursor: pointer }
 .button:hover, .form button:hover { filter: brightness(1.12) }
+nav .kakuzu-open { min-height: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: .2em }
 .link { padding: 0; border: 0; background: none; font: inherit; text-decoration: underline; cursor: pointer }
 .problem { padding: .7rem 1rem; border-left: 4px solid; color: var(--bad); font-weight: 600 }
 :focus-visible { outline: 3px solid var(--go); outline-offset: 3px }

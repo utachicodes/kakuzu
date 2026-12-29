@@ -1,0 +1,88 @@
+namespace kakuzu
+
+priv fn framed(body: Html) -> Response {
+    page(kakuzu.view"""
+        <!DOCTYPE html><html lang="en"><head><title>T</title></head><body><h1>T</h1>$body</body></html>
+        """)
+}
+
+priv fn seen_in(h: Html, what: str) -> u64 {
+    let text = "${h.as_str()}"
+    text.split(what).len() - 1
+}
+
+priv fn everything(move r: Request) -> Response {
+    framed(kakuzu.view"""
+        ${menu("Account", [link_to("Settings", "/"), button_to("Sign out", "/out")])}
+        ${dialog(r, "Delete", "Delete it?", kakuzu.view"<p>For good.</p>")}
+        ${tabs("Systems", [("macOS", kakuzu.view"<p>m</p>"), ("Linux", kakuzu.view"<p>l</p>")])}
+        ${accordion([("Why?", kakuzu.view"<p>Because.</p>"), ("How?", kakuzu.view"<p>So.</p>")], "Questions")}
+        """)
+}
+
+priv fn shop() -> App {
+    let a = app()
+    a.get("/", everything)
+    a.post("/out", { move _r => redirect("/") })
+    a
+}
+
+test "every control passes the page check" { assert shop().check() == [] }
+
+test "the stylesheet is served and export notices it" {
+    let a = shop()
+    assert a.handle(.Get, CONTROLS_CSS_PATH, "").content_type.starts_with("text/css")
+    assert has_controls(a.handle(.Get, "/", "").body)
+    assert !has_controls(framed(kakuzu.view"<p>plain</p>").body)
+}
+
+test "buttons point at what they open" {
+    let m = menu("Account", [link_to("Settings", "/")]).as_str()
+    assert m.contains("popovertarget=\"menu-account\"") && m.contains("popover id=\"menu-account\"")
+    let d = dialog(Request { path: "/" }, "Delete", "Sure?", kakuzu.view"").as_str()
+    assert d.contains("commandfor=\"dialog-delete\"") && d.contains("id=\"dialog-delete\"") && d.contains("aria-labelledby=\"dialog-delete-title\"")
+}
+
+test "a menu line that does something sends a form" {
+    let m = menu("Account", [button_to("Sign out", "/out")]).as_str()
+    assert m.contains("<form method=\"post\" action=\"/out\">") && !m.contains("href=\"/out\"")
+}
+
+test "what people typed cannot become markup or a script" {
+    let bad = "<script>x()</script>\" onclick=\"x()"
+    let r = Request { path: "/" }
+    for h in [menu(bad, [link_to(bad, "javascript:x()"), button_to(bad, "/out")]), dialog(r, bad, bad, kakuzu.view""), tabs(bad, [(bad.clone(), kakuzu.view"")]), accordion([(bad.clone(), kakuzu.view"")], bad)] {
+        assert !h.as_str().contains("<script") && !h.as_str().contains("\" onclick") && !h.as_str().contains("javascript:")
+        assert h.as_str().contains("&lt;script&gt;")
+    }
+}
+
+test "the first tab is open and tabs share a name" {
+    let t = tabs("Systems", [("macOS", kakuzu.view"<p>m</p>"), ("Linux", kakuzu.view"<p>l</p>")])
+    assert seen_in(t, " checked") == 1 && seen_in(t, "name=\"tabs-systems\"") == 2
+}
+
+test "an accordion only shares a name when asked" {
+    let parts: Vec<(str, Html)> = [("Why?", kakuzu.view"<p>a</p>")]
+    assert !accordion(parts).as_str().contains("name=")
+    assert accordion(parts, "Questions").as_str().contains("<details name=\"accordion-questions\">")
+}
+
+test "labels without Latin letters still get different ids" {
+    let one = id_for("menu", "حساب")
+    let two = id_for("menu", "設定")
+    assert one != "menu-" && two != "menu-" && one != two
+}
+
+test "two menus with one label are found by the check" {
+    let a = app()
+    a.get("/", { move _r => framed(kakuzu.view"""
+        ${menu("More", [link_to("Home", "/")])}${menu("More", [link_to("Home", "/")])}
+        """) })
+    assert a.check().any { f => f.what.contains("menu-more") }
+}
+
+test "Close is in the app's language" {
+    let r = Request { path: "/", language: .French }
+    assert dialog(r, "Supprimer", "Vraiment ?", kakuzu.view"").as_str().contains(">Fermer<")
+}

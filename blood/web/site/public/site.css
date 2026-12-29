@@ -133,20 +133,14 @@ pre { background: var(--pine-deep); color: #dcefeb; padding: 1.5rem; border-radi
 :not(pre) > code { background: #0b302d14; padding: .1em .35em; border-radius: 4px; overflow-wrap: anywhere }
 .night :not(pre) > code { background: #ffffff1c }
 
-/* tabs: radio buttons and :has() */
-.tabs { border: 0; min-width: 0; margin-top: 2.5rem; display: flex; flex-wrap: wrap; gap: .5rem }
-.tabs label { position: relative; padding: .7rem 1.1rem; min-height: 44px; border-radius: 8px; cursor: pointer; font-weight: 650 }
-.tabs label:hover { background: var(--ice) }
-.tabs input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer }
-.tabs label:has(:checked) { background: var(--pine); color: var(--snow) }
-.tabs label:has(:focus-visible) { outline: 3px solid var(--thread-deep); outline-offset: 3px }
-.panel { display: none; width: 100%; min-width: 0 }
-.tabs:has(label:nth-of-type(1) :checked) .panel:nth-of-type(1),
-.tabs:has(label:nth-of-type(2) :checked) .panel:nth-of-type(2),
-.tabs:has(label:nth-of-type(3) :checked) .panel:nth-of-type(3),
-.tabs:has(label:nth-of-type(4) :checked) .panel:nth-of-type(4),
-.tabs:has(label:nth-of-type(5) :checked) .panel:nth-of-type(5),
-.tabs:has(label:nth-of-type(6) :checked) .panel:nth-of-type(6) { display: block; animation: settle .35s ease-out }
+/* tabs, menus, dialogs and accordions: kakuzu.tabs and friends bring the workings, this is the look */
+.kakuzu-tabs { gap: .5rem }
+.lede + .kakuzu-tabs { margin-top: 2.5rem }
+.kakuzu-tabs > label { padding: .7rem 1.1rem; font-weight: 650 }
+.kakuzu-tabs > label:hover { background: var(--ice) }
+.kakuzu-tabs > label:has(:checked) { background: var(--pine); color: var(--snow); box-shadow: none }
+.kakuzu-tabs > label:has(:focus-visible) { outline-color: var(--thread-deep); outline-offset: 3px }
+.kakuzu-tabs > label:has(:checked) + div { animation: settle .35s ease-out }
 @keyframes settle { from { opacity: 0; translate: 0 -8px } }
 
 /* drifts: snow settles on the lower edge of every night section */
@@ -185,6 +179,7 @@ pre { background: var(--pine-deep); color: #dcefeb; padding: 1.5rem; border-radi
 .top .lede { margin-top: 1.25rem }
 .kit { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 4rem 3.5rem }
 .kit h2 { font-size: 1.8rem }
+.kit pre { margin-top: 1rem }
 .kit article > p { margin-top: 1rem; color: var(--mute) }
 .kit label { font-weight: 600 }
 .kit input:not([type=checkbox]), .kit progress { display: block; width: 100%; margin-block: .5rem 1.1rem; accent-color: var(--thread-deep) }
@@ -192,19 +187,14 @@ pre { background: var(--pine-deep); color: #dcefeb; padding: 1.5rem; border-radi
 .kit input[type=email]:user-invalid { border-color: #b3261e }
 .kit input[type=range] { height: 44px }
 [popover] { border: 0; border-radius: 12px; padding: .5rem; background: #fff; color: var(--ink); box-shadow: 0 18px 50px #061f1d59; opacity: 0; translate: 0 -10px; transition: opacity .2s, translate .2s, display .2s allow-discrete, overlay .2s allow-discrete }
-[popover]:popover-open { opacity: 1; translate: 0 0 }
-@starting-style { [popover]:popover-open { opacity: 0; translate: 0 -10px } }
-.pop a { display: block; padding: .7rem 1rem; min-width: 12rem; border-radius: 8px; text-decoration: none }
-.pop a:hover { background: var(--ice) }
-.panel-pop { padding: 2rem; max-width: min(26rem, 100% - 3rem) }
-.panel-pop .button { margin-top: 1.5rem }
-.panel-pop::backdrop { background: #061f1d99 }
-#menu-button { anchor-name: --menu }
-@supports (position-area: bottom) { #menu { position-anchor: --menu; position-area: bottom span-right; margin: .5rem 0 0 } }
-details { border-bottom: 2px solid var(--ice); interpolate-size: allow-keywords }
-details::details-content { height: 0; overflow: clip; transition: height .3s ease, content-visibility .3s allow-discrete }
-details[open]::details-content { height: auto }
-summary { padding-block: .9rem; font-weight: 650; cursor: pointer }
+[popover]:popover-open, dialog[open] { opacity: 1; translate: 0 0 }
+@starting-style { [popover]:popover-open, dialog[open] { opacity: 0; translate: 0 -10px } }
+.kakuzu-menu a:hover { background: var(--ice) }
+.kakuzu-dialog { padding: 2rem }
+.kakuzu-dialog .kakuzu-close { margin-top: 1.5rem; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 650; text-decoration: underline var(--thread) 2px; text-underline-offset: .2em; cursor: pointer }
+.kakuzu-dialog::backdrop { background: #061f1d99 }
+.kakuzu-accordion > details { border-bottom: 2px solid var(--ice) }
+.kakuzu-accordion > details > summary { padding-block: .9rem; font-weight: 650 }
 details p { padding-bottom: 1rem }
 
 .foot { position: relative; padding-block: 6rem; background: linear-gradient(var(--pine), #04110f 70%) }

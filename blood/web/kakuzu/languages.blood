@@ -56,7 +56,7 @@ fn load_zone(mut a: App) needs { std.sys.Fs, std.sys.Env } fails { Stopped } {
     ChooseFile, EmptyFile, HeavyFile { most: u64, this: u64 }, NotPicture, BadPicture, HugePicture, FileAgain
     Tick, ChooseOne, FillIn, BadCharacter, WholeNumber, Between { low: i64, high: i64 }, NotAnOption, NotEmail
     NotDate, From(str), Until(str), ShortPassword, TooLong { most: u64, this: u64 }, Choose
-    Previous, Next, Pages, PageOf { this: str, last: str }
+    Previous, Next, Close, Pages, PageOf { this: str, last: str }
     Lost, StoppedUpdating, Gone, Unready
     Refused(Problem)
     ConfirmSubject, ConfirmNewSubject, ConfirmWords, ResetSubject, ResetWords, MovedSubject, MovedWords(str)
@@ -96,6 +96,7 @@ priv fn english(what: Say) -> str {
         .Choose => "Choose"
         .Previous => "Previous"
         .Next => "Next"
+        .Close => "Close"
         .Pages => "Pages"
         .PageOf { this, last } => "Page $this of $last"
         .Lost => "Connection lost. <a href=\"\">Reload</a> to see what is new."
@@ -177,6 +178,7 @@ priv fn french(what: Say) -> str {
         .Choose => "Choisir"
         .Previous => "Précédent"
         .Next => "Suivant"
+        .Close => "Fermer"
         .Pages => "Pages"
         .PageOf { this, last } => "Page $this sur $last"
         .Lost => "Connexion perdue. <a href=\"\">Rechargez la page</a> pour voir les nouveautés."

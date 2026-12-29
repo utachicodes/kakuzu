@@ -62,7 +62,7 @@ proxy.on('sessionError', () => {});
 
 let browser;
 const finish = () => { app.kill('SIGKILL'); setTimeout(() => process.exit(bad ? 1 : 0), 4000); browser?.close().finally(() => { rmSync(tmp, { recursive: true, force: true }); process.exit(bad ? 1 : 0); }); };
-setTimeout(() => { is('finishes in two minutes', false); finish(); }, 120000);
+setTimeout(() => { is('finishes in two and a half minutes', false); finish(); }, 150000);
 
 // What a person sees of the live part, and nothing they do not.
 const seen = page => within(page.evaluate(() => [...document.querySelectorAll('.kakuzu-now, .kakuzu-lost')]
@@ -77,6 +77,9 @@ const enter = async (page, base, path) => {
   return await until(() => page.url().endsWith('/account')) >= 0;
 };
 
+const menu = page => page.locator('.kakuzu-menu');
+const signOut = async page => { await page.click('nav .kakuzu-open'); await page.click('text=Sign out'); };
+
 try {
   await sleep(1500);
   // FIREFOX_HOME: macOS may not let a test write to the real one.
@@ -90,8 +93,48 @@ try {
   await first.fill('[name=title]', 'Eggs');
   await first.locator('.form button').click();
   is('and hears that a note was saved', await until(() => first.locator('.notice', { hasText: 'Note saved.' }).isVisible()) >= 0);
+  await first.click('nav .kakuzu-open');
+  is('a menu opens', await until(() => menu(first).isVisible()) >= 0);
+  const button = await first.locator('nav .kakuzu-open').boundingBox();
+  const list = await menu(first).boundingBox();
+  is('next to its button', Math.abs(list.y - button.y - button.height) < 30 && list.x >= 0 && list.x + list.width <= first.viewportSize().width, { button, list });
+  await first.keyboard.press('Escape');
+  is('and Escape closes it', await until(() => menu(first).isHidden()) >= 0);
+  await first.click('nav .kakuzu-open');
+  await first.mouse.click(5, 400);
+  is('or a click elsewhere', await until(() => menu(first).isHidden()) >= 0);
+  const box = first.locator('.kakuzu-dialog');
+  const ask = first.locator('.kakuzu-open', { hasText: 'Delete all notes' });
+  await ask.click();
+  is('a dialog opens', await until(() => box.isVisible()) >= 0);
+  is('over a page that waits', await within(box.evaluate(d => d.matches(':modal')), 2500));
+  is('with its title read out', (await box.ariaSnapshot({ timeout: 5000 })).includes('dialog "Delete every note?"'), await box.ariaSnapshot({ timeout: 5000 }));
+  for (let i = 0; i < 6; i++) await first.keyboard.press('Tab');
+  is('and the keyboard stays inside', await within(box.evaluate(d => { const at = d.getRootNode().activeElement; return !at || at === document.body || d.contains(at); }), 2500));
+  await first.keyboard.press('Escape');
+  is('Escape closes it', await until(() => box.isHidden()) >= 0);
+  // Safari gives a button no focus when a mouse clicks it, so this one is opened by keyboard.
+  await ask.focus();
+  await first.keyboard.press('Enter');
+  await until(() => box.isVisible());
+  await first.keyboard.press('Escape');
+  await until(() => box.isHidden());
+  is('and the button has focus again', await within(ask.evaluate(b => b.getRootNode().activeElement === b), 2500));
+  await ask.click();
+  await box.locator('.kakuzu-close').click();
+  is('so does its button', await until(() => box.isHidden()) >= 0);
+  await ask.click();
+  await first.mouse.click(5, 5);
+  is('or a click beside it', await until(() => box.isHidden()) >= 0);
+  is('nothing was deleted yet', await shows(first, 'Eggs'), await seen(first));
+  await ask.click();
+  await box.locator('text=Yes, delete them all').click();
+  is('its form works', await until(() => shows(first, 'No notes yet')) >= 0, await seen(first));
+  await first.fill('[name=title]', 'Eggs');
+  await first.locator('.form button').click();
+  await until(() => shows(first, 'Eggs'));
   await first.goto(local + '/account');
-  await first.click('text=Sign out');
+  await signOut(first);
   await until(() => new URL(first.url()).pathname === '/');
   await first.goto(local + '/account');
   is('and signs out', first.url().endsWith('/login'), first.url());
@@ -119,7 +162,7 @@ try {
   is('a screen reader finds it once', tree.split('heading "Milk"').length === 2 && tree.split('heading "Eggs"').length === 2 && !tree.includes('Connection lost'), tree);
   const three = await c.newPage();
   await three.goto(safe + '/account');
-  await three.click('text=Sign out');
+  await signOut(three);
   is('signing out clears every window', await until(async () => await shows(one, 'no longer available') && !await shows(one, 'Milk')) >= 0, await seen(one));
   await enter(three, safe, '/login');
   const four = await c.newPage();

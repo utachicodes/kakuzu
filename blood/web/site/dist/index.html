@@ -180,15 +180,8 @@
 <div class="wrap">
 <h2 id="looks">What you write</h2>
 <p class="lede">Routes you can read, handlers that are functions, and templates that know what they are escaping.</p>
-<fieldset class="tabs">
-<legend class="hide">Code examples</legend>
-<label><input type="radio" name="tab" checked> A whole app</label>
-<label><input type="radio" name="tab"> Routes</label>
-<label><input type="radio" name="tab"> Accounts</label>
-<label><input type="radio" name="tab"> Data</label>
-<label><input type="radio" name="tab"> Live</label>
-<label><input type="radio" name="tab"> An attack</label>
-<div class="panel"><pre tabindex="0" role="region" aria-label="A whole Kakuzu app"><code>namespace hello
+<link rel="stylesheet" href="/kakuzu-controls.css"><fieldset class="kakuzu-tabs"><legend>Code examples</legend><label><input type="radio" name="tabs-code-examples" checked>A whole app</label>
+<div><pre tabindex="0" role="region" aria-label="A whole Kakuzu app"><code>namespace hello
 
 fn home(move _r: kakuzu.Request) -&gt; kakuzu.Response {
     kakuzu.page(kakuzu.view&quot;&lt;h1&gt;Hello&lt;/h1&gt;&quot;)
@@ -200,8 +193,8 @@ pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
         app.get(&quot;/&quot;, home)
         app.run()?
     }
-}</code></pre></div>
-<div class="panel"><pre tabindex="0" role="region" aria-label="Kakuzu routes"><code>fn profile(move r: kakuzu.Request) -&gt; kakuzu.Response {
+}</code></pre></div><label><input type="radio" name="tabs-code-examples">Routes</label>
+<div><pre tabindex="0" role="region" aria-label="Kakuzu routes"><code>fn profile(move r: kakuzu.Request) -&gt; kakuzu.Response {
     let name = r.param(0)
     kakuzu.page(kakuzu.view&quot;&lt;h1&gt;$name&lt;/h1&gt;&quot;)
 }
@@ -209,16 +202,16 @@ pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
 app.get(&quot;/u/{name}&quot;, profile)
 app.post(&quot;/u/{name}&quot;, rename)
 app.asset(&quot;/site.css&quot;, &quot;public/site.css&quot;)
-app.not_found(lost)</code></pre></div>
-<div class="panel"><pre tabindex="0" role="region" aria-label="Accounts in Kakuzu"><code>fn sign_in(move r: kakuzu.Request) -&gt; kakuzu.Response {
+app.not_found(lost)</code></pre></div><label><input type="radio" name="tabs-code-examples">Accounts</label>
+<div><pre tabindex="0" role="region" aria-label="Accounts in Kakuzu"><code>fn sign_in(move r: kakuzu.Request) -&gt; kakuzu.Response {
     kakuzu.sign_in(r.form(&quot;email&quot;), r.form(&quot;password&quot;), &quot;/account&quot;)
 }
 
 app.sign_in_page(&quot;/login&quot;)
 app.require_user(&quot;/account&quot;)
 app.post(&quot;/login&quot;, sign_in)
-app.run_with_database(&quot;app.db&quot;)?</code></pre></div>
-<div class="panel"><pre tabindex="0" role="region" aria-label="A form that saves to a database"><code>app.step(&quot;create table notes (owner integer, title text)&quot;)
+app.run_with_database(&quot;app.db&quot;)?</code></pre></div><label><input type="radio" name="tabs-code-examples">Data</label>
+<div><pre tabindex="0" role="region" aria-label="A form that saves to a database"><code>app.step(&quot;create table notes (owner integer, title text)&quot;)
 
 fn fields() -&gt; Vec&lt;kakuzu.Field&gt; {
     [kakuzu.field(&quot;title&quot;, &quot;Title&quot;).required().max(80)]
@@ -229,8 +222,8 @@ fn add_note(move r: kakuzu.Request) -&gt; kakuzu.Response {
     if !sent.ok() { return new_note(move sent) }
     let title = sent.form(&quot;title&quot;)
     kakuzu.write([kakuzu.sql&quot;insert into notes values (${sent.me()}, $title)&quot;], &quot;/notes&quot;)
-}</code></pre></div>
-<div class="panel"><pre tabindex="0" role="region" aria-label="A page that updates while it is open"><code>fn notes(move r: kakuzu.Request) -&gt; kakuzu.Response {
+}</code></pre></div><label><input type="radio" name="tabs-code-examples">Live</label>
+<div><pre tabindex="0" role="region" aria-label="A page that updates while it is open"><code>fn notes(move r: kakuzu.Request) -&gt; kakuzu.Response {
     kakuzu.page(kakuzu.view&quot;&lt;h1&gt;Notes&lt;/h1&gt; ${kakuzu.live(&quot;/notes/list&quot;)}&quot;)
 }
 
@@ -241,8 +234,8 @@ fn note_list(move r: kakuzu.Request) -&gt; kakuzu.Response {
 fn lines(move _r: kakuzu.Request, move found: kakuzu.Rows) -&gt; kakuzu.Response {
     kakuzu.part(kakuzu.view&quot;&lt;p&gt;${found.text(0, &quot;title&quot;)}&lt;/p&gt;&quot;)
 }
-// Someone saves a note. Every open window shows it.</code></pre></div>
-<div class="panel"><pre tabindex="0" role="region" aria-label="How Kakuzu escapes an attack"><code>let name = &quot;&lt;script&gt;steal()&lt;/script&gt;&quot;
+// Someone saves a note. Every open window shows it.</code></pre></div><label><input type="radio" name="tabs-code-examples">An attack</label>
+<div><pre tabindex="0" role="region" aria-label="How Kakuzu escapes an attack"><code>let name = &quot;&lt;script&gt;steal()&lt;/script&gt;&quot;
 let link = &quot;javascript:steal()&quot;
 
 kakuzu.view&quot;&lt;p&gt;$name&lt;/p&gt;&quot;
@@ -251,8 +244,7 @@ kakuzu.view&quot;&lt;p&gt;$name&lt;/p&gt;&quot;
 kakuzu.view&quot;&quot;&quot;
     &lt;a href=&quot;$link&quot;&gt;hi&lt;/a&gt;
     &quot;&quot;&quot;
-// &lt;a href=&quot;about:invalid&quot;&gt;hi&lt;/a&gt;</code></pre></div>
-</fieldset>
+// &lt;a href=&quot;about:invalid&quot;&gt;hi&lt;/a&gt;</code></pre></div></fieldset>
 </div>
 </section>
 
@@ -290,6 +282,7 @@ kakuzu.view&quot;&quot;&quot;
 <li>Mail that is saved with the change, sent by another thread and tried again</li>
 <li>File uploads: photos checked, made smaller, and stripped of where they were taken</li>
 <li>A <a href="/library">standard library</a>: Markdown, dates, paging, notices, spreadsheets, JSON</li>
+<li><a href="/kit">Menus, dialogs, tabs and accordions</a> with no JavaScript</li>
 <li>One binary that serves or exports the site</li>
 <li>A build that stops for a script, a dead link, a field with no label or an image with no alt text</li>
 <li>A new app in one command, with login and private notes working</li>

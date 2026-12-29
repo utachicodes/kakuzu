@@ -199,6 +199,29 @@ A field is a line of text until you add `.email()`, `.number(1, 9)`, `.long()`, 
 Passwords are never sent back to the page.
 `starter/src/notes.blood` uses all of this.
 
+## Menus, dialogs, tabs and accordions
+
+```blood
+kakuzu.menu("Account", [kakuzu.link_to("Settings", "/settings"), kakuzu.button_to("Sign out", "/signout")])
+kakuzu.dialog(r, "Delete all notes", "Delete every note?", body)     // body can hold a form
+kakuzu.tabs("Your computer", [("macOS", mac), ("Linux", linux)])
+kakuzu.accordion([("Is it free?", yes), ("Why?", because)], "Questions")
+```
+
+They are the browser's own popover, `<dialog>`, radio buttons and `<details>`. `check-browsers.mjs` opens the menu and the dialog
+in Chromium, Firefox and WebKit: Escape, a click outside, the keyboard, and where the focus goes.
+
+- They bring their own stylesheet, `/kakuzu-controls.css`, 3 KB. Any rule in your CSS wins over it. The classes are
+  `kakuzu-menu`, `kakuzu-dialog`, `kakuzu-tabs`, `kakuzu-accordion`, and `kakuzu-open` for the buttons.
+- `button_to` sends a form, so use it for anything that changes data. A link must never do that.
+- An id is made from the label, so two menus or two dialogs on one page need different labels. `check` says so if not.
+- Do not put a menu or a dialog inside a live part. An update would close it, and `check` refuses the id.
+- The next page starts with every dialog closed. Put a form that can be refused on a page of its own.
+- A screen reader announces tabs as a choice between radio buttons, not as tabs.
+- Give an accordion a group name and only one answer stays open. Without one, each opens by itself.
+- A menu needs a browser from 2024 or later, and sits in the middle of the screen where `position-area` is missing. A browser
+  that does not know `command` opens the dialog without holding back the page behind it. We have not tested old browsers.
+
 ## Files people send
 
 ```blood

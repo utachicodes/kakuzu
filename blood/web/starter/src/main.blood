@@ -58,6 +58,7 @@ pub fn build() -> kakuzu.App {
     app.get("/notes/{id}/photo", photo)
     app.get("/notes/{id}/small", small_photo)
     app.post("/notes/{id}/delete", delete_note)
+    app.post("/notes/delete-all", delete_all_notes)
     // Only to an address that is really theirs. Others are sent to /confirm.
     app.require_confirmed("/mail", "/confirm")
     app.limit(.Post, "/mail/{id}", 20, 3600)

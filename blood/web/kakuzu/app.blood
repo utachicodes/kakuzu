@@ -238,6 +238,7 @@ pub fn App.answer(a: App, method: Method, asked: Request) -> Response {
             other_method = true
         }
     }
+    if path == CONTROLS_CSS_PATH { return Response { content_type: "text/css; charset=utf-8", body: std.bytes.of_str(CONTROLS_CSS) } }
     if path == LIVE_CSS_PATH { return Response { content_type: "text/css; charset=utf-8", body: std.bytes.of_str(LIVE_CSS) } }
     for f in a.loaded {
         if f.path == path { return Response { content_type: f.content_type.clone(), body: f.bytes.clone() } }
