@@ -38,6 +38,12 @@ is "cookie flags" "$(sed -n 's/^[Ss]et-[Cc]ookie: __Host-session=[^;]*; //p' "$t
 is "private page opens" "$(get /account "$one")" 200
 is "page names the user" "$(grep -c "ada@example.com" "$tmp/body")" 1
 is "private page is not cached" "$(curl -s -D - -o /dev/null -H "Cookie: __Host-session=$one" $base/account | tr -d '\r' | grep -ic '^cache-control: no-store')" 1
+# Finished pages are kept for a second. Two people ask for the same address over and over at the same time.
+many() { i=0; set --; while [ $i -lt 400 ]; do set -- "$@" "$base/"; i=$((i+1)); done; curl -s ${who:+-H "Cookie: __Host-session=$who"} "$@"; }
+(who=$one many > "$tmp/mine") & hers=$!
+who= many > "$tmp/theirs"; wait $hers
+is "400 pages for a stranger, none of them hers" "$(grep -c '</html>' "$tmp/theirs") $(grep -c 'action="/signout"' "$tmp/theirs" || true)" "400 0"
+is "400 pages for her, none of them a stranger's" "$(grep -c '</html>' "$tmp/mine") $(grep -c 'action="/signout"' "$tmp/mine" || true)" "400 400"
 is "made-up session refused" "$(get /account AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA)" 303
 is "same email again" "$(post /signup '' $(form ADA@example.com correct-horse-battery))" "303 /signup?problem=taken"
 is "SQL in the email" "$(post /login '' --data-urlencode "email=x'or'1'='1@a.b" --data-urlencode password=correct-horse-battery)" "303 /login?problem=wrong"

@@ -9,6 +9,10 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - Kakuzu now needs Blood 0.0.26. Change your `package.blood`: set `toolchain` to
   `"0.0.26"` and Kakuzu's `rev` to a commit from after this change, then run
   `blood pkg lock`.
+- Pages are faster. The same page asked for again in the same second is made once,
+  unless someone is signed in or it reads the database. The website's home page
+  went from about 8,400 to about 80,000 requests a second. Pages that must be
+  built each time are copied less.
 - New website at `blood/web/site`, written with Kakuzu on Blood. It ships no
   JavaScript and its content policy refuses scripts.
 - `blood/web/kakuzu`: routes with parameters, `kakuzu.view` templates with

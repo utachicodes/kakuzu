@@ -65,8 +65,7 @@ pub fn snow() -> kakuzu.Html {
 
 /// An invisible 12 by 6 grid behind the footer. CSS sees which cell the cursor is in and turns the eyes to it.
 priv fn watch() -> kakuzu.Html {
-    let cells: Vec<kakuzu.Html> = []
-    for _i in 0..72 { cells.push(kakuzu.view"<i></i>") }
+    let cells = kakuzu.trusted("<i></i>".repeat(72))
     kakuzu.view"""
         <div class="watch" aria-hidden="true">$cells</div>
         """
