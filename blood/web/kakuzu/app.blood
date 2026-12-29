@@ -84,6 +84,8 @@ pub struct App {
     priv assets: Vec<Asset> = []
     priv missing: Option<fn(move Request) -> Response> = .None
     priv guarded: Vec<str> = []
+    /// Paths for people whose address is confirmed, and where everyone else who is signed in goes.
+    priv confirmed: Vec<(str, str)> = []
     priv sign_in_page: str = "/"
     priv steps: Vec<str> = []
     priv uploads: Vec<(str, u64)> = []
@@ -110,23 +112,38 @@ pub fn App.asset(mut a: App, path: str, file: str) {
 /// Everything at `path` and below it needs a signed-in user. Everyone else goes to the sign-in page.
 pub fn App.require_user(mut a: App, path: str) { a.guarded.push(path.clone()) }
 
+/// Everything at `path` and below it needs someone who confirmed their email address. Others who are signed in go to
+/// `page`, which should offer to send the link. People who are not signed in go to the sign-in page.
+pub fn App.require_confirmed(mut a: App, path: str, page: str) {
+    a.guarded.push(path.clone())
+    a.confirmed.push((path.clone(), page.clone()))
+}
+
 pub fn App.sign_in_page(mut a: App, path: str) { a.sign_in_page = path.clone() }
 
-/// Compares decoded segments, the way routes do, so `//account` and `/%61ccount` are guarded too.
 fn App.is_guarded(a: App, path: str) -> bool {
-    let have = segments(path)
-    for g in a.guarded {
-        let want = segments(g)
-        if want.len() > have.len() { continue }
-        let same = true
-        for i in 0..want.len() {
-            let value = ""
-            std.url.decode_segment(have[i], mut value) catch { _ => return true }
-            if value != want[i] { same = false }
-        }
-        if same { return true }
-    }
+    for g in a.guarded { if covers(g, path) { return true } }
     false
+}
+
+/// Where someone who may not see `path` goes instead. `.None` when they may.
+fn App.turned_away(a: App, path: str, user: Option<User>) -> Option<str> {
+    let .Some(u) = user else { return if a.is_guarded(path) { .Some(a.sign_in_page.clone()) } else { .None } }
+    if !u.confirmed { for c in a.confirmed { if covers(c.0, path) { return .Some(c.1.clone()) } } }
+    .None
+}
+
+/// Compares decoded segments, the way routes do, so `//account` and `/%61ccount` are guarded too.
+priv fn covers(guard: str, path: str) -> bool {
+    let have = segments(path)
+    let want = segments(guard)
+    if want.len() > have.len() { return false }
+    for i in 0..want.len() {
+        let value = ""
+        std.url.decode_segment(have[i], mut value) catch { _ => return true }
+        if value != want[i] { return false }
+    }
+    true
 }
 
 /// True when another site made the browser send this form. Checked on every POST, so forms need no token.
@@ -196,7 +213,7 @@ pub fn App.handle(a: App, method: Method, path: str, body: str) -> Response {
 
 pub fn App.answer(a: App, method: Method, r0: Request) -> Response {
     let path = r0.path.clone()
-    if r0.user.is_none() && a.is_guarded(path) { return redirect(a.sign_in_page) }
+    if a.turned_away(path, r0.user) is .Some(page) { return redirect(page) }
     let other_method = false
     for r in a.routes {
         if match_path(r.pattern, path) is .Some(params) {
@@ -258,6 +275,19 @@ test "guards cover a path, what is under it and odd spellings" {
     assert a.handle(.Get, "/accounts", "").status == 200
     let ada = User { id: 1, email: "ada@example.com" }
     assert a.answer(.Get, Request { path: "/account", user: .Some(ada) }).status == 200
+}
+
+test "some pages need a confirmed address" {
+    let a = app()
+    a.sign_in_page("/login")
+    a.require_confirmed("/mail", "/account")
+    a.get("/mail/{id}", { move _r => text("sent") })
+    let ada = User { id: 1, email: "ada@example.com" }
+    assert a.handle(.Get, "/mail/1", "").location == "/login"
+    for p in ["/mail/1", "//mail/1", "/%6dail/1", "/mail/%zz"] {
+        assert a.answer(.Get, Request { path: p.clone(), user: .Some(ada.clone()) }).location == "/account"
+    }
+    assert a.answer(.Get, Request { path: "/mail/1", user: .Some(User { confirmed: true, ..ada }) }).status == 200
 }
 
 test "forms from other sites are refused" {

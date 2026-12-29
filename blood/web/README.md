@@ -53,7 +53,8 @@ app.post("/login", sign_in)
 provide { kakuzu.Host } { build().run_with_database("app.db")? }
 ```
 
-Handlers say what should happen: `sign_up`, `sign_in`, `change_password`, `send_reset`, `reset_password` or `sign_out`.
+Handlers say what should happen: `sign_up`, `sign_in`, `change_password`, `send_reset`, `reset_password`,
+`send_confirm`, `confirm_email`, `change_email` or `sign_out`.
 The server does it and goes to the path you gave. A refused form goes back to its own path,
 where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has every page.
 
@@ -64,7 +65,13 @@ where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has e
   `kakuzu.reset_password(r, r.form("next"), "/login")` uses it. The link works once, for 30 minutes. Opening it changes
   nothing, because mail scanners open links too. A reset signs out every device and signs nobody in.
 - Asking for a reset gives the same answer whether or not the address has an account. Over 300 requests we could not tell
-  them apart by time either. One address gets three letters an hour. More are dropped without a word.
+  them apart by time either. One address gets three of these an hour. More are dropped without a word.
+- `kakuzu.sign_up(email, password, "/account", "/confirm")` also mails a link to check that the address is theirs.
+  `app.require_confirmed("/mail", "/confirm")` keeps everyone else out of a path. `r.user` has `confirmed`.
+- A confirm link works only for whoever is signed in to that account. Otherwise someone could sign up with your address
+  and wait for you to confirm it for them. The person must open it in the browser they signed up with, or sign in first.
+- `kakuzu.change_email(email, password, "/confirm", "/account")` keeps the old address until the new one answers, then tells
+  the old one. Accounts made before this existed count as not confirmed.
 - Links start with `SITE_URL`, never with the host a request claims. See [Mail](#mail).
 - The accounts tables keep only a hash of a link. The letter itself is in the outbox until it is sent, and SQLite can leave
   its bytes in the file for a while after. Someone who copies the file within those 30 minutes could use the link.
@@ -74,8 +81,7 @@ where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has e
 - The server is one thread. Everyone waits while one password is hashed.
 - Safari refuses the session cookie on `http://localhost`. Use Chrome or Firefox there.
 
-Kakuzu does not check that an email belongs to the person, and has no two-factor sign-in or sign-in with
-other services. Nobody outside the project has audited any of this.
+Kakuzu has no two-factor sign-in and no sign-in with other services. Nobody outside the project has audited any of this.
 
 ## Your own data
 

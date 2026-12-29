@@ -6,9 +6,10 @@ tmp=$(mktemp -d)
 pid=
 trap '[ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 [ -n "${STARTER_BIN:-}" ] || { blood build starter.main -o "$tmp/starter" --release; STARTER_BIN="$tmp/starter"; }
-base=http://localhost:8798
+port=${CHECK_PORT:-8798}
+base=http://localhost:$port
 start() {
-  (ln -sfn "$PWD/starter/public" "$tmp/public"; cd "$tmp" && PORT=8798 exec "$STARTER_BIN" 2>"$tmp/log") & pid=$!
+  (ln -sfn "$PWD/starter/public" "$tmp/public"; cd "$tmp" && PORT=$port exec "$STARTER_BIN" 2>"$tmp/log") & pid=$!
   # The first start of a new program can take seconds while macOS scans it.
   for _ in $(seq 50); do curl -sf -o /dev/null $base/ && return; sleep 0.2; done
   echo "FAIL the app did not start in 10 seconds"; cat "$tmp/log"; exit 1
@@ -33,7 +34,7 @@ is "private page sends strangers to sign in" "$(post /account '' -X GET)" "303 /
 is "short password refused" "$(post /signup '' $(form ada@example.com short))" "303 /signup?problem=short"
 is "sign up" "$(post /signup '' $(form ada@example.com correct-horse-battery))" "303 /account"
 one=$(cat "$tmp/cookie")
-is "cookie flags" "$(sed -n 's/^[Ss]et-[Cc]ookie: [^;]*; //p' "$tmp/h")" "Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax"
+is "cookie flags" "$(sed -n 's/^[Ss]et-[Cc]ookie: __Host-session=[^;]*; //p' "$tmp/h")" "Path=/; Max-Age=2592000; Secure; HttpOnly; SameSite=Lax"
 is "private page opens" "$(get /account "$one")" 200
 is "page names the user" "$(grep -c "ada@example.com" "$tmp/body")" 1
 is "private page is not cached" "$(curl -s -D - -o /dev/null -H "Cookie: __Host-session=$one" $base/account | tr -d '\r' | grep -ic '^cache-control: no-store')" 1
@@ -134,12 +135,34 @@ seq 80 | xargs -P 8 -I{} curl -sN --max-time 1 -o /dev/null -w '%{http_code}\n' 
 is "too many tries are stopped" "$(sort -u "$tmp/codes" | tr '\n' ' ')" "422 429 "
 is "and told how long to wait" "$(for _ in 1 2 3 4 5 6; do WAIT=0.2 post /notes "$three" -d title= > /dev/null; ! grep -q " 429" "$tmp/h" || break; done; grep -cE '^[Rr]etry-[Aa]fter: [1-9]' "$tmp/h")" 1
 is "reading still works" "$(get /notes/list "$three")" 200
-# Forgotten passwords. Letters are printed in the log, so the links are there.
-link() { sleep 0.6; sed -n 's|^  http://localhost:8798/reset?link=||p' "$tmp/log" | tail -1; }
-letters() { sleep 0.6; grep -c '^  To: ' "$tmp/log" || true; }
+# Confirming an address. Letters are printed in the log, so the links are there.
+link() { sleep 0.6; sed -n "s|^  http://localhost:$port/$1?link=||p" "$tmp/log" | tail -1; }
+letters() { sleep 0.6; grep -c '^  Subject: Reset' "$tmp/log" || true; }
+is "sign up sends a link" "$(post /signup '' $(form gil@example.com correct-horse-battery))" "303 /account"
+gil=$(cat "$tmp/cookie"); mine=$(link confirm)
+post /signup '' $(form mal@example.com correct-horse-battery) > /dev/null; mal=$(cat "$tmp/cookie")
+is "mail waits for a confirmed address" "$(post /mail/1 "$gil" -d '')" "303 /confirm"
+is "opening the link shows a button" "$(get "/confirm?link=$mine" "$gil")" 200
+is "and confirms nothing" "$(post /mail/1 "$gil" -d '')" "303 /confirm"
+is "signed out, the link asks who you are" "$(post "/confirm?link=$mine" '' -d '')" "303 /login"
+is "nobody confirms an address for someone else" "$(post "/confirm?link=$mine" "$mal" -d '')" "303 /confirm?link=$mine&problem=account"
+is "a made-up link confirms nothing" "$(post "/confirm?link=AAAA" "$gil" -d '')" "303 /confirm?link=AAAA&problem=link"
+is "a dead link offers a new one" "$(get "/confirm?link=AAAA&problem=link" "$gil" > /dev/null; grep -c 'Send the link' "$tmp/body")" 1
+is "its owner can" "$(post "/confirm?link=$mine" "$gil" -d '')" "303 /account"
+is "now mail is open to them" "$(post /mail/999999 "$gil" -d '')" "404 "
+is "the link works once here too" "$(post "/confirm?link=$mine" "$gil" -d '')" "303 /confirm?link=$mine&problem=link"
+is "a new address needs the password" "$(post /account/email "$gil" $(form gil@new.example wrong-horse-battery))" "303 /account/email?problem=wrong"
+is "a new address" "$(post /account/email "$gil" $(form gil@new.example correct-horse-battery))" "303 /account"
+moved=$(link confirm)
+is "is not theirs until they open the link" "$(get /account "$gil" > /dev/null; grep -c 'gil@example.com' "$tmp/body")" 1
+is "then it is" "$(post "/confirm?link=$moved" "$gil" -d '' > /dev/null; get /account "$gil" > /dev/null; grep -c 'gil@new.example' "$tmp/body")" 1
+sleep 0.6
+is "the old address is told" "$(grep -A1 'To: gil@example.com' "$tmp/log" | grep -c 'address was changed')" 1
+
+# Forgotten passwords.
 post /signup '' $(form flo@example.com correct-horse-battery) > /dev/null; flo=$(cat "$tmp/cookie")
 is "asking for a new password" "$(post /forgot '' -H 'Host: evil.example' --data-urlencode email=flo@example.com)" "303 /login"
-first=$(link)
+first=$(link reset)
 is "the letter ignores a made-up host" "$(grep -c evil "$tmp/log" || true) ${#first}" "0 43"
 said=$(grep -i '^set-cookie' "$tmp/h")
 is "a stranger's address gets the same answer" "$(post /forgot '' --data-urlencode email=nobody@example.com) $([ "$(grep -i '^set-cookie' "$tmp/h")" = "$said" ] && echo same)" "303 /login same"
@@ -158,7 +181,7 @@ is "the old password is gone" "$(post /login '' $(form flo@example.com correct-h
 is "the new one works" "$(post /login '' $(form flo@example.com brand-new-battery))" "303 /account"
 for _ in 1 2 3 4 5; do post /forgot '' --data-urlencode email=flo@example.com > /dev/null; done
 is "three letters an hour, no more" "$(letters)" 3
-second=$(link)
+second=$(link reset)
 kill "$pid"; wait "$pid" 2>/dev/null || true
 start
 python3 -I -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); d.execute('update kakuzu_links set expires = unixepoch() - 1'); d.commit()" "$tmp/app.db"

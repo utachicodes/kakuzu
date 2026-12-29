@@ -19,6 +19,11 @@ pub fn build() -> kakuzu.App {
     app.require_user("/account")
     app.get("/account", account)
     app.post("/account", change_password)
+    app.get("/account/email", email_page)
+    app.post("/account/email", change_email)
+    app.require_user("/confirm")
+    app.get("/confirm", confirm_page)
+    app.post("/confirm", confirm)
 
     // Each step runs once. To change a table later, add another step.
     app.step("create table notes (id integer primary key, owner integer not null references kakuzu_users(id), title text not null, body text not null, saved integer not null, photo blob, unique (owner, title))")
@@ -32,8 +37,10 @@ pub fn build() -> kakuzu.App {
     app.post("/notes", add_note)
     app.get("/notes/{id}/photo", photo)
     app.post("/notes/{id}/delete", delete_note)
-    app.limit(.Post, "/notes/{id}/mail", 20, 3600)
-    app.post("/notes/{id}/mail", mail_note)
+    // Only to an address that is really theirs. Others are sent to /confirm.
+    app.require_confirmed("/mail", "/confirm")
+    app.limit(.Post, "/mail/{id}", 20, 3600)
+    app.post("/mail/{id}", mail_note)
 
     app.not_found(lost)
     app.asset("/site.css", "public/site.css")

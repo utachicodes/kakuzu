@@ -72,7 +72,7 @@ fn sign_up_page(move r: kakuzu.Request) -> kakuzu.Response {
 }
 
 fn sign_up(move r: kakuzu.Request) -> kakuzu.Response {
-    kakuzu.sign_up(r.form("email"), r.form("password"), "/account")
+    kakuzu.sign_up(r.form("email"), r.form("password"), "/account", "/confirm").saying("Welcome. We sent a link to check that the address is yours.")
 }
 
 fn sign_in_page(move r: kakuzu.Request) -> kakuzu.Response {
@@ -121,10 +121,18 @@ fn reset(move r: kakuzu.Request) -> kakuzu.Response {
 fn sign_out(move _r: kakuzu.Request) -> kakuzu.Response { kakuzu.sign_out("/") }
 
 fn account(move r: kakuzu.Request) -> kakuzu.Response {
-    let email = match r.user { .Some(u) => u.email.clone(), .None => "" }
+    let .Some(user) = r.user else { return kakuzu.redirect("/login") }
+    let confirm = if user.confirmed { kakuzu.view"" } else {
+        kakuzu.view"""
+            <p>Your address is not confirmed yet. <a href="/confirm">Confirm it</a>.</p>
+            """
+    }
     layout("Your account", r, kakuzu.view"""
         <h1>Your account</h1>
-        <p>Signed in as <strong>$email</strong>. Only you can see this page.</p>
+        ${kakuzu.notice(r)}
+        <p>Signed in as <strong>${user.email}</strong>. <a href="/account/email">Change address</a>.</p>
+        $confirm
+        <h2>Change your password</h2>
         ${problem(r)}
         ${kakuzu.form(r, "/account", [kakuzu.field("current", "Current password").password(), kakuzu.field("next", "New password").new_password().help("12 characters or more.")], "Change password")}
         """)
@@ -132,6 +140,47 @@ fn account(move r: kakuzu.Request) -> kakuzu.Response {
 
 fn change_password(move r: kakuzu.Request) -> kakuzu.Response {
     kakuzu.change_password(r.form("current"), r.form("next"), "/account")
+}
+
+/// Opened from a letter it has a link to use. Opened without one it offers to send a letter.
+fn confirm_page(move r: kakuzu.Request) -> kakuzu.Response {
+    // A dead link is no use a second time, so offer a new one.
+    let link = if r.problem() == .Some(kakuzu.Problem.Link) { "" } else { r.search("link") }
+    let form = if link.is_empty() {
+        kakuzu.view"""
+            <p>We send a link to your address. Open it in this browser. It works for 30 minutes.</p>
+            ${kakuzu.form(r, "/confirm", [], "Send the link")}
+            """
+    } else {
+        kakuzu.view"""
+            ${kakuzu.form(r, "/confirm?link=$link", [], "Yes, this address is mine")}
+            <p><a href="/confirm">Send a new link</a></p>
+            """
+    }
+    layout("Confirm your address", r, kakuzu.view"""
+        <h1>Confirm your address</h1>
+        ${kakuzu.notice(r)}
+        ${problem(r)}
+        $form
+        """)
+}
+
+fn confirm(move r: kakuzu.Request) -> kakuzu.Response {
+    if r.search("link").is_empty() { return kakuzu.send_confirm("/confirm", "/confirm").saying("The link is on its way.") }
+    kakuzu.confirm_email(r, "/account").saying("Your address is confirmed.")
+}
+
+fn email_page(move r: kakuzu.Request) -> kakuzu.Response {
+    layout("Change your address", r, kakuzu.view"""
+        <h1>Change your address</h1>
+        <p>We send a link to the new address. The old one stays until you open it.</p>
+        ${problem(r)}
+        ${kakuzu.form(r, "/account/email", [kakuzu.field("email", "New email").email().required(), kakuzu.field("password", "Password").password()], "Send the link")}
+        """)
+}
+
+fn change_email(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.change_email(r.form("email"), r.form("password"), "/confirm", "/account").saying("Open the link we sent to the new address.")
 }
 
 fn lost(move r: kakuzu.Request) -> kakuzu.Response {

@@ -149,7 +149,7 @@ fn App.faults(a: App, path: str, page: str) -> Vec<str> {
 /// Pages with `{parameters}` need real data, so check those in a test with `check_page`.
 pub fn App.check(a: App) -> Vec<Fault> {
     let out: Vec<Fault> = []
-    let someone = User { id: 0, email: "check@example.com" }
+    let someone = User { id: 0, email: "check@example.com", confirmed: true }
     for r in a.routes {
         if r.method != .Get || r.pattern.contains("{") { continue }
         for user in [Option<User>.None, .Some(someone.clone())] {
@@ -163,7 +163,7 @@ pub fn App.check(a: App) -> Vec<Fault> {
 /// What is wrong with one answer, such as a page with parameters.
 pub fn App.check_page(a: App, path: str, answer: Response) -> Vec<Fault> {
     let out: Vec<Fault> = []
-    a.note(path, answer, .Some(User { id: 1, email: "check@example.com" }), mut out)
+    a.note(path, answer, .Some(User { id: 1, email: "check@example.com", confirmed: true }), mut out)
     out
 }
 
