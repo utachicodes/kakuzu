@@ -173,7 +173,6 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <div>
         <h3>Not built yet</h3>
         <ul class="todo">
-        <li>Interactive islands compiled to WebAssembly</li>
         <li>The same interface in a native window</li>
         <li>Our own post-quantum TLS, after an audit</li>
         </ul>
@@ -184,6 +183,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <ul class="plain">
         <li>You need it to work the same way next month.</li>
         <li>You are building Figma. Some apps really do need JavaScript. Your blog is not one of them.</li>
+        <li>One page needs a drawing tool or a game. Browsers cannot start WebAssembly without a script either, so we will not add it.</li>
         <li>You want an ecosystem. Ours is this page.</li>
         </ul>
         </div>
