@@ -350,7 +350,7 @@ priv fn listen(port: u16, largest: u64, patience_ms: u64) needs { http.Exchange,
     }
 }
 
-/// The server's loop. `http.serve_exchange` would do, but Blood 0.0.25 cannot compile its io_uring half.
+/// The server's loop. Blood has one ready-made, `http.serve_exchange`, but 0.0.25 could not compile it for Linux.
 /// It wakes for every request, and four times a second so open pages get their heartbeat.
 priv fn serve_on(port: u16, largest: u64, patience_ms: u64) needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
     let router = http.compile_exchange()?

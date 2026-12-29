@@ -16,8 +16,8 @@ main() {
   command -v git >/dev/null || stop "git is missing"
   PATH="$HOME/.blood/bin:$PATH"
   command -v blood >/dev/null || stop "Blood is missing. Install it, then run this again:
-  curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.25"
-  case $(blood --version) in "blood 0.0.25 "*) ;; *) echo "kakuzu: made for Blood 0.0.25, you have $(blood --version | cut -d' ' -f2). It may not build." >&2 ;; esac
+  curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.26"
+  case $(blood --version) in "blood 0.0.26 "*) ;; *) echo "kakuzu: made for Blood 0.0.26, you have $(blood --version | cut -d' ' -f2). It may not build." >&2 ;; esac
 
   tmp=$(mktemp -d)
   trap 'rm -rf "$tmp"' EXIT
@@ -37,7 +37,7 @@ Package {
     version: "0.0.1"
     entry: "$space.main"
     src: "src"
-    toolchain: "0.0.25"
+    toolchain: "0.0.26"
     deps: [
         Dep {
             name: "kakuzu"

@@ -38,4 +38,4 @@ blood check
 
 ## Notes
 
-Blood 0.0.25 is pre-alpha. Crypto/TLS packages are unaudited. Do not claim production TLS.
+Blood 0.0.26 is pre-alpha. Crypto/TLS packages are unaudited. Do not claim production TLS.

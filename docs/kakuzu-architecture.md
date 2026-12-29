@@ -175,7 +175,7 @@ Exit criteria: published benchmark report; PQ-hybrid TLS prototype negotiates in
 - **No custom crypto.** No hand-rolled TLS, KEM, signatures, ciphers, RNG, or parsers for security protocols. Ever.
 - **Audited FFI only for TLS/crypto.** Bind to an audited, actively maintained C stack through a small Blood FFI surface. Pin version and checksum; generate SBOM. Kakuzu exposes a narrow safe API; app code never touches raw unsafe crypto primitives.
 - **PQ target (prototype, then audited).** TLS 1.3, hybrid key agreement `X25519MLKEM768` by default (classical + PQ, HNDL mitigation), classical fallback only as explicit opt-in, no silent downgrade. PQ signatures/certs are a later migration when ecosystem support is stable. QUIC/HTTP3 follows the same policy when added.
-- **Alpha honesty.** Blood 0.0.25 is pre-alpha and its built-in crypto/TLS is early/unaudited (per `docs/blood-security-pq.md`). Until a Kakuzu PQ TLS stack is wired, tested, interop-verified, and externally audited, production deployment is "behind a reverse proxy configured for TLS 1.3 + PQ hybrid". No "secure/perfect/production-ready PQ" claims before that.
+- **Alpha honesty.** Blood 0.0.26 is pre-alpha and its built-in crypto/TLS is early/unaudited (per `docs/blood-security-pq.md`). Until a Kakuzu PQ TLS stack is wired, tested, interop-verified, and externally audited, production deployment is "behind a reverse proxy configured for TLS 1.3 + PQ hybrid". No "secure/perfect/production-ready PQ" claims before that.
 - **Secure defaults in the app layer:** strict body/header/connection limits, timeouts, structured errors without secret/stack leakage, `nosniff`/referrer/frame/permissions header helpers, HSTS configurable (off for localhost dev), cookies `Secure`/`HttpOnly`/`SameSite=Lax` by default, CSRF for cookie-auth forms, constant-time comparisons for tokens.
 - **Verification before claims:** unit/integration tests for handshake policy, downgrade refusal, cert validation, limits, and headers; fuzzing for HTTP/header/multipart/WS parsers; interop matrix; load/slowloris tests; third-party audit before production TLS claims.
 
@@ -212,7 +212,7 @@ Anything less (tweet, private prototype, "coming soon") is signal, not the miles
 
 ## Key risks / open decisions
 
-- **Blood maturity (0.0.25, pre-alpha).** Toolchain stability, stdlib gaps, FFI ergonomics, and perf will constrain pace. Mitigation: keep the managed-toolchain pin, isolate FFI, port the smallest vertical slice first.
+- **Blood maturity (0.0.26, pre-alpha).** Toolchain stability, stdlib gaps, FFI ergonomics, and perf will constrain pace. Mitigation: keep the managed-toolchain pin, isolate FFI, port the smallest vertical slice first.
 - **"Only install Kakuzu" vs toolchain reality.** Bundling/managing Blood means Kakuzu owns toolchain distribution, version pinning, checksums, and platform support. This is product work, not incidental.
 - **Islands authoring.** Blood-to-WASM/JS is attractive but must clear bundle/dev-loop/portability budgets. The JS-runtime fallback (proven small) stays until measured otherwise.
 - **Native/canvas scope creep.** 3D/audio/native are differentiators but can starve the web core. They remain P1/post-core and ship as islands/hosts, not core rewrites.
