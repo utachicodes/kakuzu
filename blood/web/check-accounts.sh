@@ -134,8 +134,35 @@ seq 80 | xargs -P 8 -I{} curl -sN --max-time 1 -o /dev/null -w '%{http_code}\n' 
 is "too many tries are stopped" "$(sort -u "$tmp/codes" | tr '\n' ' ')" "422 429 "
 is "and told how long to wait" "$(for _ in 1 2 3 4 5 6; do WAIT=0.2 post /notes "$three" -d title= > /dev/null; ! grep -q " 429" "$tmp/h" || break; done; grep -cE '^[Rr]etry-[Aa]fter: [1-9]' "$tmp/h")" 1
 is "reading still works" "$(get /notes/list "$three")" 200
+# Forgotten passwords. Letters are printed in the log, so the links are there.
+link() { sleep 0.6; sed -n 's|^  http://localhost:8798/reset?link=||p' "$tmp/log" | tail -1; }
+letters() { sleep 0.6; grep -c '^  To: ' "$tmp/log" || true; }
+post /signup '' $(form flo@example.com correct-horse-battery) > /dev/null; flo=$(cat "$tmp/cookie")
+is "asking for a new password" "$(post /forgot '' -H 'Host: evil.example' --data-urlencode email=flo@example.com)" "303 /login"
+first=$(link)
+is "the letter ignores a made-up host" "$(grep -c evil "$tmp/log" || true) ${#first}" "0 43"
+said=$(grep -i '^set-cookie' "$tmp/h")
+is "a stranger's address gets the same answer" "$(post /forgot '' --data-urlencode email=nobody@example.com) $([ "$(grep -i '^set-cookie' "$tmp/h")" = "$said" ] && echo same)" "303 /login same"
+is "and no letter" "$(letters)" 1
+is "opening the link shows a form" "$(get "/reset?link=$first" '')" 200
+is "and changes nothing" "$(get /account "$flo")" 200
+is "a short password keeps the link" "$(post "/reset?link=$first" '' -d next=short)" "303 /reset?link=$first&problem=short"
+is "a made-up link" "$(post /reset?link=AAAA '' -d next=brand-new-battery)" "303 /reset?link=AAAA&problem=link"
+is "no link at all" "$(post /reset '' -d next=brand-new-battery)" "303 /reset?problem=link"
+is "a link from another site" "$(SITE=cross-site post "/reset?link=$first" '' -d next=brand-new-battery)" "403 "
+is "the link sets a new password" "$(post "/reset?link=$first" '' -d next=brand-new-battery)" "303 /login"
+is "nobody is signed in by it" "$(grep -c '__Host-session=[^;]' "$tmp/h" || true)" 0
+is "every device is signed out" "$(get /account "$flo")" 303
+is "the link works once" "$(post "/reset?link=$first" '' -d next=another-new-battery)" "303 /reset?link=$first&problem=link"
+is "the old password is gone" "$(post /login '' $(form flo@example.com correct-horse-battery))" "303 /login?problem=wrong"
+is "the new one works" "$(post /login '' $(form flo@example.com brand-new-battery))" "303 /account"
+for _ in 1 2 3 4 5; do post /forgot '' --data-urlencode email=flo@example.com > /dev/null; done
+is "three letters an hour, no more" "$(letters)" 3
+second=$(link)
 kill "$pid"; wait "$pid" 2>/dev/null || true
 start
+python3 -I -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); d.execute('update kakuzu_links set expires = unixepoch() - 1'); d.commit()" "$tmp/app.db"
+is "an old link" "$(post "/reset?link=$second" '' -d next=another-new-battery)" "303 /reset?link=$second&problem=link"
 is "session survives a restart" "$(get /account "$three")" 200
 get /notes/list "$three" > /dev/null
 is "and so does the note" "$(grep -c "drop table notes; --</h2>" "$tmp/body")" 1

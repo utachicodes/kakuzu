@@ -53,21 +53,29 @@ app.post("/login", sign_in)
 provide { kakuzu.Host } { build().run_with_database("app.db")? }
 ```
 
-Handlers say what should happen: `sign_up`, `sign_in`, `change_password` or `sign_out`.
+Handlers say what should happen: `sign_up`, `sign_in`, `change_password`, `send_reset`, `reset_password` or `sign_out`.
 The server does it and goes to the path you gave. A refused form goes back to its own path,
 where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has every page.
 
 - Passwords: at least 12 characters, hashed with Argon2id (19 MiB, 2 passes). `Policy` changes the limits.
 - Sessions: 256 random bits in a `__Host-` cookie, 30 days. The database keeps only a SHA-256 of it.
 - Changing the password signs out every other device.
+- A forgotten password: `kakuzu.send_reset(email, "/reset", "/login")` mails a link to your `/reset` page, and
+  `kakuzu.reset_password(r, r.form("next"), "/login")` uses it. The link works once, for 30 minutes. Opening it changes
+  nothing, because mail scanners open links too. A reset signs out every device and signs nobody in.
+- Asking for a reset gives the same answer whether or not the address has an account. Over 300 requests we could not tell
+  them apart by time either. One address gets three letters an hour. More are dropped without a word.
+- Links start with `SITE_URL`, never with the host a request claims. See [Mail](#mail).
+- The accounts tables keep only a hash of a link. The letter itself is in the outbox until it is sent, and SQLite can leave
+  its bytes in the file for a while after. Someone who copies the file within those 30 minutes could use the link.
 - Ten wrong passwords for one email in 15 minutes block that email until the window passes.
   Someone who knows an email can therefore lock it out for a while.
 - Sign-up tells people when an email is taken, so it reveals who has an account.
 - The server is one thread. Everyone waits while one password is hashed.
 - Safari refuses the session cookie on `http://localhost`. Use Chrome or Firefox there.
 
-Kakuzu does not check that an email belongs to the person, and has no password reset, two-factor
-sign-in or sign-in with other services. Nobody outside the project has audited any of this.
+Kakuzu does not check that an email belongs to the person, and has no two-factor sign-in or sign-in with
+other services. Nobody outside the project has audited any of this.
 
 ## Your own data
 
@@ -156,7 +164,7 @@ kakuzu.write([kakuzu.sql"insert into invites (email) values ($email)"], "/team")
 ```
 
 ```sh
-SMTP_URL='smtps://user:password@smtp.example.com' MAIL_FROM='My app <hello@example.com>' ./app
+SMTP_URL='smtps://user:password@smtp.example.com' MAIL_FROM='My app <hello@example.com>' SITE_URL='https://example.com' ./app
 ```
 
 - The letter is saved in the same step as the change. If one fails, neither happens.

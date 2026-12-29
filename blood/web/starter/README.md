@@ -15,7 +15,7 @@ blood run -- check    # also tries every query a page runs
 To ship it, run `blood build -o ./starter-app --release`. Copy the program and `public/` to the
 server, start it there with `PORT` set, and put a proxy that does HTTPS, such as Caddy, in front.
 
-Letters are printed in the terminal until you set `SMTP_URL='smtps://user:password@smtp.example.com'`
-and `MAIL_FROM='My app <hello@example.com>'`.
+Letters are printed in the terminal until you set `SMTP_URL='smtps://user:password@smtp.example.com'`,
+`MAIL_FROM='My app <hello@example.com>'` and `SITE_URL='https://example.com'`.
 
 Kakuzu is early pre-alpha and nobody has audited it. Do not trust it with anything you cannot lose.

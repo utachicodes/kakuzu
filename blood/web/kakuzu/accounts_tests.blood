@@ -65,6 +65,60 @@ test "the database never holds a token or a password" {
     }
 }
 
+/// The link in the newest letter, or nothing.
+priv fn mailed(mut d: bsqlite.Database) -> str needs { std.sys.Fs } fails { bsqlite.Error } {
+    let words = text_cell(d.query("select body from kakuzu_mail order by id desc limit 1")?, 0)
+    let parts = words.split("/reset?link=")
+    if parts.len() == 2 { parts[1].split("\n")[0].clone() } else { "" }
+}
+
+priv fn letter_count(mut d: bsqlite.Database) -> i64 needs { std.sys.Fs } fails { bsqlite.Error } { int_cell(d.query("select count(*) from kakuzu_mail")?, 0) }
+
+test "a forgotten password" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        let ask = Task.SendReset { email: "Di@example.com", page: "/reset", subject: "Reset", words: "Here: LINK\nBye" }
+        let session = token_of(settle_task(mut d, QUICK, .SignUp { email: "di@example.com", password: "correct horse battery" }, .None, "", 1000)?)
+        assert settle_task(mut d, QUICK, ask, .None, "", 1000, "https://example.com")? == .Sent
+        let link = mailed(mut d)?
+        assert link.len() == 43 && text_cell(d.query("select body from kakuzu_mail")?, 0) == "Here: https://example.com/reset?link=$link\nBye"
+        assert d.query_params("select 1 from kakuzu_links where link = ?1", [sql(link)])?.is_empty()
+
+        // A stranger gets the same answer and no letter.
+        assert settle_task(mut d, QUICK, .SendReset { email: "nobody@example.com", page: "/reset", subject: "x", words: "LINK" }, .None, "", 1000)? == .Sent
+        assert letter_count(mut d)? == 1
+
+        assert settle_task(mut d, QUICK, .ResetPassword { link: "made-up", next: "a much newer password" }, .None, "", 1001)? == .Refused(.Link)
+        assert settle_task(mut d, QUICK, .ResetPassword { link: "", next: "a much newer password" }, .None, "", 1001)? == .Refused(.Link)
+        assert settle_task(mut d, QUICK, .ResetPassword { link: link.clone(), next: "a much newer password" }, .None, "", 2801)? == .Refused(.Link)
+        assert settle_task(mut d, QUICK, .ResetPassword { link: link.clone(), next: "short" }, .None, "", 1001)? == .Refused(.Short)
+        // Someone guessing had locked the account. The reset opens it again.
+        for _i in 0..3 { let _ = settle_task(mut d, QUICK, .SignIn { email: "di@example.com", password: "nope" }, .None, "", 1001)? }
+        let _ = settle_task(mut d, QUICK, ask, .None, "", 1001)?
+        let second = mailed(mut d)?
+        assert settle_task(mut d, QUICK, .ResetPassword { link: link.clone(), next: "a much newer password" }, .None, "", 1002)? == .SignedOut
+        assert find_session(mut d, session, 1003)? == .None
+        for used in [link, second] { assert settle_task(mut d, QUICK, .ResetPassword { link: used.clone(), next: "a third long password" }, .None, "", 1003)? == .Refused(.Link) }
+        assert !token_of(settle_task(mut d, QUICK, .SignIn { email: "di@example.com", password: "a much newer password" }, .None, "", 1004)?).is_empty()
+    }
+}
+
+test "nobody can fill a mailbox with resets" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        let ask = Task.SendReset { email: "ed@example.com", page: "/reset", subject: "x", words: "LINK" }
+        let _ = settle_task(mut d, QUICK, .SignUp { email: "ed@example.com", password: "correct horse battery" }, .None, "", 1000)?
+        for _i in 0..9 { assert settle_task(mut d, QUICK, ask, .None, "", 1000)? == .Sent }
+        assert letter_count(mut d)? == 3
+        assert settle_task(mut d, QUICK, ask, .None, "", 4601)? == .Sent
+        assert letter_count(mut d)? == 4
+    }
+}
+
 test "emails and passwords that cannot be right" {
     for bad in ["", "ada", "@x", "ada@", "a@b@c", "a b@c.d", "a@b\r\nSet-Cookie: x"] { assert clean_email(bad) == .None }
     assert password_problem("elevenchars") == .Some(.Short)

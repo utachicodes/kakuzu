@@ -78,14 +78,44 @@ fn sign_up(move r: kakuzu.Request) -> kakuzu.Response {
 fn sign_in_page(move r: kakuzu.Request) -> kakuzu.Response {
     layout("Sign in", r, kakuzu.view"""
         <h1>Sign in</h1>
+        ${kakuzu.notice(r)}
         ${problem(r)}
         ${kakuzu.form(r, "/login", [kakuzu.field("email", "Email").email().required(), kakuzu.field("password", "Password").password()], "Sign in")}
+        <p><a href="/forgot">Forgot your password?</a></p>
         <p>New here? <a href="/signup">Create an account</a>.</p>
         """)
 }
 
 fn sign_in(move r: kakuzu.Request) -> kakuzu.Response {
     kakuzu.sign_in(r.form("email"), r.form("password"), "/account")
+}
+
+fn forgot_page(move r: kakuzu.Request) -> kakuzu.Response {
+    layout("Forgot your password?", r, kakuzu.view"""
+        <h1>Forgot your password?</h1>
+        <p>We send a link to choose a new one.</p>
+        ${problem(r)}
+        ${kakuzu.form(r, "/forgot", [kakuzu.field("email", "Email").email().required()], "Send the link")}
+        """)
+}
+
+/// The next page says the same thing whether or not the address has an account.
+fn forgot(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.send_reset(r.form("email"), "/reset", "/login").saying("If that address has an account, a link is on its way. It works for 30 minutes.")
+}
+
+/// Opened from the letter. Looking at it changes nothing: mail scanners open links too.
+fn reset_page(move r: kakuzu.Request) -> kakuzu.Response {
+    layout("Choose a new password", r, kakuzu.view"""
+        <h1>Choose a new password</h1>
+        ${problem(r)}
+        ${kakuzu.form(r, "/reset?link=${r.search("link")}", [kakuzu.field("next", "New password").new_password().help("12 characters or more.")], "Save password")}
+        <p>This signs you out everywhere. <a href="/forgot">Ask for a new link</a>.</p>
+        """)
+}
+
+fn reset(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.reset_password(r, r.form("next"), "/login").saying("Password saved. Sign in with it.")
 }
 
 fn sign_out(move _r: kakuzu.Request) -> kakuzu.Response { kakuzu.sign_out("/") }

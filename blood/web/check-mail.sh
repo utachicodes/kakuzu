@@ -39,6 +39,7 @@ post() { curl -s --max-time 10 -o /dev/null -w '%{http_code}' -H "Cookie: __Host
 note() { post --data-urlencode "title=$1" --data-urlencode "body=$2" $base/notes; }
 wait_for() { for _ in $(seq "${3:-40}"); do grep -qF -- "$2" "$1" 2>/dev/null && return; sleep 0.1; done; echo "FAIL '$2' never came in:"; cat "$1"; bad=1; }
 FROM="MAIL_FROM=Notes <notes@example.com>"
+export SITE_URL=https://notes.example.com
 
 app
 who=
@@ -88,6 +89,13 @@ sqlite3 "$tmp/app.db" "update kakuzu_mail set due = 0" 2>/dev/null || python3 -I
 app SMTP_URL=smtp://localhost:8796 "$FROM"
 wait_for "$tmp/mail/log" letter
 is "the letter survives a killed app" "$(ls "$tmp/mail" | grep -c eml)" 1
+stop
+
+server plain
+app SMTP_URL=smtp://localhost:8796 "$FROM"
+post --data-urlencode email=ada@example.com $base/forgot >/dev/null
+wait_for "$tmp/mail/log" letter
+has "a reset link starts with the site's address" "$tmp/mail/0.eml" "https://notes.example.com/reset?link=3D"
 stop
 
 server refuse
@@ -153,4 +161,5 @@ stop
 
 is "a setting that cannot work stops the app" "$(cd "$tmp"; PORT=8797 SMTP_URL=smtps://ada:secret%zz@x.y MAIL_FROM=a@b.c "$STARTER_BIN" 2>&1 | grep -c 'a % that means nothing')" 1
 is "without showing the password" "$(cd "$tmp"; PORT=8797 SMTP_URL=smtps://ada:secret%zz@x.y MAIL_FROM=a@b.c "$STARTER_BIN" 2>&1 | grep -c secret)" 0
+is "sending without the site's address stops the app" "$(cd "$tmp"; SITE_URL='' PORT=8797 SMTP_URL=smtps://x.y MAIL_FROM=a@b.c "$STARTER_BIN" 2>&1 | grep -c 'set SITE_URL too')" 1
 exit $bad
