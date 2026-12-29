@@ -134,6 +134,11 @@ fn end_answer(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, meta:
     if outcome is .Some(done) {
         match done {
             .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Store.session_secs()); changed = true; let _ = post_letters(r); Store.ring() }
+            .NeedsCode { token: half } => {
+                if app.code_page.is_empty() { r = text("500 name the page that asks for the code with app.code_page\n").with_status(500) }
+                else { cookie = session_cookie(half, HALF_SECS); r = redirect(app.code_page) }
+            }
+            .StartOver => { cookie = session_cookie("", 0); r = redirect(app.sign_in_page) }
             .SignedOut => { cookie = session_cookie("", 0); changed = true; let _ = post_letters(r) }
             .Changed => { changed = true; let _ = post_letters(r); Store.ring() }
             .Sent => { Store.ring(); let _ = post_letters(r) }
@@ -143,6 +148,8 @@ fn end_answer(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, meta:
                 let keep = ""
                 if !link.is_empty() { std.url.push_query(mut keep, "link", link); keep.push("&") }
                 r = redirect("$path?${keep}problem=${p.code()}")
+                // Too many wrong codes send a letter.
+                if p == .Wait { Store.ring() }
             }
             .Failed => { r = text("500 this needs a database. Start the app with run_with_database\n").with_status(500) }
         }

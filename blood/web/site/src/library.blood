@@ -54,6 +54,8 @@ pub fn library(move _r: kakuzu.Request) -> kakuzu.Response {
         entry("Words and numbers", "Small jobs that usually arrive as four packages.",
             "kakuzu.slug(\"Crème brûlée, again!\")\nkakuzu.count(1, \"note\")\nkakuzu.count(1200, \"child\", \"children\")\nkakuzu.shorten(\"We do not hydrate here\", 15)",
             lines([kakuzu.slug("Crème brûlée, again!"), kakuzu.count(1, "note"), kakuzu.count(1200, "child", "children"), kakuzu.shorten("We do not hydrate here", 15)])),
+        entry("QR codes", "For a ticket, a menu or a phone's authenticator app. It is drawn in the page, so no other site hears about it.",
+            "kakuzu.qr(\"https://kakuzu.utachi.website\", \"QR code for this site\")", kakuzu.qr("https://kakuzu.utachi.website", "QR code for this site")),
         entry("Long lists", "The links keep the search someone typed. A silly page number is page 1.",
             "let p = r.paging(20)\n\nkakuzu.sql\"select title from notes\n    limit $${p.size} offset $${p.skip()}\"\n\np.links(total)", asked.paging(20).links(60)),
         entry("“Saved.”", "Say something on the next page, once. If the change fails, nothing is said.",

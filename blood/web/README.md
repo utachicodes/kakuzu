@@ -84,7 +84,33 @@ where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has e
 - At most 256 passwords wait at once. After that people are asked to try again.
 - Safari refuses the session cookie on `http://localhost`. Use Chrome or Firefox there.
 
-Kakuzu has no two-factor sign-in and no sign-in with other services. Nobody outside the project has audited any of this.
+Kakuzu has no sign-in with other services. Nobody outside the project has audited any of this.
+
+### A second step
+
+People can protect their account with a code from an authenticator app. The starter has the pages.
+
+```blood
+app.code_page("/code")                                              // whoever gives the right password goes here
+
+kakuzu.start_second_step(r.form("password"), "/account/second-step")   // makes a key
+kakuzu.second_step_setup(r, "My app")                                  // shows it: QR code, text, ten recovery codes
+kakuzu.confirm_second_step(r.form("code"), "/account/second-step")     // turns it on
+kakuzu.enter_code(r.form("code"), "/account")                          // finishes signing in
+kakuzu.stop_second_step(r.form("password"), "/account/second-step")
+```
+
+- `r.setting_up()` says when to show the key, and `r.user` has `second_step`. `field("code", "Code").code()` is the field.
+- Before the code is right nobody is signed in. They have ten minutes, and then start over.
+- A code works once, and for about a minute and a half. Each recovery code works once too.
+- After ten wrong codes in 15 minutes, or 30 in a day, even a right code has to wait. The owner gets a letter, because only
+  someone with the password gets that far.
+- Turning it on signs out every other device. A password reset does not turn it off.
+- The key is in the database as it is, because the server needs it to check codes. Someone who copies the file has it.
+- For a person who lost the phone and the recovery codes:
+  `update kakuzu_users set second_on = 0, second_key = '', second_last = 0, second_used = 0 where email = '…'`.
+  Make sure first that it is really them.
+- A code can be stolen by a fake copy of your site. Passkeys cannot, but browsers offer them only to JavaScript.
 
 ## Your own data
 
@@ -173,7 +199,7 @@ kakuzu.picture(found.bytes(0, "photo"))                      // the answer of a 
   public path anyone can send one. See [Limits](#limits).
 - After a refused form people must choose the file again. Browsers do not send it back.
 - Put the owner in the query of the route that shows a picture, like any other private row.
-- Pictures are not resized. Nothing scans files for viruses. Every view reads the database again.
+- Nothing scans files for viruses. Every view reads the database again.
 
 ## Mail
 
@@ -294,6 +320,7 @@ https://kakuzu.utachi.website/library shows each of these with its result.
 | `r.when(at)` | `<time>` that reads "5 minutes ago". `r.ago`, `r.date` and `r.date_and_time` give the words alone |
 | `kakuzu.slug(title)` | `creme-brulee-again` |
 | `r.count(n, "note")`, `r.thousands(n)`, `kakuzu.shorten(text, 80)` | `3 notes`, `1,234,567`, text cut between words |
+| `kakuzu.qr(text, "What it is for")` | A QR code drawn in the page, up to 2,331 bytes of text |
 | `let p = r.paging(20)` | `p.size` and `p.skip()` for the query, `p.links(total)` for the page |
 | `.saying("Note saved.")` | A sentence the next page shows once, with `kakuzu.notice(r)` |
 | `kakuzu.csv(found, "notes.csv")` | A spreadsheet to download. `download` sends any other file |

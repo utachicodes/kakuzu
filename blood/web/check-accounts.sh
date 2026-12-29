@@ -228,6 +228,33 @@ is "database is private to its owner" "$(ls -l "$tmp"/app.db* | cut -c1-10 | sor
 is "check runs the queries" "$(cd "$tmp" && "$STARTER_BIN" check 2>&1)" "Every page is fine."
 is "export refuses pages with data" "$(cd "$tmp" && "$STARTER_BIN" export out 2>&1 | grep -c 'cannot become a file')" 1
 is "nothing logged" "$(grep -vc 'http://localhost' "$tmp/log" || true)" 0
+# A second step at sign-in. code KEY OFFSET -> the six digits, that many turns from now.
+code() { python3 -I -c "import base64,hashlib,hmac,struct,sys,time; k=base64.b32decode(sys.argv[1]); m=hmac.new(k,struct.pack('>Q',int(time.time())//30+int(sys.argv[2])),hashlib.sha1).digest(); o=m[19]&15; print('%06d'%((struct.unpack('>I',m[o:o+4])[0]&0x7fffffff)%1000000))" "$1" "$2"; }
+post /signup '' $(form ida@example.com correct-horse-battery) > /dev/null; ida=$(cat "$tmp/cookie")
+is "a second step needs the password" "$(post /account/second-step "$ida" -d password=wrong-horse-battery)" "303 /account/second-step?problem=wrong"
+is "a key for the phone" "$(post /account/second-step "$ida" -d password=correct-horse-battery)" "303 /account/second-step"
+get /account/second-step "$ida" > /dev/null
+key=$(sed -n 's/.*into it: <code>\([A-Z2-7 ]*\)<.*/\1/p' "$tmp/body" | tr -d ' '); spare=$(grep -o '<code>[a-z2-7]\{5\}-[a-z2-7]\{5\}' "$tmp/body" | sed -n '3s/<code>//p')
+is "with a picture to scan" "${#key} $(grep -c '<svg class="qr"' "$tmp/body")" "32 1"
+is "a wrong code turns nothing on" "$(post /account/second-step/confirm "$ida" -d code=x)" "303 /account/second-step/confirm?problem=code"
+is "and shows the key again" "$(get "/account/second-step/confirm?problem=code" "$ida") $(grep -c 'role="alert"' "$tmp/body") $(grep -c '<svg class="qr"' "$tmp/body")" "200 1 1"
+is "a right one does" "$(post /account/second-step/confirm "$ida" -d code=$(code $key 0))" "303 /account/second-step"
+is "the key is not shown again" "$(get /account/second-step "$ida" > /dev/null; grep -cE "qr|$spare" "$tmp/body" || true)" 0
+is "the password is no longer enough" "$(post /login '' $(form ida@example.com correct-horse-battery))" "303 /code"
+half=$(cat "$tmp/cookie")
+is "and opens nothing" "$(get /account "$half") $(get /notes "$half") $(post /account/second-step/stop "$half" -d password=correct-horse-battery)" "303 303 303 /login"
+is "a used code is refused" "$(post /code "$half" -d code=$(code $key -1))" "303 /code?problem=code"
+is "a code from another site is refused" "$(SITE=cross-site post /code "$half" -d code=$(code $key 1))" "403 "
+is "the next code signs in" "$(post /code "$half" -d code=$(code $key 1))" "303 /account"
+is "with a new session" "$([ "$(cat "$tmp/cookie")" != "$half" ] && get /account "$(cat "$tmp/cookie")") $(get /account "$half")" "200 303"
+post /login '' $(form ida@example.com correct-horse-battery) > /dev/null; half=$(cat "$tmp/cookie")
+is "a recovery code signs in" "$(post /code "$half" -d code=$spare)" "303 /account"
+post /login '' $(form ida@example.com correct-horse-battery) > /dev/null; half=$(cat "$tmp/cookie")
+is "once" "$(post /code "$half" -d code=$spare)" "303 /code?problem=code"
+is "without the password there is no code to give" "$(post /code '' -d code=$(code $key 1))" "303 /login"
+for _ in $(seq 40); do echo x; done | xargs -P 8 -I{} curl -s -o /dev/null -w '%{redirect_url}\n' -H "Cookie: __Host-session=$half" -H 'Sec-Fetch-Site: same-origin' -d code=000000 $base/code | sed 's/.*=//' | sort | uniq -c | tr -s ' ' > "$tmp/codes"
+is "forty guesses at once give ten" "$(tr -d '\n' < "$tmp/codes")" " 7 code 33 wait"
+is "and one letter to the owner" "$(sleep 0.6; grep -c 'Subject: Someone knows' "$tmp/log")" 1
 # Sign-ins at the same moment. Pages may not wait for them, and guesses may not slip through together.
 for n in $(seq 8); do post /signup '' $(form "crowd$n@example.com" correct-horse-battery) > /dev/null; done
 mkdir "$tmp/in"

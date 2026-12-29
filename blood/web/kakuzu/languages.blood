@@ -60,6 +60,7 @@ fn load_zone(mut a: App) needs { std.sys.Fs, std.sys.Env } fails { Stopped } {
     Lost, StoppedUpdating, Gone, Unready
     Refused(Problem)
     ConfirmSubject, ConfirmNewSubject, ConfirmWords, ResetSubject, ResetWords, MovedSubject, MovedWords(str)
+    ScanThis, QrLabel, OrType, KeepThese, GuessedSubject, GuessedWords
     NotFound, NotAllowed, Broken, Already, Elsewhere, TooBig(u64), TooManyTries(i64), Busy, ManyFiles, NoFiles, Damaged
 }
 
@@ -110,6 +111,7 @@ priv fn english(what: Say) -> str {
             .Wait => "Too many attempts. Wait 15 minutes."
             .Link => "That link was used already, or it is too old. Ask for a new one."
             .Account => "Sign in to the account this link belongs to, then open it again."
+            .Code => "That code is not right, or it was used already. Try the next one."
         }
         .ConfirmSubject => "Confirm your address"
         .ConfirmNewSubject => "Confirm your new address"
@@ -118,6 +120,12 @@ priv fn english(what: Say) -> str {
         .ResetWords => "Someone asked to reset the password of this account. If it was you, choose a new one here:\n\nLINK\n\nThe link works once, for 30 minutes. If it was not you, do nothing. Your password stays the same."
         .MovedSubject => "Your address was changed"
         .MovedWords(address) => "Your account now uses $address. Letters no longer come here.\n\nIf you did not do this, someone knows your password. Tell us right away."
+        .ScanThis => "Scan this with an authenticator app on your phone."
+        .QrLabel => "QR code with your key"
+        .OrType => "Or type this key into it:"
+        .KeepThese => "Keep these recovery codes somewhere safe. Each one works once, for when you lose your phone. They are not shown again."
+        .GuessedSubject => "Someone knows your password"
+        .GuessedWords => "Someone signed in to your account with the right password and then typed several wrong codes. They did not get in.\n\nIf it was not you, change your password now."
         .NotFound => "404 not found\n"
         .NotAllowed => "405 method not allowed\n"
         .Broken => "500 something went wrong on our side\n"
@@ -178,6 +186,7 @@ priv fn french(what: Say) -> str {
             .Wait => "Trop d’essais. Attendez 15 minutes."
             .Link => "Ce lien a déjà servi, ou il est trop ancien. Demandez-en un nouveau."
             .Account => "Connectez-vous au compte lié à ce lien, puis ouvrez-le à nouveau."
+            .Code => "Ce code n’est pas le bon, ou il a déjà servi. Essayez le suivant."
         }
         .ConfirmSubject => "Confirmez votre adresse"
         .ConfirmNewSubject => "Confirmez votre nouvelle adresse"
@@ -186,6 +195,12 @@ priv fn french(what: Say) -> str {
         .ResetWords => "Quelqu’un a demandé à changer le mot de passe de ce compte. Si c’était vous, choisissez-en un nouveau ici :\n\nLINK\n\nLe lien marche une seule fois, pendant 30 minutes. Si ce n’était pas vous, ne faites rien. Votre mot de passe reste le même."
         .MovedSubject => "Votre adresse a été changée"
         .MovedWords(address) => "Votre compte utilise maintenant $address. Les lettres n’arrivent plus ici.\n\nSi ce n’était pas vous, quelqu’un connaît votre mot de passe. Prévenez-nous tout de suite."
+        .ScanThis => "Scannez ceci avec une application d’authentification sur votre téléphone."
+        .QrLabel => "Code QR avec votre clé"
+        .OrType => "Ou tapez-y cette clé :"
+        .KeepThese => "Gardez ces codes de secours en lieu sûr. Chacun marche une seule fois, si vous perdez votre téléphone. Ils ne seront plus affichés."
+        .GuessedSubject => "Quelqu’un connaît votre mot de passe"
+        .GuessedWords => "Quelqu’un a donné le bon mot de passe de votre compte, puis plusieurs codes faux. Cette personne n’est pas entrée.\n\nSi ce n’était pas vous, changez votre mot de passe maintenant."
         .NotFound => "404 page introuvable\n"
         .NotAllowed => "405 cette page ne reçoit pas ce genre de demande\n"
         .Broken => "500 quelque chose n’a pas marché de notre côté\n"

@@ -1,7 +1,7 @@
 /// Forms from one definition: the HTML, the browser's own checks, the server's checks and the messages.
 namespace kakuzu
 
-priv enum Kind { Text, Email, Number { low: i64, high: i64 }, Long, Choice(Vec<str>), Tick, Picture, File, Date { first: str, last: str }, Password { fresh: bool } }
+priv enum Kind { Text, Email, Number { low: i64, high: i64 }, Long, Choice(Vec<str>), Tick, Picture, File, Date { first: str, last: str }, Password { fresh: bool }, Code }
 
 /// One field. Start with `field("title", "Title")` and add what is true of it.
 pub struct Field {
@@ -37,6 +37,8 @@ pub fn Field.date(move f: Field, first: str = "", last: str = "") -> Field { Fie
 pub fn Field.password(move f: Field) -> Field { Field { kind: .Password { fresh: false }, most: 1024, needed: true, ..f } }
 /// A password being chosen: 12 characters or more. Password managers offer to make one.
 pub fn Field.new_password(move f: Field) -> Field { Field { kind: .Password { fresh: true }, most: 1024, needed: true, ..f } }
+/// A code from their phone, or a recovery code. The phone can fill it in, and it is never sent back to the page.
+pub fn Field.code(move f: Field) -> Field { Field { kind: .Code, most: 20, needed: true, ..f } }
 /// A checkbox. Read it with `r.ticked(name)`.
 pub fn Field.tick(move f: Field) -> Field { Field { kind: .Tick, ..f } }
 
@@ -219,6 +221,14 @@ priv fn draw(mut b: html.Buffer, l: Language, f: Field, now: str, why: str, focu
         .Picture | .File => {
             attrs.push(("type", "file"))
             if f.kind is .Picture { attrs.push(("accept", "image/png,image/jpeg,image/gif,image/webp")) }
+            b.void_element("input", attrs)
+        }
+        .Code => {
+            attrs.push(("type", "text"))
+            attrs.push(("autocomplete", "one-time-code"))
+            attrs.push(("autocapitalize", "none"))
+            attrs.push(("spellcheck", "false"))
+            attrs.push(("maxlength", "${f.most}"))
             b.void_element("input", attrs)
         }
         .Number { low, high } => {
