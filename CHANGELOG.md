@@ -43,6 +43,8 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   and `MAIL_FROM`. Without them letters are printed.
 - **Change your `main`:** an app with a database now says `provide { kakuzu.Host }`
   instead of `provide { std.sys.Host }`, because it uses a second thread.
+- A forgotten password can be reset by email: `kakuzu.send_reset` and
+  `kakuzu.reset_password`. The starter has both pages. Set `SITE_URL` along with `SMTP_URL`.
 - Date and password fields. The starter's sign-in pages use them.
 - The server runs on `epoll` or `kqueue`, no longer on `io_uring`.
 - The website has a sitemap, canonical addresses and a clearer title for search engines.

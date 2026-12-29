@@ -11,6 +11,8 @@ enum Task {
     SignIn { email: str, password: str }
     ChangePassword { current: str, next: str }
     SignOut
+    SendReset { email: str, page: str, subject: str, words: str }
+    ResetPassword { link: str, next: str }
     Read { queries: Vec<Sql>, next: fn(move Request, move Vec<Rows>) -> Response, asked: Request }
     ReadOne { query: Sql, next: fn(move Request, move Rows) -> Response, asked: Request }
     Write { changes: Vec<Sql>, taken: Option<(fn(move Request) -> Response, Request)> }
@@ -18,10 +20,10 @@ enum Task {
 }
 
 /// Why a form was refused. It travels as a short code, so a link cannot put words on your page.
-@derive(Copy, Eq, Show) pub enum Problem { Email, Short, Long, Taken, Wrong, Wait }
+@derive(Copy, Eq, Show) pub enum Problem { Email, Short, Long, Taken, Wrong, Wait, Link }
 
 pub fn Problem.code(p: Problem) -> str {
-    match p { .Email => "email", .Short => "short", .Long => "long", .Taken => "taken", .Wrong => "wrong", .Wait => "wait" }
+    match p { .Email => "email", .Short => "short", .Long => "long", .Taken => "taken", .Wrong => "wrong", .Wait => "wait", .Link => "link" }
 }
 
 pub fn Problem.message(p: Problem) -> str {
@@ -32,13 +34,14 @@ pub fn Problem.message(p: Problem) -> str {
         .Taken => "That email already has an account."
         .Wrong => "Wrong email or password."
         .Wait => "Too many attempts. Wait 15 minutes."
+        .Link => "That link was used already, or it is too old. Ask for a new one."
     }
 }
 
 /// The problem the last submit ran into, for the page that shows the form again.
 pub fn Request.problem(r: Request) -> Option<Problem> {
     let code = r.search("problem")
-    for p in [Problem.Email, .Short, .Long, .Taken, .Wrong, .Wait] { if p.code() == code { return .Some(p) } }
+    for p in [Problem.Email, .Short, .Long, .Taken, .Wrong, .Wait, .Link] { if p.code() == code { return .Some(p) } }
     .None
 }
 
@@ -56,6 +59,20 @@ pub fn change_password(current: str, next: str, then: str) -> Response {
     Response { tasks: [.ChangePassword { current: current.clone(), next: next.clone() }], ..redirect(then) }
 }
 
+priv const RESET_WORDS: str = "Someone asked to reset the password of this account. If it was you, choose a new one here:\n\nLINK\n\nThe link works once, for 30 minutes. If it was not you, do nothing. Your password stays the same."
+
+/// Sends a link to `page` when the address has an account, then goes to `then`. The answer is the same either way,
+/// so nobody learns who has one. `LINK` in the words becomes the link.
+pub fn send_reset(email: str, page: str, then: str, subject: str = "Reset your password", words: str = RESET_WORDS) -> Response {
+    Response { tasks: [.SendReset { email: email.clone(), page: page.clone(), subject: subject.clone(), words: words.clone() }], ..redirect(then) }
+}
+
+/// Sets a new password with the link this page was opened with, and signs out every device.
+/// Nobody is signed in by it: `then` is usually the sign-in page.
+pub fn reset_password(r: Request, next: str, then: str) -> Response {
+    Response { tasks: [.ResetPassword { link: r.search("link"), next: next.clone() }], ..redirect(then) }
+}
+
 pub fn sign_out(then: str) -> Response { Response { tasks: [.SignOut], ..redirect(then) } }
 
 /// Limits. The defaults follow OWASP for Argon2id: 19 MiB, two passes, one lane.
@@ -65,6 +82,9 @@ pub fn sign_out(then: str) -> Response { Response { tasks: [.SignOut], ..redirec
     pub session_secs: i64 = 2592000
     pub max_failures: i64 = 10
     pub window_secs: i64 = 900
+    /// How long a link in a letter works, and how many one address can be sent in an hour.
+    pub link_secs: i64 = 1800
+    pub links_an_hour: i64 = 3
 }
 
 /// The browser refuses this cookie unless it is Secure, host-only and for the whole site.
@@ -74,7 +94,7 @@ fn session_cookie(token: str, max_age: i64) -> str {
     "$SESSION_COOKIE=$token; Path=/; Max-Age=$max_age; Secure; HttpOnly; SameSite=Lax"
 }
 
-@derive(Eq, Show) enum Outcome { SignedIn { token: str }, SignedOut, Refused(Problem), Failed }
+@derive(Eq, Show) enum Outcome { SignedIn { token: str }, SignedOut, Sent, Refused(Problem), Failed }
 
 service Store {
     fn who(token: str) -> Option<User>
@@ -97,7 +117,7 @@ layer NoStore: Store needs { std.sys.Stdio } {
     fn ring() {}
 }
 
-layer SqliteStore(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, policy: Policy, bell: std.sync.Shared<std.sync.Atomic<u64>>): Store needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+layer SqliteStore(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, policy: Policy, site: str, bell: std.sync.Shared<std.sync.Atomic<u64>>): Store needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
     fn who(token: str) -> Option<User> {
         let now = seconds()
         try { std.sync.Shared.with_mutex(db) { mut d => find_session(mut d, token, now)? } } catch {
@@ -106,7 +126,7 @@ layer SqliteStore(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, policy:
     }
     fn settle(task: Task, user: Option<User>, token: str) -> Outcome {
         let now = seconds()
-        try { std.sync.Shared.with_mutex(db) { mut d => settle_in(mut d, policy, task, user, token, now)? } } catch {
+        try { std.sync.Shared.with_mutex(db) { mut d => settle_in(mut d, policy, site, task, user, token, now)? } } catch {
             e => { std.sys.Stdio.eprintln("kakuzu: accounts failed: ${e.why}"); .Failed }
         }
     }
@@ -144,6 +164,8 @@ fn create_tables(mut d: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.E
     let _ = d.exec("create table if not exists kakuzu_users (id integer primary key autoincrement, email text not null unique, password text not null, created integer not null)")?
     let _ = d.exec("create table if not exists kakuzu_sessions (token blob primary key, user_id integer not null, expires integer not null)")?
     let _ = d.exec("create table if not exists kakuzu_failures (email text not null, at integer not null)")?
+    let _ = d.exec("create table if not exists kakuzu_links (link blob primary key, user_id integer not null, kind text not null, expires integer not null)")?
+    let _ = d.exec("create table if not exists kakuzu_asks (email text not null, at integer not null)")?
     let _ = d.exec("create table if not exists kakuzu_mail (id integer primary key autoincrement, address text not null, subject text not null, body text not null, created integer not null, due integer not null, tries integer not null default 0, given_up text not null default '')")?
 }
 
@@ -217,19 +239,53 @@ fn check_password(password: str, stored: str) -> bool {
     } catch { std.Malformed { .. } => false, _e => false }
 }
 
-priv fn settle_in(mut d: bsqlite.Database, policy: Policy, task: Task, user: Option<User>, token: str, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { Broken } {
-    try { settle_task(mut d, policy, task, user, token, now)? } catch {
+priv fn settle_in(mut d: bsqlite.Database, policy: Policy, site: str, task: Task, user: Option<User>, token: str, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { Broken } {
+    try { settle_task(mut d, policy, task, user, token, now, site)? } catch {
         std.os.Errno { .. } => fail Broken { why: "no randomness" }
         std.crypto.Argon2Error.InvalidParallelism | std.crypto.Argon2Error.InvalidIterations | std.crypto.Argon2Error.MemoryTooSmall => fail Broken { why: "Policy is below what Argon2 allows" }
         _ => fail Broken { why: "the database refused a query" }
     }
 }
 
-fn settle_task(mut d: bsqlite.Database, policy: Policy, task: Task, user: Option<User>, token: str, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno, std.crypto.Argon2Error } {
+fn settle_task(mut d: bsqlite.Database, policy: Policy, task: Task, user: Option<User>, token: str, now: i64, site: str = "http://localhost:3000") -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno, std.crypto.Argon2Error } {
     match task {
         .Nothing | .NotFound | .Read { .. } | .ReadOne { .. } | .Write { .. } => .Failed
         .SignOut => {
             d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
+            .SignedOut
+        }
+        .SendReset { email, page, subject, words } => {
+            let .Some(address) = mail_address(email) else { return .Refused(.Email) }
+            d.exec_params("delete from kakuzu_asks where at <= ?1", [.Int(now - 3600)])?
+            let asked = int_cell(d.query_params("select count(*) from kakuzu_asks where email = ?1", [sql(address)])?, 0)
+            let rows = d.query_params("select id from kakuzu_users where email = ?1", [sql(address)])?
+            let link = new_token()?
+            // An address without an account costs a write too, so the time an answer takes says nothing.
+            d.transaction_immediate { mut t => {
+                if asked < policy.links_an_hour {
+                    let _ = t.exec_params("insert into kakuzu_asks (email, at) values (?1, ?2)", [sql(address), .Int(now)])?
+                    if !rows.is_empty() {
+                        let _ = t.exec_params("delete from kakuzu_links where expires <= ?1", [.Int(now)])?
+                        let _ = t.exec_params("insert into kakuzu_links (link, user_id, kind, expires) values (?1, ?2, 'reset', ?3)", [fingerprint(link), .Int(int_cell(rows, 0)), .Int(now + policy.link_secs)])?
+                        let _ = t.exec_params("insert into kakuzu_mail (address, subject, body, created, due) values (?1, ?2, ?3, ?4, ?4)", [sql(address), sql(subject), sql(words.replace("LINK", "$site$page?link=$link")), .Int(now)])?
+                    }
+                }
+            } }?
+            .Sent
+        }
+        .ResetPassword { link, next } => {
+            let rows = d.query_params("select l.user_id, u.email from kakuzu_links l join kakuzu_users u on u.id = l.user_id where l.link = ?1 and l.kind = 'reset' and l.expires > ?2", [fingerprint(link), .Int(now)])?
+            if rows.is_empty() { return .Refused(.Link) }
+            // A password that is refused does not use up the link.
+            if password_problem(next) is .Some(p) { return .Refused(p) }
+            let id = int_cell(rows, 0)
+            let hash = hash_password(next, policy)?
+            d.transaction_immediate { mut t => {
+                let _ = t.exec_params("update kakuzu_users set password = ?1 where id = ?2", [sql(hash), .Int(id)])?
+                let _ = t.exec_params("delete from kakuzu_sessions where user_id = ?1", [.Int(id)])?
+                let _ = t.exec_params("delete from kakuzu_links where user_id = ?1", [.Int(id)])?
+                let _ = t.exec_params("delete from kakuzu_failures where email = ?1", [sql(text_cell(rows, 1))])?
+            } }?
             .SignedOut
         }
         .SignUp { email, password } => {

@@ -63,7 +63,7 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
         let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
         let user: Option<User> = if token.is_empty() { .None } else { Store.who(token) }
         let heard = read_notice(req.header("Cookie") ?? "")
-        let r = app.respond(method, Request { path: path.clone(), body, files: move files, query, user: user.clone(), now: seconds_now(), notice: heard.clone() })
+        let r = app.respond(method, Request { path: path.clone(), body, files: move files, query: query.clone(), user: user.clone(), now: seconds_now(), notice: heard.clone() })
         let cookie = ""
         let changed = r.changed
         if r.task() is .Nothing {} else {
@@ -72,7 +72,14 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
             match outcome {
                 .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Store.session_secs()); changed = true; let _ = post_letters(r) }
                 .SignedOut => { cookie = session_cookie("", 0); changed = true; let _ = post_letters(r) }
-                .Refused(p) => { r = redirect("$path?problem=${p.code()}") }
+                .Sent => { Store.ring(); let _ = post_letters(r) }
+                .Refused(p) => {
+                    // The form still needs the link it was opened with.
+                    let link = std.url.query_param(query, "link") catch { _ => "" }
+                    let keep = ""
+                    if !link.is_empty() { std.url.push_query(mut keep, "link", link); keep.push("&") }
+                    r = redirect("$path?${keep}problem=${p.code()}")
+                }
                 .Failed => { r = text("500 this needs a database. Start the app with run_with_database\n").with_status(500) }
             }
         }
@@ -312,6 +319,7 @@ priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys
     a.check_database()?
     let .Some(port) = a.start()? else { return }
     let mail = mail_settings()?
+    let site = site_address(port, mail.is_some())?
     make_private(file)?
     let db = bsqlite.Database.open_rw(file) catch { e => fail Stopped { why: "cannot open $file: $e" } }
     db.set_busy_timeout(std.time.Duration { ns: 3000000000 })
@@ -334,8 +342,21 @@ priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys
         let postman = fork { post_mail(shared, bell, mail) }
         // When the server stops, so does the mail thread. A letter it was sending stays in the outbox.
         defer std.tasks.Task.cancel(move postman)
-        provide { Served(a, viewers, gate), SqliteStore(shared, policy, bell) } { listen(port, largest, patience)? }
+        provide { Served(a, viewers, gate), SqliteStore(shared, policy, site, bell) } { listen(port, largest, patience)? }
     }
+}
+
+/// Where links in letters go. It is never taken from a request: whoever sends one could make it their own site.
+priv fn site_address(port: u16, sends: bool) -> str needs { std.sys.Env } fails { Stopped } {
+    let .Some(given) = std.sys.Env.var_non_empty("SITE_URL") else {
+        if sends { fail Stopped { why: "SMTP_URL is set, so set SITE_URL too, such as https://example.com. Links in letters start with it" } }
+        return "http://localhost:$port"
+    }
+    let u = std.url.parse(given) catch { _ => fail Stopped { why: "SITE_URL is not a URL. It looks like https://example.com" } }
+    if (u.scheme != "https" && u.scheme != "http") || u.host.is_empty() || (u.path != "" && u.path != "/") || u.query.is_some() || u.fragment.is_some() || !u.userinfo.is_empty() {
+        fail Stopped { why: "SITE_URL is only the start of an address, such as https://example.com" }
+    }
+    if given.ends_with("/") { given[0..given.len() - 1].clone() } else { given }
 }
 
 /// Without `SMTP_URL` letters are printed, so nothing leaves a laptop by accident.
