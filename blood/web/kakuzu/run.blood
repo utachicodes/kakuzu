@@ -4,7 +4,7 @@ namespace kakuzu
 /// Why a Kakuzu program stopped.
 @derive(Show) pub struct Stopped { pub why: str }
 
-priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>): http.Exchange needs { Store, std.sys.Clock } {
+priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, gate: std.sync.Shared<std.sync.Mutex<Gate>>): http.Exchange needs { Store, std.sys.Clock } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/*rest", 2)?
@@ -12,22 +12,38 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>): 
         b.add(.Post, "/*rest", 3)?
     }
 
-    /// Decides on a large body before it arrives, so a stranger cannot fill the memory with one.
-    fn check_head(_meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
-        let size = std.num.parse_u64(req.header("Content-Length") ?? "0") catch { _ => 0 }
-        if size <= MB { return .Proceed }
+    /// Decides before the body arrives, so nobody can fill the memory or skip their limit with one.
+    fn check_head(meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
         let path = std.text.from_utf8_slice(req.path()) catch { _ => "/" }
-        let most = app.upload_limit(path) ?? MB
-        if size > most { return .Reply(dress(too_big(most), headers("", [], true))) }
-        if from_elsewhere(req) { return .Reply(dress(elsewhere(), headers("", [], true))) }
-        if app.is_guarded(path) {
-            let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
-            if token.is_empty() || Store.who(token).is_none() { return .Reply(dress(redirect(app.sign_in_page), headers(app.sign_in_page, [], true))) }
+        let head = req.head()
+        let method = if head.method == .Post { Method.Post } else { Method.Get }
+        // A body that does not say its size can be 1 MB.
+        let size = if head.chunked { MB } else { head.content_length }
+        if size > MB {
+            let most = app.upload_limit(path) ?? MB
+            if size > most { return .Reply(dress(too_big(most), headers("", [], true))) }
         }
+        if method == .Post && from_elsewhere(req) { return .Reply(dress(elsewhere(), headers("", [], true))) }
+        let limited = app.is_limited(method, path)
+        if limited || (size > MB && app.is_guarded(path)) {
+            let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
+            let user: Option<User> = if token.is_empty() { .None } else { Store.who(token) }
+            if user.is_none() && app.is_guarded(path) { return .Reply(dress(redirect(app.sign_in_page), headers(app.sign_in_page, [], true))) }
+            if limited {
+                let who = match user { .Some(u) => "user ${u.id}", .None => app.address(every_header(req, app.visitor)) }
+                let now = std.sys.Clock.now().to_i64() / 1000000
+                let wait = std.sync.Shared.with_mutex(gate) { mut g => g.wait(app, method, path, who, now) }
+                if wait > 0 { return .Reply(dress(too_many(wait), slow_down(wait))) }
+            }
+        }
+        let now = std.sys.Clock.now() / 1000000
+        let fits = std.sync.Shared.with_mutex(gate) { mut g => g.expect(meta.conn_id.slot.to_u64(), size, app.largest_body(), now, now + app.patience_ms()) }
+        if !fits { return .Reply(dress(text("503 too many large files are arriving at once. Go back and try again in a minute.\n").with_status(503), slow_down(30))) }
         .Proceed
     }
 
     fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        std.sync.Shared.with_mutex(gate) { mut g => g.arrived(meta.conn_id.slot.to_u64()) }
         if http.unmatched_response(req) is .Some(answer) { return .Reply(answer) }
         let path = std.text.from_utf8_slice(req.path()) catch { _ => "/" }
         let body = std.text.from_utf8_slice(req.body_bytes()) catch { _ => "" }
@@ -114,6 +130,29 @@ priv fn elsewhere() -> Response { text("403 this form was sent from another site
 
 priv fn too_big(most: u64) -> Response { text("413 that is too big. The limit here is ${most / MB} MB. Go back and choose a smaller file.\n").with_status(413) }
 
+priv fn too_many(wait: i64) -> Response {
+    text("429 too many tries. Wait ${count(wait, "second")}, then go back and try again.\n").with_status(429)
+}
+
+priv fn slow_down(wait: i64) -> Vec<(str, str)> {
+    let out = headers("", [], true)
+    out.push(("Retry-After", "$wait"))
+    out
+}
+
+/// Every line of a header. A proxy may add its own line under one the visitor made up.
+priv fn every_header(req: http.Request, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if name.is_empty() { return out }
+    let span = req.head().headers
+    let lines = std.text.from_utf8_slice(req.rx.view_range(span.off.to_u64(), span.off.to_u64() + span.len.to_u64())) catch { _ => return out }
+    for line in lines.split("\r\n") {
+        let parts = line.split(":")
+        if parts.len() > 1 && parts[0].eq_ignore_ascii_case(name) { out.push(line[parts[0].len() + 1..line.len()].trim().clone()) }
+    }
+    out
+}
+
 fn seconds_now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1000000000 }
 
 /// The headers every response carries. Pages made for one person are never stored by a cache.
@@ -197,9 +236,9 @@ pub fn App.export(a: App, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { 
 priv const MAX_OPEN: u64 = 4096
 
 /// Linux can hold a port for a moment after the last server exits, so a restart waits up to three seconds for it.
-priv fn listen(port: u16, largest: u64) needs { http.Exchange, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, Stopped } {
+priv fn listen(port: u16, largest: u64, patience_ms: u64) needs { http.Exchange, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, Stopped } {
     for tries in 0..31 {
-        try { provide { http.WorkerLane.None, http.PipeLane.None, http.SseHub.None } { serve_on(port, largest)? }; return } catch {
+        try { provide { http.WorkerLane.None, http.PipeLane.None, http.SseHub.None } { serve_on(port, largest, patience_ms)? }; return } catch {
             std.sys.IoError { path, kind } => {
                 if !port_taken(kind) { fail std.sys.IoError { path, kind } }
                 if tries == 30 { fail Stopped { why: "port $port is in use by another program. Set PORT to use a different one." } }
@@ -212,7 +251,7 @@ priv fn listen(port: u16, largest: u64) needs { http.Exchange, std.sys.Net, std.
 
 /// The server's loop. `http.serve_exchange` would do, but Blood 0.0.25 cannot compile its io_uring half.
 /// It wakes for every request, and four times a second so open pages get their heartbeat.
-priv fn serve_on(port: u16, largest: u64) needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
+priv fn serve_on(port: u16, largest: u64, patience_ms: u64) needs { http.Exchange, http.SseHub, http.WorkerLane, http.PipeLane, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
     let router = http.compile_exchange()?
     let listener = http.listen_on(http.LOOPBACK, port)?
     defer { let _ = try std.sys.Net.close(move listener) }
@@ -221,7 +260,7 @@ priv fn serve_on(port: u16, largest: u64) needs { http.Exchange, http.SseHub, ht
     let sockets = http.SocketTransport { listener: raw }
     let session = http.ExchangeSession.new()
     defer session.close()
-    let r = http.Reactor.open(http.Config { queue_at_cap: true, max_body: largest, max_chunked_wire: MB }, raw, MAX_OPEN)?
+    let r = http.Reactor.open(http.Config { queue_at_cap: true, max_body: largest, max_chunked_wire: MB, idle_ms: patience_ms, read_progress_ms: 20000 }, raw, MAX_OPEN)?
     defer r.close_sockets(sockets)
     let dates = http.DateCache.new()
     while true {
@@ -260,7 +299,10 @@ priv fn App.serve_plain(move a: App) needs { std.sys.Fs, std.sys.Net, std.sys.Po
     let viewers = std.sync.Shared.new_mutex(no_viewers())
     defer std.sync.Shared.release_mutex(move viewers)
     let largest = a.largest_body()
-    provide { Served(a, viewers), NoStore } { listen(port, largest)? }
+    let patience = a.patience_ms()
+    let gate = std.sync.Shared.new_mutex(new_gate())
+    defer std.sync.Shared.release_mutex(move gate)
+    provide { Served(a, viewers, gate), NoStore } { listen(port, largest, patience)? }
 }
 
 priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError, Stopped } {
@@ -279,7 +321,10 @@ priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys
     let viewers = std.sync.Shared.new_mutex(no_viewers())
     defer std.sync.Shared.release_mutex(move viewers)
     let largest = a.largest_body()
-    provide { Served(a, viewers), SqliteStore(shared, policy) } { listen(port, largest)? }
+    let patience = a.patience_ms()
+    let gate = std.sync.Shared.new_mutex(new_gate())
+    defer std.sync.Shared.release_mutex(move gate)
+    provide { Served(a, viewers, gate), SqliteStore(shared, policy) } { listen(port, largest, patience)? }
 }
 
 /// For `check` and `export`: makes the tables in memory and tries every query a page can run.
@@ -322,6 +367,11 @@ priv fn App.start(mut a: App) -> Option<u16> needs { std.sys.Fs, std.sys.Env, st
     if verb != "serve" { fail Stopped { why: "there is no '$verb' command. Use serve, check, routes or export DIR." } }
     let port = 3000u16
     if std.sys.Env.var_non_empty("PORT") is .Some(p) { port = (std.num.parse_u64(p) catch { _ => 3000 }).to_u16() }
+    if a.visitor.is_empty() {
+        for l in a.limits {
+            if !a.is_guarded(l.pattern) { std.sys.Stdio.eprintln("kakuzu: the limit on ${l.pattern} counts everyone who is signed out as one person. Add visitor_from(\"X-Forwarded-For\") if a proxy sends it"); break }
+        }
+    }
     std.sys.Stdio.eprintln("kakuzu: http://localhost:$port")
     .Some(port)
 }

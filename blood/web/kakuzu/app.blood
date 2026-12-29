@@ -85,6 +85,9 @@ pub struct App {
     priv sign_in_page: str = "/"
     priv steps: Vec<str> = []
     priv uploads: Vec<(str, u64)> = []
+    priv limits: Vec<Limit> = []
+    priv visitor: str = ""
+    priv proxies: u64 = 1
 }
 
 pub fn app() -> App { App {} }

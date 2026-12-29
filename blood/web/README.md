@@ -139,10 +139,29 @@ kakuzu.picture(found.bytes(0, "photo"))                      // the answer of a 
 - Over the form's limit, the answer is a plain 413 sent before the file arrives. Give the form more room than its
   fields, so people get the message next to the field instead.
 - A large file from another site, or from a stranger on a private path, is also refused before it arrives. On a
-  public path anyone can send one, and each is held in memory while it arrives.
+  public path anyone can send one. See [Limits](#limits).
 - After a refused form people must choose the file again. Browsers do not send it back.
 - Put the owner in the query of the route that shows a picture, like any other private row.
 - Pictures are not resized. Nothing scans files for viruses. Every view reads the database again.
+
+## Limits
+
+```blood
+app.visitor_from("X-Forwarded-For")        // the header your proxy writes the visitor's address in
+app.limit(.Post, "/contact", 5, 60)        // five a minute for each person, then 429 and how long to wait
+```
+
+- Someone signed in is counted by account. Everyone else is counted by address, IPv6 by its /64.
+- Only the part of the header your own proxy wrote is believed. Behind two proxies, say so: `visitor_from("X-Forwarded-For", 2)`.
+  Without `visitor_from`, everyone who is signed out counts as one person, and the server says so when it starts.
+  Set it only if a proxy always writes that header. People who reach the app directly could make one up.
+- Calls are earned back one at a time, not all at the end of the minute. A form from another site does not count.
+- Counts live in memory. A restart forgets them, and two servers do not share them. After 100,000 people at once, new
+  ones wait.
+- Large files on their way share 128 MB, or the size of your largest form if that is more. After that people are asked to
+  try again.
+- A request has a minute to arrive. In an app that takes files it has one second for every 64 KB of the largest form.
+  A sender who goes silent for 20 seconds is dropped.
 
 ## Live pages
 
@@ -230,7 +249,7 @@ need real data: use `check_page` in a test. Passing it does not make a page acce
 
 ## What is missing
 
-No email, rate limits for your own routes, islands or native windows. SQLite is the only database.
+No email, islands or native windows. SQLite is the only database.
 Handlers get the path, parameters, form, query string and user, not request headers.
 There is no TLS: put a proxy in front. Blood's own cryptography is unaudited.
 

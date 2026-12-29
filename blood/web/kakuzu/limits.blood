@@ -1,0 +1,177 @@
+/// How often someone may call a route, and how much memory people can fill at once.
+namespace kakuzu
+
+priv struct Limit { method: Method, pattern: str, times: i64, seconds: i64 }
+
+/// At most `times` calls every `seconds` for each person: `app.limit(.Post, "/contact", 5, 60)`.
+/// After that the answer is 429 and says how long to wait. Someone signed in is counted by account, wherever
+/// they are. Everyone else is counted by address, which needs [[App.visitor_from]].
+pub fn App.limit(mut a: App, method: Method, pattern: str, times: i64, seconds: i64) {
+    a.limits.push(Limit { method, pattern: pattern.clone(), times: if times < 1 { 1 } else { times }, seconds: if seconds < 1 { 1 } else { seconds } })
+}
+
+fn App.is_limited(a: App, method: Method, path: str) -> bool {
+    for l in a.limits { if l.method == method && match_path(l.pattern, path).is_some() { return true } }
+    false
+}
+
+/// The header in which your proxy puts the visitor's address, such as `X-Forwarded-For`. `proxies` is how many
+/// stand between the visitor and this app. Only the part your own proxies wrote is believed, so nobody can
+/// pretend to be somewhere else. Without this, everyone who is signed out counts as one person.
+pub fn App.visitor_from(mut a: App, header: str, proxies: u64 = 1) {
+    a.visitor = header.clone()
+    a.proxies = if proxies < 1 { 1 } else { proxies }
+}
+
+/// Whose calls these are. `values` holds every line the header came in.
+fn App.address(a: App, values: Vec<str>) -> str {
+    let all: Vec<str> = []
+    for v in values { for part in v.split(",") { all.push(part.trim().clone()) } }
+    if all.len() < a.proxies { return "" }
+    network(all[all.len() - a.proxies])
+}
+
+/// An address the way limits count it. A home or a phone has a whole /64 of IPv6 to pick from, so that is one visitor.
+priv fn network(text: str) -> str {
+    try { return std.sys.Ipv4Addr.parse(text)?.text() } catch { _ => {} }
+    try {
+        let ip = std.sys.Ipv6Addr.parse(text.replace("[", "").split("]")[0])?
+        if ip.hi == 0 && ip.lo >> 32 == 0xffff { return std.sys.Ipv4Addr.from_bits((ip.lo & 0xffffffff).to_u32()).text() }
+        return "${ip.hi}/64"
+    } catch { _ => {} }
+    // Some proxies add the port.
+    let parts = text.split(":")
+    if parts.len() == 2 { try { return std.sys.Ipv4Addr.parse(parts[0])?.text() } catch { _ => {} } }
+    ""
+}
+
+/// What the server remembers between requests to keep the limits.
+struct Gate {
+    /// For each limit and person, the moment their calls so far are paid off.
+    due: std.Map<str, i64>
+    swept: i64 = 0
+    /// Bodies on their way, by connection: how many bytes, and when they cannot arrive any more.
+    coming: std.Map<u64, (u64, u64)>
+    held: u64 = 0
+}
+
+fn new_gate() -> Gate { Gate { due: std.Map.new(), coming: std.Map.new() } }
+
+/// People remembered at once. Past this, someone new waits until others are forgotten.
+priv const MAX_PEOPLE: u64 = 100000
+
+/// Seconds to wait before this call is allowed. 0 when it is, and then it counts.
+fn Gate.wait(mut g: Gate, a: App, method: Method, path: str, who: str, now: i64) -> i64 {
+    let longest = 0
+    let paid: Vec<(str, i64)> = []
+    for i in 0..a.limits.len() {
+        let l = a.limits[i]
+        if l.method != method || match_path(l.pattern, path).is_none() { continue }
+        let each = (l.seconds * 1000 + l.times - 1) / l.times
+        let key = "$i $who"
+        let known = g.due.get_cloned(key)
+        if known.is_none() && g.due.len() >= MAX_PEOPLE && !g.sweep(now) { return 60 }
+        let due = known ?? now
+        let from = if due > now { due } else { now }
+        let over = from - now - each * (l.times - 1)
+        if over > 0 { let secs = (over + 999) / 1000; if secs > longest { longest = secs } }
+        paid.push((key, from + each))
+    }
+    if longest == 0 { for p in paid { let _ = g.due.put(p.0.clone(), p.1) } }
+    longest
+}
+
+/// Forgets everyone who may call again, at most once a second. True when that made room.
+priv fn Gate.sweep(mut g: Gate, now: i64) -> bool {
+    if now < g.swept + 1000 { return false }
+    g.swept = now
+    g.due.retain { _who, due => due > now }
+    g.due.len() < MAX_PEOPLE
+}
+
+/// Bodies larger than this are counted.
+const SMALL: u64 = 65536
+/// The most that bodies on their way may take together, unless one form alone may be larger.
+priv const ROOM: u64 = 128 * MB
+
+/// Keeps room for a body before it arrives. False when there is none left.
+/// A connection carries one request at a time, so a new one on it means the last is over.
+fn Gate.expect(mut g: Gate, connection: u64, size: u64, largest: u64, now: u64, until: u64) -> bool {
+    g.arrived(connection)
+    if size <= SMALL { return true }
+    let room = if largest > ROOM { largest } else { ROOM }
+    if g.held + size > room {
+        let late: Vec<u64> = []
+        for (id, c) in g.coming.entries() { if c.1 <= now { late.push(id) } }
+        for id in late { g.arrived(id) }
+    }
+    if g.held + size > room { return false }
+    let _ = g.coming.put(connection, (size, until))
+    g.held = g.held + size
+    true
+}
+
+fn Gate.arrived(mut g: Gate, connection: u64) {
+    if g.coming.remove(connection) is .Some(c) { g.held = g.held - c.0 }
+}
+
+/// How long a whole request may take to arrive. A form with files gets time for a slow phone, 64 KB a second.
+fn App.patience_ms(a: App) -> u64 {
+    let ms = a.largest_body() / 64
+    if ms < 60000 { 60000 } else if ms > 600000 { 600000 } else { ms }
+}
+
+test "a limit lets a burst through, then makes people wait their turn" {
+    let a = app()
+    a.limit(.Post, "/contact", 3, 60)
+    let g = new_gate()
+    for _i in 0..3 { assert g.wait(a, .Post, "/contact", "ada", 1000) == 0 }
+    assert g.wait(a, .Post, "//contact", "ada", 1000) == 20
+    assert g.wait(a, .Post, "/contact", "eve", 1000) == 0
+    assert g.wait(a, .Get, "/contact", "ada", 1000) == 0 && g.wait(a, .Post, "/other", "ada", 1000) == 0
+    assert g.wait(a, .Post, "/contact", "ada", 20999) == 1 && g.wait(a, .Post, "/contact", "ada", 21000) == 0
+    assert g.wait(a, .Post, "/contact", "ada", 21000) == 20
+}
+
+test "two limits on one route both count, and a refused call costs nothing" {
+    let a = app()
+    a.limit(.Post, "/x", 1, 1)
+    a.limit(.Post, "/x", 2, 100)
+    let g = new_gate()
+    assert g.wait(a, .Post, "/x", "a", 0) == 0 && g.wait(a, .Post, "/x", "a", 0) == 1
+    assert g.wait(a, .Post, "/x", "a", 1000) == 0 && g.wait(a, .Post, "/x", "a", 2000) == 48
+}
+
+test "people are forgotten once they may call again" {
+    let a = app()
+    a.limit(.Get, "/x", 1, 10)
+    let g = new_gate()
+    for i in 0..MAX_PEOPLE { let _ = g.wait(a, .Get, "/x", "p$i", 0) }
+    assert g.wait(a, .Get, "/x", "new", 5000) == 60 && g.due.len() == MAX_PEOPLE
+    assert g.wait(a, .Get, "/x", "new", 20000) == 0 && g.due.len() == 1
+}
+
+test "only the address your own proxy wrote is believed" {
+    let a = app()
+    a.visitor_from("X-Forwarded-For")
+    assert a.address(["1.1.1.1, 9.9.9.9"]) == "9.9.9.9"
+    assert a.address(["1.1.1.1", "8.8.8.8 , 9.9.9.9"]) == "9.9.9.9"
+    assert a.address(["9.9.9.9:4312"]) == "9.9.9.9" && a.address(["::ffff:9.9.9.9"]) == "9.9.9.9"
+    assert a.address(["2001:db8:1:2:3::4"]) == a.address(["[2001:db8:1:2:ffff::1]:80"]) && a.address(["2001:db8:1:3::4"]) != a.address(["2001:db8:1:2::4"])
+    for odd in ["", "unknown", "9.9.9.9 evil", "999.1.1.1", ",", ":::"] { assert a.address([odd.clone()]) == "" }
+    assert a.address([]) == ""
+    a.visitor_from("X-Forwarded-For", 2)
+    assert a.address(["1.1.1.1, 9.9.9.9, 10.0.0.1"]) == "9.9.9.9" && a.address(["9.9.9.9"]) == ""
+}
+
+test "bodies on their way share one amount of memory" {
+    let g = new_gate()
+    for i in 0..12 { assert g.expect(i, 10 * MB, 10 * MB, 0, 60000) }
+    assert !g.expect(50, 10 * MB, 10 * MB, 1000, 61000) && g.expect(51, 1000, 10 * MB, 1000, 61000)
+    g.arrived(3)
+    assert g.expect(50, 10 * MB, 10 * MB, 1000, 61000)
+    // The same connection again: the first one is over.
+    assert g.expect(50, 10 * MB, 10 * MB, 1000, 61000) && g.held == 120 * MB
+    // Twelve that never came are forgotten at their deadline.
+    assert g.expect(60, 100 * MB, 100 * MB, 60000, 120000) && g.held == 110 * MB
+}
