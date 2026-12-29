@@ -132,7 +132,7 @@ for _ in 1 2 3 4; do for _ in $(seq 20); do echo x; done | xargs -P 4 -I{} curl 
 is "another site cannot use up someone's tries" "$(sort -u "$tmp/codes")" 403
 seq 80 | xargs -P 8 -I{} curl -sN --max-time 1 -o /dev/null -w '%{http_code}\n' -H "Cookie: __Host-session=$three" -H 'Sec-Fetch-Site: same-origin' -d title= $base/notes > "$tmp/codes" || true
 is "too many tries are stopped" "$(sort -u "$tmp/codes" | tr '\n' ' ')" "422 429 "
-is "and told how long to wait" "$(for _ in 1 2 3; do WAIT=1 post /notes "$three" -d title= > /dev/null; ! grep -q " 429" "$tmp/h" || break; done; grep -cE '^[Rr]etry-[Aa]fter: [1-9]' "$tmp/h")" 1
+is "and told how long to wait" "$(for _ in 1 2 3 4 5 6; do WAIT=0.2 post /notes "$three" -d title= > /dev/null; ! grep -q " 429" "$tmp/h" || break; done; grep -cE '^[Rr]etry-[Aa]fter: [1-9]' "$tmp/h")" 1
 is "reading still works" "$(get /notes/list "$three")" 200
 kill "$pid"; wait "$pid" 2>/dev/null || true
 start
