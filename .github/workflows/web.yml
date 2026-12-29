@@ -26,3 +26,10 @@ jobs:
       - run: blood/web/check-site.sh
       - run: blood/web/check-new.sh
       - run: blood/web/check-services.sh
+      - name: Live pages in Chrome, Firefox and WebKit
+        run: |
+          mkdir -p "$RUNNER_TEMP/browsers" && cd "$RUNNER_TEMP/browsers"
+          npm init -y > /dev/null && npm install --silent playwright@1.66.1
+          npx playwright install --with-deps chromium firefox webkit > /dev/null
+          (cd "$GITHUB_WORKSPACE/blood/web" && blood build starter.main -o "$RUNNER_TEMP/browsers/app" --release)
+          STARTER_BIN="$PWD/app" node "$GITHUB_WORKSPACE/blood/web/check-browsers.mjs"

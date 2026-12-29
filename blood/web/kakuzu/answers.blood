@@ -73,9 +73,8 @@ fn notice_cookie(sentence: str) -> str {
     "$NOTICE_COOKIE=$value; Path=/; Max-Age=${if sentence.is_empty() { 0u64 } else { 60 }}; Secure; HttpOnly; SameSite=Lax"
 }
 
-fn read_notice(cookies: str) -> str {
+fn read_notice(raw: str) -> str {
     let out = ""
-    let raw = http.Cookie.get(cookies, NOTICE_COOKIE) ?? ""
     std.url.decode_component(raw, mut out) catch { _ => return "" }
     shorten(out, 200)
 }
@@ -103,8 +102,8 @@ test "a spreadsheet gets text, not formulas" {
 test "a notice survives the trip and nothing else gets in" {
     let c = notice_cookie("Saved; \"ok\"\r\nSet-Cookie: x=1 é")
     assert !c.contains("\n") && !c.contains("\"")
-    assert read_notice("a=b; ${c.split(";")[0]}") == "Saved; \"ok\"\r\nSet-Cookie: x=1 é"
-    assert read_notice("") == "" && read_notice("__Host-notice=%zz") == ""
+    assert read_notice(c.split(";")[0][NOTICE_COOKIE.len() + 1..c.split(";")[0].len()].clone()) == "Saved; \"ok\"\r\nSet-Cookie: x=1 é"
+    assert read_notice("") == "" && read_notice("%zz") == ""
     assert notice(Request { path: "/", notice: "<b>hi</b>" }).as_str().contains("&lt;b&gt;hi")
     assert notice(Request { path: "/" }).as_str() == ""
 }

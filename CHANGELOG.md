@@ -41,6 +41,8 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   and works for any other text.
 - Sign in with GitHub or Google: `app.sign_in_with(.GitHub, "/account")`, a link, and two keys
   in the environment. Accounts are joined only when both sides checked the address.
+- Signing in works in Safari on `http://localhost`. Set `SITE_URL` on a real server, which turns that off.
+- Live pages are tested in Chrome, Firefox and WebKit on every change.
 - A saved change waits for the disk once instead of about four times. New data
   now goes to `app.db-wal` first, so copy a running app's database with
   `sqlite3 app.db ".backup copy.db"`, not by copying `app.db` alone.
