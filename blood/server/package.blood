@@ -1,7 +1,7 @@
 Package {
   name: "kakuzu.server"
   version: "0.0.1"
-  toolchain: "0.0.25"
+  toolchain: "0.0.26"
   src: "src"
   entry: "kakuzu.server.main"
 }
