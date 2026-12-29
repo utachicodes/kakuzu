@@ -46,6 +46,8 @@ pub struct Response {
     priv save_as: str = ""
     /// For the next page to say.
     priv say: str = ""
+    /// To send once the answer's changes are saved.
+    priv letters: Vec<Letter> = []
 }
 
 /// What the server still has to do before this answer is ready.

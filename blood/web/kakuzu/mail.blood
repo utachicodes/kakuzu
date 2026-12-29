@@ -1,0 +1,257 @@
+/// Mail. A handler says what to send: `kakuzu.write([...], "/team").mail(to, "Subject", "Text")`.
+/// The letter is saved in the same step as the change, so you never get one without the other.
+/// It is sent a moment later, by another thread, and tried again when the mail server is away.
+namespace kakuzu
+
+struct Letter { to: str, subject: str, body: str }
+
+/// Sends a letter once the answer's changes are saved. Only a submitted form can send one.
+/// A bad address, or a line break in the subject, stops the whole answer: nothing is saved or sent.
+pub fn Response.mail(move r: Response, to: str, subject: str, body: str) -> Response {
+    let .Some(address) = mail_address(to) else { return text("400 mail cannot go to that address\n").with_status(400) }
+    if has_control(subject) || subject.len() > 1000 { return text("400 that cannot be the subject of a letter\n").with_status(400) }
+    let letters = r.letters.clone()
+    letters.push(Letter { to: address, subject: subject.clone(), body: body.clone() })
+    Response { letters: move letters, ..r }
+}
+
+/// An address that is safe to write into a mail conversation, or `.None`.
+fn mail_address(raw: str) -> Option<str> {
+    let .Some(email) = clean_email(raw) else { return .None }
+    for i in 0..email.len() {
+        let b = email.byte(i)
+        if b > 126 || b == '<' || b == '>' || b == '"' || b == ',' || b == ';' || b == ':' || b == '(' || b == ')' || b == '[' || b == ']' || b == '\\' { return .None }
+    }
+    .Some(email)
+}
+
+fn has_control(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < 32 || s.byte(i) == 127 { return true } }
+    false
+}
+
+fn letter_sql(l: Letter) -> Sql {
+    kakuzu.sql"insert into kakuzu_mail (address, subject, body, created, due) values (${l.to}, ${l.subject}, ${l.body}, unixepoch(), unixepoch())"
+}
+
+/// Where mail goes, read from `SMTP_URL` and `MAIL_FROM`.
+struct MailServer {
+    host: str
+    port: u16
+    user: str = ""
+    password: str = ""
+    /// Encrypted from the first byte. Otherwise it is switched on before anything is said, unless the server is this computer.
+    tls: bool = true
+    name: str = ""
+    from: str
+    /// Certificates to trust instead of the computer's own list. For a mail server of your own.
+    ca: Vec<u8> = []
+}
+
+fn MailServer.is_here(s: MailServer) -> bool { s.host == "localhost" || s.host == "127.0.0.1" }
+
+/// The reasons never repeat the URL: it holds a password.
+fn mail_server(url: str, from: str) -> MailServer fails { Broken } {
+    let u = std.url.parse(url) catch { _ => fail Broken { why: "SMTP_URL is not a URL. It looks like smtps://user:password@smtp.example.com" } }
+    if u.scheme != "smtps" && u.scheme != "smtp" { fail Broken { why: "SMTP_URL starts with smtps:// or smtp://" } }
+    if u.host.is_empty() { fail Broken { why: "SMTP_URL has no server in it" } }
+    let user = ""
+    let password = ""
+    try {
+        std.url.decode_segment(u.username(), mut user)?
+        std.url.decode_segment(u.password(), mut password)?
+    } catch { _ => fail Broken { why: "the name or password in SMTP_URL has a % that means nothing. Write a real % as %25" } }
+    if has_control(user) || has_control(password) { fail Broken { why: "the name or password in SMTP_URL has a line break in it" } }
+    let tls = u.scheme == "smtps"
+    let (name, address) = named_address(from)
+    let .Some(sender) = mail_address(address) else { fail Broken { why: "MAIL_FROM is missing or wrong. It looks like: My app <hello@example.com>" } }
+    if has_control(name) { fail Broken { why: "MAIL_FROM has a line break in it" } }
+    let standard = if tls { 465u16 } else { 587u16 }
+    MailServer { host: u.host.clone(), port: u.port ?? standard, user, password, tls, name, from: sender }
+}
+
+/// `My app <hello@example.com>` or just the address.
+priv fn named_address(s: str) -> (str, str) {
+    let parts = s.trim().split("<")
+    if parts.len() != 2 || !parts[1].ends_with(">") { return ("", s.trim().clone()) }
+    (parts[0].trim().clone(), parts[1][0..parts[1].len() - 1].clone())
+}
+
+priv fn is_plain(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) < 32 || s.byte(i) > 126 { return false } }
+    !s.contains("=?")
+}
+
+/// Text for a header. Anything but plain ASCII is wrapped the way mail programs expect, a few letters a line.
+priv fn header_text(s: str) -> str {
+    if is_plain(s) && s.len() <= 200 { return s.clone() }
+    let out = ""
+    let from = 0u64
+    while from < s.len() {
+        let end = if from + 42 < s.len() { from + 42 } else { s.len() }
+        while end < s.len() && s.byte(end) & 0xC0 == 0x80 { end = end - 1 }
+        if !out.is_empty() { out.push("\r\n ") }
+        out.push("=?UTF-8?B?${std.enc.base64_str(std.bytes.of_str(s[from..end].clone()), .Standard)}?=")
+        from = end
+    }
+    out
+}
+
+priv fn sender_header(s: MailServer) -> str {
+    if s.name.is_empty() { return s.from.clone() }
+    let shown = if is_plain(s.name) && s.name.len() <= 200 { "\"${s.name.replace("\\", "\\\\").replace("\"", "\\\"")}\"" } else { header_text(s.name) }
+    "$shown <${s.from}>"
+}
+
+/// Quoted-printable: readable, survives every mail server, and no line of it can start with a dot.
+fn quoted_printable(s: str) -> str {
+    let hex = "0123456789ABCDEF"
+    let out = ""
+    for line in s.replace("\r\n", "\n").split("\n") {
+        let width = 0u64
+        for i in 0..line.len() {
+            let b = line.byte(i)
+            let last = i + 1 == line.len()
+            let raw = (b >= 33 && b <= 126 && b != '=' && !(b == '.' && width == 0)) || ((b == ' ' || b == '\t') && !last)
+            let size = if raw { 1u64 } else { 3u64 }
+            if width + size > 75 {
+                out.push("=\r\n")
+                width = 0
+                // The dot rule looks at where the line starts, so ask again.
+                if b == '.' { raw = false; size = 3 }
+            }
+            if raw { out.push(line[i..i + 1]) } else {
+                let high = (b >> 4).to_u64()
+                let low = (b & 15).to_u64()
+                out.push("=${hex[high..high + 1]}${hex[low..low + 1]}")
+            }
+            width = width + size
+        }
+        out.push("\r\n")
+    }
+    out
+}
+
+/// `Tue, 29 Dec 2026 11:20:00 +0000`.
+fn mail_date(at: i64) -> str {
+    let t = std.time.utc(std.time.Timestamp { ns: at * 1000000000 })
+    let time = std.time.format_time(t.time)
+    let date = std.time.format_date(t.date)
+    "${std.time.weekday_short(std.time.weekday(t.date))}, ${date[date.len() - 2..date.len()]} ${std.time.month_short(t.date.month)} ${t.date.year} ${time[0..8]} +0000"
+}
+
+priv fn domain(address: str) -> str {
+    let parts = address.split("@")
+    parts[parts.len() - 1].clone()
+}
+
+/// The letter as it goes over the wire. `name` stays the same on every try, so a letter that arrives twice shows once.
+fn write_letter(l: Letter, s: MailServer, name: str, at: i64) -> str {
+    let head = [
+        "From: ${sender_header(s)}",
+        "To: ${l.to}",
+        "Subject: ${header_text(l.subject)}",
+        "Date: ${mail_date(at)}",
+        "Message-ID: <$name@${domain(s.from)}>",
+        "Auto-Submitted: auto-generated",
+        "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=utf-8",
+        "Content-Transfer-Encoding: quoted-printable",
+    ]
+    let out = ""
+    for h in head { out.push(h); out.push("\r\n") }
+    out.push("\r\n")
+    out.push(quoted_printable(l.body))
+    out
+}
+
+/// What a mail server said: a number, and every line after it.
+@derive(Eq, Show) struct Reply { code: u64, lines: Vec<str> }
+
+/// The first whole reply in `heard` and how long it is. `.None` while it is still arriving.
+fn read_reply(heard: str) -> Option<(Reply, u64)> fails { Trouble } {
+    let lines: Vec<str> = []
+    let from = 0u64
+    for i in 0..heard.len() {
+        if heard.byte(i) != '\n' { continue }
+        let line = heard[from..i].trim().clone()
+        from = i + 1
+        let code = if line.len() < 3 { 0u64 } else { std.num.parse_u64(line[0..3]) catch { _ => 0 } }
+        if code < 200 || code > 599 { fail Trouble { why: "that is not a mail server", whose: .Server } }
+        lines.push(if line.len() > 4 { line[4..line.len()].clone() } else { "" })
+        if line.len() == 3 || line.byte(3) != '-' { return .Some((Reply { code, lines: move lines }, from)) }
+    }
+    .None
+}
+
+/// Whether the letter can never arrive, may arrive later, or never got as far as being judged.
+@derive(Copy, Eq, Show) enum Whose { Letter, Later, Server }
+
+@derive(Eq, Show) struct Trouble { why: str, whose: Whose }
+
+@derive(Copy, Eq, Show) enum Step { Greeting, Hello, Lock, SignIn, AskName, AskPassword, From, To, Ready, Sent }
+
+@derive(Eq, Show) enum Turn { Say { words: str }, StartTls, Delivered }
+
+priv fn all_lines(reply: Reply) -> str {
+    let out = ""
+    for line in reply.lines { if !out.is_empty() { out.push(" ") }; out.push(line) }
+    shorten(out, 300)
+}
+
+fn hello(s: MailServer) -> str { "EHLO ${domain(s.from)}\r\n" }
+
+/// The whole conversation, one reply at a time. It touches no network, so every reply can be tested.
+/// `safe` is true once the line is encrypted.
+fn next_turn(step: Step, reply: Reply, s: MailServer, to: str, wire: str, safe: bool) -> (Step, Turn) fails { Trouble } {
+    let begin = (Step.From, Turn.Say { words: "MAIL FROM:<${s.from}>\r\n" })
+    let good = match step { .Greeting | .Lock => reply.code == 220, .Hello | .From | .Sent => reply.code == 250, .To => reply.code == 250 || reply.code == 251, .SignIn => reply.code == 235, .AskName | .AskPassword => reply.code == 334, .Ready => reply.code == 354 }
+    if !good {
+        let judged = step == .To || step == .Ready || step == .Sent
+        let whose = if !judged { Whose.Server } else if reply.code >= 500 { Whose.Letter } else { Whose.Later }
+        fail Trouble { why: "the mail server said ${reply.code} ${all_lines(reply)}", whose }
+    }
+    match step {
+        .Greeting => (.Hello, .Say { words: hello(s) })
+        .Hello => {
+            if !safe && !s.is_here() {
+                // Never go on in the clear: someone in between could have removed the offer.
+                if !offers(reply, "STARTTLS", "") { fail Trouble { why: "the mail server does not offer encryption. Use an smtps:// address", whose: .Server } }
+                return (.Lock, .Say { words: "STARTTLS\r\n" })
+            }
+            if s.user.is_empty() { return begin }
+            if offers(reply, "AUTH", "PLAIN") {
+                let secret = std.enc.base64_str(std.bytes.of_str("\0${s.user}\0${s.password}"), .Standard)
+                return (.SignIn, .Say { words: "AUTH PLAIN $secret\r\n" })
+            }
+            if offers(reply, "AUTH", "LOGIN") { return (.AskName, .Say { words: "AUTH LOGIN\r\n" }) }
+            fail Trouble { why: "the mail server has no way to sign in that Kakuzu knows", whose: .Server }
+        }
+        .Lock => (.Hello, .StartTls)
+        .AskName => (.AskPassword, .Say { words: "${std.enc.base64_str(std.bytes.of_str(s.user), .Standard)}\r\n" })
+        .AskPassword => (.SignIn, .Say { words: "${std.enc.base64_str(std.bytes.of_str(s.password), .Standard)}\r\n" })
+        .SignIn => begin
+        .From => (.To, .Say { words: "RCPT TO:<$to>\r\n" })
+        .To => (.Ready, .Say { words: "DATA\r\n" })
+        .Ready => (.Sent, .Say { words: "$wire.\r\n" })
+        .Sent => (.Sent, .Delivered)
+    }
+}
+
+priv fn offers(reply: Reply, what: str, kind: str) -> bool {
+    for line in reply.lines {
+        let words = std.text.ascii_upper_str(line).split(" ")
+        if words[0] != what { continue }
+        if kind.is_empty() || words.contains(kind) { return true }
+    }
+    false
+}
+
+/// Seconds to wait after each try. After the last one the letter is given up: about two days.
+priv const WAITS: [i64; 7] = [60, 300, 1800, 7200, 21600, 43200, 86400]
+
+/// When to try again after `tries` tries, or `.None` to give up.
+fn next_try(tries: i64, whose: Whose) -> Option<i64> {
+    if whose == .Letter || tries < 1 || tries > 7 { return .None }
+    .Some(WAITS[(tries - 1).to_u64()])
+}

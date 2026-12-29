@@ -111,8 +111,14 @@ fn App.respond(a: App, method: Method, asked: Request) -> Response needs { Store
             }
             .Write { changes, taken } => {
                 if method != .Post { return text("500 only a submitted form can change data\n").with_status(500) }
-                match Store.write(changes) {
-                    .Done => return Response { changed: true, say: r.say.clone(), ..redirect(r.location) }
+                // Letters are saved with the changes: all of it happens or none of it does.
+                let all = changes.clone()
+                for l in r.letters { all.push(letter_sql(l)) }
+                match Store.write(all) {
+                    .Done => {
+                        if !r.letters.is_empty() { Store.ring() }
+                        return Response { changed: true, say: r.say.clone(), ..redirect(r.location) }
+                    }
                     .Failed => return sorry()
                     .Taken => {
                         let .Some(again) = taken else { return text("409 that is already there\n").with_status(409) }
@@ -123,10 +129,26 @@ fn App.respond(a: App, method: Method, asked: Request) -> Response needs { Store
                 }
             }
             .NotFound => return a.lost(asked)
+            .Nothing => {
+                if r.letters.is_empty() { return if r.status == 200 { r.with_status(status) } else { r } }
+                if method != .Post { return text("500 only a submitted form can send mail\n").with_status(500) }
+                if !post_letters(r) { return sorry() }
+                return Response { letters: [], ..r }
+            }
             _ => return if r.status == 200 { r.with_status(status) } else { r }
         }
     }
     text("500 a page asked for data more than eight times\n").with_status(500)
+}
+
+/// Puts an answer's letters in the outbox.
+fn post_letters(r: Response) -> bool needs { Store } {
+    if r.letters.is_empty() { return true }
+    let all: Vec<Sql> = []
+    for l in r.letters { all.push(letter_sql(l)) }
+    if Store.write(all) != .Done { return false }
+    Store.ring()
+    true
 }
 
 priv fn sorry() -> Response { text("500 something went wrong on our side\n").with_status(500) }

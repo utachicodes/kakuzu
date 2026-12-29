@@ -48,7 +48,9 @@ fn sign_in(move r: kakuzu.Request) -> kakuzu.Response {
 app.sign_in_page("/login")
 app.require_user("/account")       // this path and everything under it
 app.post("/login", sign_in)
-app.run_with_database("app.db")?   // instead of app.run()
+
+// in main, instead of app.run()
+provide { kakuzu.Host } { build().run_with_database("app.db")? }
 ```
 
 Handlers say what should happen: `sign_up`, `sign_in`, `change_password` or `sign_out`.
@@ -145,6 +147,38 @@ kakuzu.picture(found.bytes(0, "photo"))                      // the answer of a 
 - After a refused form people must choose the file again. Browsers do not send it back.
 - Put the owner in the query of the route that shows a picture, like any other private row.
 - Pictures are not resized. Nothing scans files for viruses. Every view reads the database again.
+
+## Mail
+
+```blood
+kakuzu.write([kakuzu.sql"insert into invites (email) values ($email)"], "/team")
+    .mail(email, "You are invited", "Hello,\n\nCome in: https://example.com/join")
+```
+
+```sh
+SMTP_URL='smtps://user:password@smtp.example.com' MAIL_FROM='My app <hello@example.com>' ./app
+```
+
+- The letter is saved in the same step as the change. If one fails, neither happens.
+- It waits in a table, `kakuzu_mail`, and another thread sends it. A slow mail server never slows a page, and a
+  letter survives a restart.
+- When the mail server is away or says "later", it is tried again after 1 minute, then 5, 30, and so on for about two days.
+  An address the server says does not exist is given up at once. The reason is printed and kept in `given_up`.
+- Without `SMTP_URL` letters are printed in the terminal, links and all. Set it before you deploy.
+- A line break in an address or a subject is refused with a 400, so nobody can add headers or send to others.
+- If the app dies between sending a letter and noting it, that letter goes twice. Both carry the same id, and many
+  mail programs show such a pair once.
+- Only text, no HTML and no attachments. Addresses with letters outside ASCII are refused.
+- `smtps://` is port 465. `smtp://` is port 587 and is encrypted before anything is said. If the server does not offer that,
+  nothing is sent. Only `localhost` may stay unencrypted.
+- `SMTP_CA=/path/ca.pem` trusts the certificate of a mail server of your own, and only that.
+
+**Before you rely on it:** the encryption is Blood's own TLS 1.3, which its authors call pre-alpha and unaudited. Your mail
+password and every letter depend on it. To avoid it, run a mail relay such as Postfix on the same machine and use
+`SMTP_URL=smtp://localhost:25`.
+
+It speaks TLS 1.3 only. On 2026-12-29 it reached Gmail, Outlook, Amazon SES, Resend, SendGrid, Brevo and Fastmail as far as
+"please sign in". We have not sent through a paid account. Mailgun and Postmark accept only TLS 1.2, so they do not work.
 
 ## Limits
 
@@ -251,7 +285,7 @@ need real data: use `check_page` in a test. Passing it does not make a page acce
 
 ## What is missing
 
-No email, islands or native windows. SQLite is the only database.
+No islands or native windows. SQLite is the only database.
 Handlers get the path, parameters, form, query string and user, not request headers.
 There is no TLS: put a proxy in front. Blood's own cryptography is unaudited.
 
@@ -283,6 +317,6 @@ ps -o rss= -p $!
 
 ```sh
 blood test
-./check-new.sh            # makes a new app from your last commit, then uses it as a visitor and as an attacker
+./check-new.sh            # makes a new app from your last commit, then uses it as a visitor, an attacker and a bad mail server
 ./check-site.sh --write   # refreshes site/dist, which the host serves
 ```
