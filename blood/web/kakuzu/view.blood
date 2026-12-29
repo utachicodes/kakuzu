@@ -13,11 +13,17 @@ impl html.Render for Html {
 /// Marks markup as safe without checking it. Never pass user input.
 pub fn trusted(markup: str) -> Html { Html { raw: html.Html.raw_trusted(markup.clone()) } }
 
+/// What a template made, without copying it.
+fn finished(move raw: html.Html) -> Html { Html { raw } }
+
 /// Several views in a row, such as the lines of a list.
 pub fn join(parts: Vec<Html>) -> Html {
-    let all: Vec<u8> = []
-    for p in parts { all.append_move(std.bytes.of_str(p.as_str())) }
-    trusted(std.text.from_utf8_slice(all) catch { _ => "" })
+    let out = ""
+    let size: u64 = 0
+    for p in parts { size += p.as_str().len() }
+    out.reserve(size)
+    for p in parts { out.push(p.as_str()) }
+    Html { raw: html.Html.raw_trusted(move out) }
 }
 
 /// Templates. Every hole is escaped for the place it lands in: text, attribute, URL or CSS.
@@ -35,8 +41,7 @@ pub fn View.val<T: html.Render>(mut v: View, value: T) { v.inner.val(value) }
 
 pub fn View.finish(move v: View) -> kakuzu.Html {
     let View { inner } = v
-    let done = inner.finish()
-    kakuzu.trusted(done.as_str())
+    kakuzu.finished(inner.finish())
 }
 
 test "a script in user input stays text" {

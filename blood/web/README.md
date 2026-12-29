@@ -308,6 +308,19 @@ app.limit(.Post, "/contact", 5, 60)        // five a minute for each person, the
 - A request has a minute to arrive. In an app that takes files it has one second for every 64 KB of the largest form.
   A sender who goes silent for 20 seconds is dropped.
 
+## Kept pages
+
+A handler sees its request and nothing else. Blood refuses to compile one that reads a clock or a file, or that counts its
+visits. So the same request in the same second must give the same page, and Kakuzu makes that page once.
+
+- There is nothing to turn on and nothing to clear. A page is forgotten when the second is over.
+- Only pages for visitors who are not signed in are kept. A request with a session, a notice or a form is always answered
+  from scratch.
+- A page that reads the database is never kept, so nobody sees old data.
+- Kept pages take 4 MB at most.
+- A template costs time each time it runs, even a tiny one. For a mark that repeats, `kakuzu.trusted("<i></i>".repeat(72))` is
+  faster than 72 views. Use it only for markup you wrote yourself.
+
 ## Live pages
 
 ```blood
@@ -439,17 +452,19 @@ Measured 2026-12-29 with Blood 0.0.26 on an Apple M3 Pro, release build, one pro
 
 | Measure | Result |
 |---|---|
-| Resident memory after 60,000 requests for `/` | 4.0 MB |
-| Requests per second (`ab`, keep-alive, 32 connections), `/`, 19 KB of HTML | about 6,500 |
+| Resident memory after 60,000 requests for `/` | 4.1 MB |
+| Requests per second (`ab`, keep-alive, 32 connections), `/`, 19 KB of HTML | about 80,000 |
+| The same when every page has to be built | about 9,800 |
 | Site program size | 2.8 MB |
 
-Every request builds the page again, so a longer page is slower: `/start`, 6 KB, gives about 15,000. The day before, `/` was
-10 KB and gave 24,000. `bench/frameworks` compares servers with a faster client.
+The first number is a crowd on one page: see [Kept pages](#kept-pages). The second is what people who are signed in get, and
+a longer page makes it lower. `bench/frameworks` compares servers with a faster client.
 
 ```sh
 blood build site.main -o site-bin --release && PORT=8080 ./site-bin &
 ab -k -n 60000 -c 32 http://localhost:8080/
 ps -o rss= -p $!
+ab -k -n 60000 -c 32 -C __Host-session=x http://localhost:8080/   # a page for someone with a session is always built
 ```
 
 ## Before you push

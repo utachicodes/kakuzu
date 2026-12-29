@@ -1,0 +1,97 @@
+/// Finished pages, kept for the second they were made in.
+///
+/// Blood lets a handler see its request and nothing else: no clock, no file, no counter of its own. So the same
+/// request in the same second gives the same page, and making it twice is wasted work. Only pages for visitors
+/// who are not signed in are kept, and never one that asked the database.
+namespace kakuzu
+
+/// Most bytes of pages held at once. Past this, pages are made as usual.
+priv const MAX_KEPT: u64 = 4000000
+/// Counted for each page on top of its text, so many tiny ones cannot add up to much more than that.
+priv const EACH: u64 = 300
+
+/// What is left of a finished answer: nothing but the page.
+priv struct Page { content_type: str, body: Vec<u8>, part: bool }
+
+struct Kept {
+    priv second: i64 = 0
+    priv held: u64 = 0
+    priv pages: std.Map<str, Page>
+}
+
+fn nothing_kept() -> Kept { Kept { pages: std.Map.new() } }
+
+/// The page made for the same address in the same second.
+fn Kept.find(k: Kept, path: str, query: str, now: i64) -> Option<Response> {
+    if k.second != now { return .None }
+    let .Some(p) = k.pages.get_cloned("$path?$query") else { return .None }
+    let Page { content_type, body, part } = move p
+    .Some(Response { content_type, body: move body, part })
+}
+
+fn Kept.keep(mut k: Kept, path: str, query: str, now: i64, r: Response) {
+    if k.second != now { k.pages = std.Map.new(); k.held = 0; k.second = now }
+    let key = "$path?$query"
+    let size = r.body.len() + key.len() + EACH
+    if k.held + size > MAX_KEPT { return }
+    k.held = k.held + size
+    let _ = k.pages.put(key, Page { content_type: r.content_type.clone(), body: r.body.clone(), part: r.part })
+}
+
+/// True for a plain visit: nothing in it but an address.
+fn Asked.is_plain(a: Asked) -> bool {
+    a.method == .Get && a.token.is_empty() && a.heard.is_empty() && a.body.is_empty() && a.files.is_empty()
+}
+
+/// True for a page that is ready as it is. One that waits for the database, a form or a letter is not.
+fn Response.is_finished(r: Response) -> bool {
+    r.tasks.is_empty() && r.letters.is_empty() && r.say.is_empty() && r.location.is_empty() && r.save_as.is_empty() && !r.changed
+        && r.status == 200 && r.content_type.starts_with("text/html")
+}
+
+priv fn plain_visit(path: str) -> Asked {
+    Asked { method: .Get, path: path.clone(), body: "", files: [], query: "", token: "", heard: "", away: "", plain: false }
+}
+
+test "a page is kept for its address and its second only" {
+    let k = nothing_kept()
+    k.keep("/", "a=1", 10, page(kakuzu.view"<p>one</p>"))
+    assert k.find("/", "a=1", 10) is .Some(_)
+    for miss in [("/", "a=2"), ("/", ""), ("/b", "a=1")] { assert k.find(miss.0, miss.1, 10).is_none() }
+    assert k.find("/", "a=1", 11).is_none() && k.find("/", "a=1", 9).is_none()
+    k.keep("/b", "", 11, page(kakuzu.view"<p>two</p>"))
+    assert k.find("/", "a=1", 11).is_none()
+}
+
+test "a kept page is the page that was made" {
+    let k = nothing_kept()
+    for made in [page(kakuzu.view"<p>one</p>"), part(kakuzu.view"<p>one</p>")] {
+        k.keep("/", "", 10, made)
+        let .Some(again) = k.find("/", "", 10) else { assert false; return }
+        assert again.body == made.body && again.status == made.status && again.content_type == made.content_type && again.part == made.part
+    }
+}
+
+test "someone signed in, or with something to be told, never gets a kept page" {
+    assert plain_visit("/").is_plain()
+    assert !(Asked { token: "abc", ..plain_visit("/") }).is_plain()
+    assert !(Asked { heard: "Note saved.", ..plain_visit("/") }).is_plain()
+    assert !(Asked { method: .Post, ..plain_visit("/") }).is_plain()
+}
+
+test "only finished pages are kept" {
+    assert page(kakuzu.view"<p>hi</p>").is_finished()
+    let waiting = read(kakuzu.sql"select 1", { move _r, move _found => text("hi") }, Request { path: "/" })
+    for r in [redirect("/a"), text("hi"), page(kakuzu.view"").with_status(404), waiting, sign_in("a@example.com", "secret", "/"), sign_out("/")] {
+        assert !r.is_finished()
+    }
+}
+
+test "many addresses cannot fill the memory" {
+    let k = nothing_kept()
+    let big = Response { body: std.bytes.of_str("x".repeat(100000)) }
+    for i in 0..100 { k.keep("/$i", "", 10, big) }
+    assert k.held <= MAX_KEPT && k.pages.len() == 39
+    k.keep("/", "", 11, big)
+    assert k.pages.len() == 1
+}
