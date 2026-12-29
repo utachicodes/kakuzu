@@ -6,8 +6,7 @@ fn layout(title: str, r: kakuzu.Request, body: kakuzu.Html) -> kakuzu.Response {
     let links = if r.user.is_some() {
         kakuzu.view"""
             <a href="/notes">Notes</a>
-            <a href="/account">Account</a>
-            <form method="post" action="/signout"><button class="link">Sign out</button></form>
+            ${kakuzu.menu("Account", [kakuzu.link_to("Your account", "/account"), kakuzu.link_to("Second step", "/account/second-step"), kakuzu.button_to("Sign out", "/signout")])}
             """
     } else {
         kakuzu.view"""

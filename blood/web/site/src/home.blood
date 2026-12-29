@@ -113,21 +113,14 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <div class="wrap">
         <h2 id="looks">What you write</h2>
         <p class="lede">Routes you can read, handlers that are functions, and templates that know what they are escaping.</p>
-        <fieldset class="tabs">
-        <legend class="hide">Code examples</legend>
-        <label><input type="radio" name="tab" checked> A whole app</label>
-        <label><input type="radio" name="tab"> Routes</label>
-        <label><input type="radio" name="tab"> Accounts</label>
-        <label><input type="radio" name="tab"> Data</label>
-        <label><input type="radio" name="tab"> Live</label>
-        <label><input type="radio" name="tab"> An attack</label>
-        <div class="panel">${code("A whole Kakuzu app", HELLO)}</div>
-        <div class="panel">${code("Kakuzu routes", PARAMS)}</div>
-        <div class="panel">${code("Accounts in Kakuzu", ACCOUNTS)}</div>
-        <div class="panel">${code("A form that saves to a database", DATA)}</div>
-        <div class="panel">${code("A page that updates while it is open", LIVE)}</div>
-        <div class="panel">${code("How Kakuzu escapes an attack", ESCAPE)}</div>
-        </fieldset>
+        ${kakuzu.tabs("Code examples", [
+            ("A whole app", code("A whole Kakuzu app", HELLO)),
+            ("Routes", code("Kakuzu routes", PARAMS)),
+            ("Accounts", code("Accounts in Kakuzu", ACCOUNTS)),
+            ("Data", code("A form that saves to a database", DATA)),
+            ("Live", code("A page that updates while it is open", LIVE)),
+            ("An attack", code("How Kakuzu escapes an attack", ESCAPE)),
+        ])}
         </div>
         </section>
 
@@ -165,6 +158,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <li>Mail that is saved with the change, sent by another thread and tried again</li>
         <li>File uploads: photos checked, made smaller, and stripped of where they were taken</li>
         <li>A <a href="/library">standard library</a>: Markdown, dates, paging, notices, spreadsheets, JSON</li>
+        <li><a href="/kit">Menus, dialogs, tabs and accordions</a> with no JavaScript</li>
         <li>One binary that serves or exports the site</li>
         <li>A build that stops for a script, a dead link, a field with no label or an image with no alt text</li>
         <li>A new app in one command, with login and private notes working</li>

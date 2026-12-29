@@ -18,6 +18,10 @@ fn notes(move r: kakuzu.Request) -> kakuzu.Response {
         ${kakuzu.form(r, "/notes", note_fields(), "Save note")}
         ${kakuzu.live("/notes/list?page=${r.paging(20).number}")}
         <p><a href="/notes.csv">Download all as a spreadsheet</a></p>
+        ${kakuzu.dialog(r, "Delete all notes", "Delete every note?", kakuzu.view"""
+            <p>Photos go too. Nobody can bring them back.</p>
+            <form method="post" action="/notes/delete-all"><button class="button">Yes, delete them all</button></form>
+            """)}
         """)
 }
 
@@ -75,6 +79,10 @@ fn title_taken(move r: kakuzu.Request) -> kakuzu.Response {
 /// `owner` is in the query, so nobody can delete a note that is not theirs.
 fn delete_note(move r: kakuzu.Request) -> kakuzu.Response {
     kakuzu.write([kakuzu.sql"delete from notes where id = ${r.param(0)} and owner = ${r.me()}"], "/notes").saying("Note deleted.")
+}
+
+fn delete_all_notes(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.write([kakuzu.sql"delete from notes where owner = ${r.me()}"], "/notes").saying("All your notes are deleted.")
 }
 
 fn mail_note(move r: kakuzu.Request) -> kakuzu.Response {

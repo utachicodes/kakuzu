@@ -1,6 +1,6 @@
 namespace site
 
-pub fn kit(move _r: kakuzu.Request) -> kakuzu.Response {
+pub fn kit(move r: kakuzu.Request) -> kakuzu.Response {
     layout("/kit", "UI kit | Kakuzu", "Native controls, styled, with no JavaScript.", kakuzu.view"""
         <section class="night top">
         ${snow()}
@@ -12,14 +12,19 @@ pub fn kit(move _r: kakuzu.Request) -> kakuzu.Response {
         <section class="field">
         <div class="wrap kit">
         <article><h2>Menu</h2>
-        <button class="button" popovertarget="menu" id="menu-button">Open the menu</button>
-        <div popover id="menu" class="pop"><a href="/">Home</a><a href="/start">Start</a><a href="$REPO">GitHub</a></div>
-        <p>Closes with Escape or a click outside. Component libraries have shipped thousands of lines for this.</p></article>
+        ${kakuzu.menu("Open the menu", [kakuzu.link_to("Home", "/"), kakuzu.link_to("Start", "/start"), kakuzu.link_to("Library", "/library")])}
+        <p>Closes with Escape or a click outside. Component libraries have shipped thousands of lines for this.</p>
+        ${code("How to write a menu", "kakuzu.menu(\"Account\", [\n  kakuzu.link_to(\"You\", \"/you\"),\n  kakuzu.button_to(\"Leave\", \"/out\"),\n])")}</article>
 
-        <article><h2>Panel</h2>
-        <button class="button" popovertarget="panel">Open the panel</button>
-        <div popover id="panel" class="pop panel-pop" role="dialog" aria-labelledby="panel-title"><h3 id="panel-title">No portal was rendered</h3><p>The browser put this on top by itself.</p><button class="button" popovertarget="panel" popovertargetaction="hide">Close</button></div>
-        <p>Sits above everything, whatever the z-index next door says.</p></article>
+        <article><h2>Dialog</h2>
+        ${kakuzu.dialog(r, "Delete everything", "Are you sure?", kakuzu.view"<p>Relax. There is nothing here to delete, and no portal was rendered.</p>")}
+        <p>The page behind it waits, and the keyboard stays inside. The browser does both.</p>
+        ${code("How to write a dialog", "kakuzu.dialog(r,\n  \"Delete everything\",\n  \"Are you sure?\",\n  kakuzu.view\"<p>Relax.</p>\")")}</article>
+
+        <article><h2>Tabs</h2>
+        ${kakuzu.tabs("Your computer", [("macOS", kakuzu.view"<p>Works.</p>"), ("Linux", kakuzu.view"<p>Works too.</p>"), ("Windows", kakuzu.view"<p>Not tried. We said we would be honest.</p>")])}
+        <p>They are radio buttons, so the arrow keys work and a screen reader calls them a choice.</p>
+        ${code("How to write tabs", "kakuzu.tabs(\"Your computer\", [\n  (\"macOS\", mac),\n  (\"Linux\", linux),\n])")}</article>
 
         <article><h2>Switch</h2>
         <label class="field-row"><input type="checkbox" role="switch" checked> Send me nothing</label>
@@ -27,9 +32,12 @@ pub fn kit(move _r: kakuzu.Request) -> kakuzu.Response {
         <p>A checkbox. It always was.</p></article>
 
         <article><h2>Accordion</h2>
-        <details name="faq" open><summary>Does it need state management?</summary><p>No. It is open or it is not.</p></details>
-        <details name="faq"><summary>Only one stays open?</summary><p>Yes. They share a name.</p></details>
-        <details name="faq"><summary>What about animation?</summary><p>You just watched it.</p></details></article>
+        ${kakuzu.accordion([
+            ("Does it need state management?", kakuzu.view"<p>No. It is open or it is not.</p>"),
+            ("Only one stays open?", kakuzu.view"<p>Yes. They share a name.</p>"),
+            ("What about animation?", kakuzu.view"<p>You just watched it.</p>"),
+        ], "Questions")}
+        ${code("How to write an accordion", "kakuzu.accordion([\n  (\"Does it work?\", yes),\n  (\"Is it big?\", no),\n], \"Questions\")")}</article>
 
         <article><h2>Form</h2>
         <form method="get" action="/kit">

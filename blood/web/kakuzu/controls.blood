@@ -1,0 +1,140 @@
+/// Menus, dialogs, tabs and accordions, made of what the browser already has. No JavaScript.
+/// Each brings the stylesheet it needs. Your own CSS wins over everything in it.
+namespace kakuzu
+
+const CONTROLS_CSS_PATH: str = "/kakuzu-controls.css"
+priv const CONTROLS_LINK: str = "<link rel=\"stylesheet\" href=\"/kakuzu-controls.css\">"
+
+/// In a layer, so any rule an app writes outside one is stronger.
+const CONTROLS_CSS: str = r#"@layer kakuzu {
+.kakuzu-menu, .kakuzu-dialog { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 12px; background: Canvas; color: CanvasText; box-shadow: 0 12px 40px rgb(0 0 0 / .28) }
+.kakuzu-menu { min-width: 11rem; max-width: calc(100vw - 1rem); margin: 0; inset: auto; padding: .4rem; position-area: block-end span-inline-end; position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline }
+@supports not (position-area: bottom) { .kakuzu-menu { inset: 0; margin: auto } }
+.kakuzu-menu ul { margin: 0; padding: 0; list-style: none }
+.kakuzu-menu li { margin: 0 }
+.kakuzu-menu form { margin: 0 }
+.kakuzu-menu a, .kakuzu-menu button { display: flex; align-items: center; width: 100%; min-height: 44px; padding: .4rem .8rem; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer }
+.kakuzu-menu a:hover, .kakuzu-menu button:hover { background: color-mix(in srgb, currentColor 12%, transparent) }
+.kakuzu-dialog { width: min(32rem, 100vw - 2rem); max-height: calc(100dvh - 2rem); margin: auto; padding: 1.5rem; overflow: auto }
+.kakuzu-dialog > h2 { margin-top: 0 }
+.kakuzu-dialog::backdrop { background: rgb(0 0 0 / .5) }
+.kakuzu-tabs { display: flex; flex-wrap: wrap; gap: .4rem; min-width: 0; margin: 0; padding: 0; border: 0 }
+.kakuzu-tabs > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.kakuzu-tabs > label { position: relative; display: flex; align-items: center; min-height: 44px; padding: .4rem 1rem; border-radius: 8px; font-weight: 600; cursor: pointer }
+.kakuzu-tabs > label:hover { background: color-mix(in srgb, currentColor 12%, transparent) }
+.kakuzu-tabs > label:has(:checked) { box-shadow: inset 0 -3px currentColor }
+.kakuzu-tabs > label:has(:focus-visible) { outline: 3px solid; outline-offset: 2px }
+.kakuzu-tabs > label > input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer }
+.kakuzu-tabs > div { display: none; order: 1; flex: 1 0 100%; min-width: 0; padding-block: 1rem }
+.kakuzu-tabs > label:has(:checked) + div { display: block }
+.kakuzu-accordion > details { border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent); interpolate-size: allow-keywords }
+.kakuzu-accordion > details > summary { padding-block: .8rem; font-weight: 600; cursor: pointer }
+.kakuzu-accordion > details::details-content { height: 0; overflow: clip; transition: height .2s ease, content-visibility .2s allow-discrete }
+.kakuzu-accordion > details[open]::details-content { height: auto }
+@media (prefers-reduced-motion: reduce) { .kakuzu-accordion > details::details-content { transition: none } }
+@media print { .kakuzu-tabs > div { display: block; order: 0 } }
+}
+"#
+
+/// Whether a page needs the stylesheet, for export.
+fn has_controls(page: Vec<u8>) -> bool { std.bytes.find(page, 0, page.len(), CONTROLS_LINK) < page.len() }
+
+/// The same words always give the same id. Words with no Latin letters give one made of numbers.
+priv fn id_for(kind: str, words: str) -> str {
+    let name = slug(words)
+    if name.is_empty() {
+        let sum = 5381u64
+        for i in 0..words.len() { sum = (sum * 33 + words.byte(i).to_u64()) % 4294967291 }
+        name = "$sum"
+    }
+    "$kind-$name"
+}
+
+/// A line in a menu. Made by [[link_to]] and [[button_to]].
+pub struct Choice { priv label: str, priv path: str, priv sends: bool }
+
+/// A line in a menu that opens a page.
+pub fn link_to(label: str, path: str) -> Choice { Choice { label: label.clone(), path: path.clone(), sends: false } }
+
+/// A line in a menu that does something, such as signing out. It sends a form to `path`, so a link cannot trigger it.
+pub fn button_to(label: str, path: str) -> Choice { Choice { label: label.clone(), path: path.clone(), sends: true } }
+
+/// A button that opens a list of choices. Escape or a click elsewhere closes it.
+pub fn menu(label: str, choices: Vec<Choice>) -> Html {
+    let id = id_for("menu", label)
+    let lines: Vec<Html> = []
+    for c in choices {
+        lines.push(if c.sends {
+            kakuzu.view"""
+                <li><form method="post" action="${c.path}"><button>${c.label}</button></form></li>
+                """
+        } else {
+            kakuzu.view"""
+                <li><a href="${c.path}">${c.label}</a></li>
+                """
+        })
+    }
+    kakuzu.view"""
+        ${trusted(CONTROLS_LINK)}<button type="button" class="button kakuzu-open" popovertarget="$id">$label</button>
+        <div popover id="$id" class="kakuzu-menu"><ul>${join(lines)}</ul></div>
+        """
+}
+
+/// A button that opens a window over the page. The rest of the page waits until it is closed, with its button, with
+/// Escape or with a click beside it. Good for "are you sure?". A form that can be refused is better on a page of its
+/// own, because the next page starts with every dialog closed.
+pub fn dialog(r: Request, label: str, title: str, body: Html) -> Html {
+    let id = id_for("dialog", label)
+    // Browsers from before `command` open it as a popover instead.
+    kakuzu.view"""
+        ${trusted(CONTROLS_LINK)}<button type="button" class="button kakuzu-open" command="show-modal" commandfor="$id" popovertarget="$id">$label</button>
+        <dialog popover closedby="any" id="$id" class="kakuzu-dialog" aria-labelledby="$id-title">
+        <h2 id="$id-title">$title</h2>
+        $body
+        <p><button type="button" class="link kakuzu-close" command="close" commandfor="$id" popovertarget="$id" popovertargetaction="hide">${r.language.say(.Close)}</button></p>
+        </dialog>
+        """
+}
+
+/// Several panels in one place. `name` says what they are, for people who cannot see them. The arrow keys move
+/// between them. Printed, or without styles, all of them show.
+pub fn tabs(name: str, panels: Vec<(str, Html)>) -> Html {
+    let group = id_for("tabs", name)
+    let out: Vec<Html> = []
+    for i in 0..panels.len() {
+        let button = if i == 0 {
+            kakuzu.view"""
+                <input type="radio" name="$group" checked>
+                """
+        } else {
+            kakuzu.view"""
+                <input type="radio" name="$group">
+                """
+        }
+        out.push(kakuzu.view"""
+            <label>$button${panels[i].0}</label>
+            <div>${panels[i].1}</div>
+            """)
+    }
+    kakuzu.view"""
+        ${trusted(CONTROLS_LINK)}<fieldset class="kakuzu-tabs"><legend>$name</legend>${join(out)}</fieldset>
+        """
+}
+
+/// Questions that open to show their answer. Give them a `group` name and only one stays open.
+pub fn accordion(parts: Vec<(str, Html)>, group: str = "") -> Html {
+    let name = if group.is_empty() { "" } else { id_for("accordion", group) }
+    let out: Vec<Html> = []
+    for p in parts {
+        out.push(if name.is_empty() {
+            kakuzu.view"<details><summary>${p.0}</summary>${p.1}</details>"
+        } else {
+            kakuzu.view"""
+                <details name="$name"><summary>${p.0}</summary>${p.1}</details>
+                """
+        })
+    }
+    kakuzu.view"""
+        ${trusted(CONTROLS_LINK)}<div class="kakuzu-accordion">${join(out)}</div>
+        """
+}

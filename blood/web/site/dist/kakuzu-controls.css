@@ -1,0 +1,28 @@
+@layer kakuzu {
+.kakuzu-menu, .kakuzu-dialog { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 12px; background: Canvas; color: CanvasText; box-shadow: 0 12px 40px rgb(0 0 0 / .28) }
+.kakuzu-menu { min-width: 11rem; max-width: calc(100vw - 1rem); margin: 0; inset: auto; padding: .4rem; position-area: block-end span-inline-end; position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline }
+@supports not (position-area: bottom) { .kakuzu-menu { inset: 0; margin: auto } }
+.kakuzu-menu ul { margin: 0; padding: 0; list-style: none }
+.kakuzu-menu li { margin: 0 }
+.kakuzu-menu form { margin: 0 }
+.kakuzu-menu a, .kakuzu-menu button { display: flex; align-items: center; width: 100%; min-height: 44px; padding: .4rem .8rem; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer }
+.kakuzu-menu a:hover, .kakuzu-menu button:hover { background: color-mix(in srgb, currentColor 12%, transparent) }
+.kakuzu-dialog { width: min(32rem, 100vw - 2rem); max-height: calc(100dvh - 2rem); margin: auto; padding: 1.5rem; overflow: auto }
+.kakuzu-dialog > h2 { margin-top: 0 }
+.kakuzu-dialog::backdrop { background: rgb(0 0 0 / .5) }
+.kakuzu-tabs { display: flex; flex-wrap: wrap; gap: .4rem; min-width: 0; margin: 0; padding: 0; border: 0 }
+.kakuzu-tabs > legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.kakuzu-tabs > label { position: relative; display: flex; align-items: center; min-height: 44px; padding: .4rem 1rem; border-radius: 8px; font-weight: 600; cursor: pointer }
+.kakuzu-tabs > label:hover { background: color-mix(in srgb, currentColor 12%, transparent) }
+.kakuzu-tabs > label:has(:checked) { box-shadow: inset 0 -3px currentColor }
+.kakuzu-tabs > label:has(:focus-visible) { outline: 3px solid; outline-offset: 2px }
+.kakuzu-tabs > label > input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer }
+.kakuzu-tabs > div { display: none; order: 1; flex: 1 0 100%; min-width: 0; padding-block: 1rem }
+.kakuzu-tabs > label:has(:checked) + div { display: block }
+.kakuzu-accordion > details { border-bottom: 1px solid color-mix(in srgb, currentColor 25%, transparent); interpolate-size: allow-keywords }
+.kakuzu-accordion > details > summary { padding-block: .8rem; font-weight: 600; cursor: pointer }
+.kakuzu-accordion > details::details-content { height: 0; overflow: clip; transition: height .2s ease, content-visibility .2s allow-discrete }
+.kakuzu-accordion > details[open]::details-content { height: auto }
+@media (prefers-reduced-motion: reduce) { .kakuzu-accordion > details::details-content { transition: none } }
+@media print { .kakuzu-tabs > div { display: block; order: 0 } }
+}

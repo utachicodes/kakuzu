@@ -313,15 +313,20 @@ pub fn App.export(a: App, dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { 
         if r.method != .Get || r.pattern.contains("{") { continue }
         if needs_server(a.handle(.Get, r.pattern, "")) { fail Stopped { why: "${r.pattern} is private, live or reads the database, so it cannot become a file. Serve this app instead" } }
     }
+    let controls = false
     for r in a.routes {
         if r.method != .Get || r.pattern.contains("{") { continue }
         let res = a.handle(.Get, r.pattern, "")
+        if has_controls(res.body) { controls = true }
         write_out(out_file(dir, r.pattern), res.body)?
         std.sys.Stdio.write_out("${r.pattern}  html=${res.body.len()}b  js=0b\n")?
     }
     if a.missing.is_some() {
-        write_out("$dir/404.html", a.handle(.Get, "/404/not/found", "").body)?
+        let res = a.handle(.Get, "/404/not/found", "")
+        if has_controls(res.body) { controls = true }
+        write_out("$dir/404.html", res.body)?
     }
+    if controls { write_out("$dir$CONTROLS_CSS_PATH", std.bytes.of_str(CONTROLS_CSS))? }
     for f in a.loaded {
         write_out("$dir${f.path}", f.bytes)?
         std.sys.Stdio.write_out("${f.path}  ${f.bytes.len()}b\n")?

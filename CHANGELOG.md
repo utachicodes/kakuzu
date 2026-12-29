@@ -24,6 +24,9 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - Forms from one list of fields: the HTML, the browser's checks, the server's
   checks and the messages. A refused form keeps what was typed.
 - `check` also runs every query behind every page against empty tables.
+- Menus, dialogs, tabs and accordions with no JavaScript: `kakuzu.menu`, `dialog`,
+  `tabs` and `accordion`. They work by keyboard in Chromium, Firefox and WebKit.
+  The starter has an account menu and asks before deleting every note.
 - Pages that update while they are open, with no JavaScript: `kakuzu.live` shows
   a `kakuzu.part` and sends it again when data changes. The starter's notes use it.
 - Pages no longer wait while someone signs in: passwords are hashed on other

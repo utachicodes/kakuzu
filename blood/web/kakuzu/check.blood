@@ -79,7 +79,7 @@ priv fn local_path(link: str) -> Option<str> {
 priv fn App.answers(a: App, method: Method, path: str) -> bool {
     for r in a.routes { if r.method == method && match_path(r.pattern, path).is_some() { return true } }
     if method == .Post { return false }
-    if a.door(path).is_some() { return true }
+    if a.door(path).is_some() || path == CONTROLS_CSS_PATH { return true }
     for f in a.assets { if f.path == path { return true } }
     false
 }
