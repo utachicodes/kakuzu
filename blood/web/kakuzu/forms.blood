@@ -57,7 +57,8 @@ priv fn Field.refuse_file(f: Field, sent: Option<Upload>) -> Option<str> {
     if u.bytes.len() > f.most * MB { return .Some("Use a file of at most ${f.most} MB. This is ${(u.bytes.len() + MB - 1) / MB} MB.") }
     if f.kind is .Picture {
         if !is_picture(u.kind) { return .Some("Use a PNG, JPEG, GIF or WebP picture.") }
-        if clean_picture(u.kind, u.bytes).is_none() { return .Some("This picture is damaged. Try another one.") }
+        if !u.trouble.is_empty() { return .Some(u.trouble.clone()) }
+        if clean_picture(u.kind, u.bytes).is_none() { return .Some(UNREADABLE) }
     }
     .None
 }

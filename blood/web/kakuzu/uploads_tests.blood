@@ -130,3 +130,78 @@ test "check sees a form that sends files where none are taken" {
     assert a.check_page("/", page) == []
     assert a.upload_limit("//up") == .Some(10 * MB) && a.upload_limit("/other").is_none() && a.largest_body() == 10 * MB
 }
+
+/// Red at the top left, green beside it, blue below. The rest is white.
+priv fn flag(w: u32, h: u32) -> image.Image {
+    let pixels: Vec<u8> = []
+    for y in 0..h { for x in 0..w {
+        let left = x < w / 2
+        let top = y < h / 2
+        let c = if top && left { [255u8, 0, 0] } else if top { [0u8, 255, 0] } else if left { [0u8, 0, 255] } else { [255u8, 255, 255] }
+        for v in c { pixels.push(v) }
+        pixels.push(255)
+    } }
+    image.Image { w, h, pixels: move pixels }
+}
+
+/// The color in the middle of each quarter: top left, top right, bottom left, bottom right.
+priv fn corners(p: image.Image) -> str {
+    let out = ""
+    for y in [p.h / 4, p.h * 3 / 4] { for x in [p.w / 4, p.w * 3 / 4] {
+        let at = ((y * p.w + x) * 4).to_u64()
+        let (r, g, b) = (p.pixels[at] > 128, p.pixels[at + 1] > 128, p.pixels[at + 2] > 128)
+        out.push(if r && g && b { "w" } else if r { "r" } else if g { "g" } else { "b" })
+    } }
+    out
+}
+
+test "a photo is turned the right way up" {
+    let ways = ["rgbw", "grwb", "wbgr", "bwrg", "rbgw", "brwg", "wgbr", "gwrb"]
+    for i in 0..8u64 {
+        let p = turn(flag(40, 20), (i + 1).to_u8())
+        assert corners(p) == ways[i]
+        assert (p.w, p.h) == (if i < 4 { (40u32, 20u32) } else { (20u32, 40u32) })
+    }
+}
+
+test "a picture is made to fit, with a small copy" {
+    let png = image.png_encode(flag(400, 100))?
+    let u = shrink(upload("a.png", png), Sizes { fit: 200, small: 50 })
+    let (big, small) = (image.decode(u.bytes, image.Caps.default())?, image.decode(u.small, image.Caps.default())?)
+    assert (big.w, big.h, small.w, small.h) == (200, 50, 50, 13)
+    assert corners(big) == "rgbw" && corners(small) == "rgbw" && u.trouble == ""
+    // Small enough already, so not a byte changes.
+    assert shrink(upload("a.png", png), Sizes { fit: 400, small: 0 }).bytes == png
+    assert shrink(upload("a.png", png), Sizes { fit: 0, small: 50 }).bytes == png
+}
+
+test "a photo keeps its colors and loses its notes" {
+    let icc = [0u8; 200].to_vec()
+    for i in 0..4u64 { icc[16 + i] = "RGB ".byte(i) }
+    let made = image.jpeg_encode(flag(400, 200), 90)?
+    let photo = b"\xff\xd8\xff\xe1\x00\x22Exif\x00\x00MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00\xff\xe2\x00\xd8ICC_PROFILE\x00\x01\x01".to_vec()
+    photo.append_copy(icc)
+    photo.append_move(made[2..made.len()].to_vec())
+    let u = shrink(upload("a.jpg", photo), Sizes { fit: 100, small: 0 })
+    let p = image.decode(u.bytes, image.Caps.default())?
+    assert (p.w, p.h) == (50, 100) && corners(p) == "brwg"
+    assert profile("image/jpeg", u.bytes).icc == icc && jpeg_way(u.bytes) == 1
+}
+
+test "a picture that cannot be read says why" {
+    let png = image.png_encode(flag(40, 40))?
+    // It says it is 65535 by 65535.
+    let huge = png.clone()
+    for i in [18u64, 19, 22, 23] { huge[i] = 255 }
+    let crc = std.hash.crc32(huge[12..29])
+    for i in 0..4u64 { huge[29 + i] = ((crc >> (24 - i.to_u32() * 8)) & 0xff).to_u8() }
+    assert shrink(upload("a.png", huge), Sizes { fit: 20, small: 0 }).trouble == TOO_MANY_PIXELS
+    let broken = png.clone()
+    broken[50] = broken[50] ^ 0xff
+    let u = shrink(upload("a.png", broken), Sizes { fit: 20, small: 0 })
+    assert u.trouble == UNREADABLE
+    let asked = (Request { path: "/", files: [("photo", u)] }).validate([field("photo", "Photo").picture()])
+    assert !asked.ok()
+    let words = upload("a.txt", b"hello".to_vec())
+    assert shrink(upload("a.txt", b"hello".to_vec()), Sizes { fit: 20, small: 20 }) == words
+}
