@@ -28,7 +28,7 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
         if limited || (size > MB && app.is_guarded(path)) {
             let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
             let user: Option<User> = if token.is_empty() { .None } else { Store.who(token) }
-            if user.is_none() && app.is_guarded(path) { return .Reply(dress(redirect(app.sign_in_page), headers(app.sign_in_page, [], true))) }
+            if app.turned_away(path, user) is .Some(page) { return .Reply(dress(redirect(page), headers(page, [], true))) }
             if limited {
                 let who = match user { .Some(u) => "user ${u.id}", .None => app.address(every_header(req, app.visitor)) }
                 let now = std.sys.Clock.now().to_i64() / 1000000
@@ -70,8 +70,9 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
             // A link must never change an account, so tasks only run on POST.
             let outcome = if method == .Post { Store.settle(r.task(), user, token) } else { Outcome.Failed }
             match outcome {
-                .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Store.session_secs()); changed = true; let _ = post_letters(r) }
+                .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Store.session_secs()); changed = true; let _ = post_letters(r); Store.ring() }
                 .SignedOut => { cookie = session_cookie("", 0); changed = true; let _ = post_letters(r) }
+                .Changed => { changed = true; let _ = post_letters(r); Store.ring() }
                 .Sent => { Store.ring(); let _ = post_letters(r) }
                 .Refused(p) => {
                     // The form still needs the link it was opened with.

@@ -11,7 +11,7 @@ test "an account from sign up to password change" {
         defer bsqlite.Database.close(move d)
         create_tables(mut d)?
         let good = "correct horse battery"
-        let up = Task.SignUp { email: " Ada@Example.com ", password: good.clone() }
+        let up = Task.SignUp { email: " Ada@Example.com ", password: good.clone(), page: "" }
         let first = token_of(settle_task(mut d, QUICK, up, .None, "", 1000)?)
         assert first.len() == 43
         let ada = find_session(mut d, first, 1001)?
@@ -40,7 +40,7 @@ test "guessing stops, then the wait ends" {
         create_tables(mut d)?
         let good = Task.SignIn { email: "bo@example.com", password: "correct horse battery" }
         let bad = Task.SignIn { email: "bo@example.com", password: "nope" }
-        let _ = settle_task(mut d, QUICK, .SignUp { email: "bo@example.com", password: "correct horse battery" }, .None, "", 1000)?
+        let _ = settle_task(mut d, QUICK, .SignUp { email: "bo@example.com", password: "correct horse battery", page: "" }, .None, "", 1000)?
         assert settle_task(mut d, QUICK, bad, .None, "", 1000)? == .Refused(.Wrong)
         assert settle_task(mut d, QUICK, bad, .None, "", 1000)? == .Refused(.Wrong)
         assert settle_task(mut d, QUICK, bad, .None, "", 1000)? == .Refused(.Wait)
@@ -54,7 +54,7 @@ test "the database never holds a token or a password" {
         let d = bsqlite.Database.open_memory_rw()?
         defer bsqlite.Database.close(move d)
         create_tables(mut d)?
-        let token = token_of(settle_task(mut d, QUICK, .SignUp { email: "cy@example.com", password: "correct horse battery" }, .None, "", 1000)?)
+        let token = token_of(settle_task(mut d, QUICK, .SignUp { email: "cy@example.com", password: "correct horse battery", page: "" }, .None, "", 1000)?)
         assert d.query_params("select 1 from kakuzu_sessions where token = ?1", [sql(token)])?.is_empty()
         let stored = text_cell(d.query("select password from kakuzu_users")?, 0)
         assert stored.starts_with("$$argon2id$$v=19$$m=64,t=1,p=1$$")
@@ -68,7 +68,7 @@ test "the database never holds a token or a password" {
 /// The link in the newest letter, or nothing.
 priv fn mailed(mut d: bsqlite.Database) -> str needs { std.sys.Fs } fails { bsqlite.Error } {
     let words = text_cell(d.query("select body from kakuzu_mail order by id desc limit 1")?, 0)
-    let parts = words.split("/reset?link=")
+    let parts = words.split("?link=")
     if parts.len() == 2 { parts[1].split("\n")[0].clone() } else { "" }
 }
 
@@ -80,7 +80,7 @@ test "a forgotten password" {
         defer bsqlite.Database.close(move d)
         create_tables(mut d)?
         let ask = Task.SendReset { email: "Di@example.com", page: "/reset", subject: "Reset", words: "Here: LINK\nBye" }
-        let session = token_of(settle_task(mut d, QUICK, .SignUp { email: "di@example.com", password: "correct horse battery" }, .None, "", 1000)?)
+        let session = token_of(settle_task(mut d, QUICK, .SignUp { email: "di@example.com", password: "correct horse battery", page: "" }, .None, "", 1000)?)
         assert settle_task(mut d, QUICK, ask, .None, "", 1000, "https://example.com")? == .Sent
         let link = mailed(mut d)?
         assert link.len() == 43 && text_cell(d.query("select body from kakuzu_mail")?, 0) == "Here: https://example.com/reset?link=$link\nBye"
@@ -105,17 +105,83 @@ test "a forgotten password" {
     }
 }
 
+priv fn user_of(mut d: bsqlite.Database, token: str) -> User needs { std.sys.Fs } fails { bsqlite.Error } { find_session(mut d, token, 1000)? ?? User { id: 0, email: "" } }
+
+test "an address is confirmed only by its own account" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        create_tables(mut d)?
+        // Mallory signs up with Fay's address and waits for Fay to open the letter.
+        let mallory = token_of(settle_task(mut d, QUICK, .SignUp { email: "fay@example.com", password: "correct horse battery", page: "/confirm" }, .None, "", 1000)?)
+        let link = mailed(mut d)?
+        assert link.len() == 43
+        let gus = token_of(settle_task(mut d, QUICK, .SignUp { email: "gus@example.com", password: "correct horse battery", page: "" }, .None, "", 1000)?)
+        let as_gus = Option.Some(user_of(mut d, gus)?)
+        assert settle_task(mut d, QUICK, .Confirm { link: link.clone() }, .None, "", 1000)? == .Refused(.Account)
+        assert settle_task(mut d, QUICK, .Confirm { link: link.clone() }, as_gus, gus, 1000)? == .Refused(.Account)
+        assert settle_task(mut d, QUICK, .Confirm { link: "made-up" }, as_gus, gus, 1000)? == .Refused(.Link)
+        let owner = Option.Some(user_of(mut d, mallory)?)
+        assert !user_of(mut d, mallory)?.confirmed
+        // A link that confirms cannot reset, and one that resets cannot confirm.
+        assert settle_task(mut d, QUICK, .ResetPassword { link: link.clone(), next: "a much newer password" }, .None, "", 1000)? == .Refused(.Link)
+        assert settle_task(mut d, QUICK, .Confirm { link: link.clone() }, owner, mallory, 2800)? == .Refused(.Link)
+        assert settle_task(mut d, QUICK, .Confirm { link: link.clone() }, owner, mallory, 1001)? == .Changed
+        assert user_of(mut d, mallory)?.confirmed
+        assert settle_task(mut d, QUICK, .Confirm { link }, owner, mallory, 1002)? == .Refused(.Link)
+    }
+}
+
+test "changing address" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        let good = "correct horse battery"
+        let session = token_of(settle_task(mut d, QUICK, .SignUp { email: "hal@example.com", password: good.clone(), page: "" }, .None, "", 1000)?)
+        let _ = settle_task(mut d, QUICK, .SignUp { email: "ida@example.com", password: good.clone(), page: "" }, .None, "", 1000)?
+        let hal = Option.Some(user_of(mut d, session)?)
+        assert settle_task(mut d, QUICK, .ChangeEmail { email: "new@example.com", password: "wrong", page: "/confirm" }, hal, session, 1000)? == .Refused(.Wrong)
+        assert settle_task(mut d, QUICK, .ChangeEmail { email: "IDA@example.com", password: good.clone(), page: "/confirm" }, hal, session, 1000)? == .Refused(.Taken)
+        assert settle_task(mut d, QUICK, .ChangeEmail { email: "x\r\ny@example.com", password: good.clone(), page: "/confirm" }, hal, session, 1000)? == .Refused(.Email)
+        let _ = settle_task(mut d, QUICK, .SendReset { email: "hal@example.com", page: "/reset", subject: "x", words: "LINK?link=LINK" }, .None, "", 1000)?
+        assert settle_task(mut d, QUICK, .ChangeEmail { email: "new@example.com", password: good.clone(), page: "/confirm" }, hal, session, 1000)? == .Sent
+        // Nothing changes until the new address answers.
+        assert user_of(mut d, session)?.email == "hal@example.com"
+        let link = mailed(mut d)?
+        assert settle_task(mut d, QUICK, .Confirm { link }, hal, session, 1001)? == .Changed
+        assert user_of(mut d, session)? == User { id: 1, email: "new@example.com", confirmed: true }
+        // The old address is told, and links sent there are dead.
+        assert text_cell(d.query("select address from kakuzu_mail order by id desc limit 1")?, 0) == "hal@example.com"
+        assert d.query("select 1 from kakuzu_links")?.is_empty()
+    }
+}
+
+test "tables from an older version get the new columns" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        let _ = d.exec("create table kakuzu_users (id integer primary key autoincrement, email text not null unique, password text not null, created integer not null)")?
+        let _ = d.exec("insert into kakuzu_users (email, password, created) values ('old@example.com', 'x', 1)")?
+        create_tables(mut d)?
+        assert int_cell(d.query("select count(*) from kakuzu_users where confirmed = 0")?, 0) == 1
+    }
+}
+
 test "nobody can fill a mailbox with resets" {
     provide { std.sys.Host } {
         let d = bsqlite.Database.open_memory_rw()?
         defer bsqlite.Database.close(move d)
         create_tables(mut d)?
         let ask = Task.SendReset { email: "ed@example.com", page: "/reset", subject: "x", words: "LINK" }
-        let _ = settle_task(mut d, QUICK, .SignUp { email: "ed@example.com", password: "correct horse battery" }, .None, "", 1000)?
+        let _ = settle_task(mut d, QUICK, .SignUp { email: "ed@example.com", password: "correct horse battery", page: "" }, .None, "", 1000)?
         for _i in 0..9 { assert settle_task(mut d, QUICK, ask, .None, "", 1000)? == .Sent }
         assert letter_count(mut d)? == 3
+        // Asking for one kind of letter does not use up the other.
+        assert settle_task(mut d, QUICK, .SendConfirm { page: "/confirm" }, .Some(User { id: 1, email: "ed@example.com" }), "", 1000)? == .Sent
         assert settle_task(mut d, QUICK, ask, .None, "", 4601)? == .Sent
-        assert letter_count(mut d)? == 4
+        assert letter_count(mut d)? == 5
     }
 }
 

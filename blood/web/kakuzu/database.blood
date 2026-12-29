@@ -167,7 +167,7 @@ priv fn example(found: Rows, set: Vec<bsqlite.ColSpec>) -> Rows {
 /// with no rows and with one.
 fn App.check_queries(a: App, mut d: bsqlite.Database) -> Vec<Fault> needs { std.sys.Fs } {
     let out: Vec<Fault> = []
-    let someone = User { id: 1, email: "check@example.com" }
+    let someone = User { id: 1, email: "check@example.com", confirmed: true }
     for r in a.routes {
         if r.method != .Get { continue }
         let path = ""
