@@ -82,7 +82,8 @@ where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has e
   is more than one. Pages stay quick while people sign in. With 20 people signing in over and over on one Linux core, a page
   took 0.5 ms. Before this it took 535 ms. `check-accounts.sh` checks that pages do not wait.
 - At most 256 passwords wait at once. After that people are asked to try again.
-- Safari refuses the session cookie on `http://localhost`. Use Chrome or Firefox there.
+- Safari takes no `Secure` cookie on `http://localhost`. There it gets cookies named `local-…` without it, so you can try your
+  app. That stops when `SITE_URL` is set, so set it on a real server.
 
 Nobody outside the project has audited any of this.
 
@@ -310,7 +311,8 @@ after 20 MB of them. A part can be 200 KB. After 2,000 open pages, new ones are 
 Search engines and `curl` wait for an end that does not come, so keep live parts off pages they need.
 When something follows the part, such as a footer, the page sits in a shadow root: `#links` do not jump, and
 CSS that reaches from outside the part to inside it does not match. This needs a browser from 2024 or later.
-It was tested in Chrome only. Your proxy must not buffer responses and should speak HTTP/2, because
+`check-browsers.mjs` tests this in Chrome, Firefox and WebKit, the engine of Safari: updates, typing, signing out, a dead server
+and what a screen reader is given. Nobody has listened to it with a real screen reader yet. Your proxy must not buffer responses and should speak HTTP/2, because
 browsers open only six connections to one site over HTTP/1.1.
 
 Measured with 1,000 pages open on an Apple M3 Pro: a change reached all 50 windows of its owner in 22 ms,

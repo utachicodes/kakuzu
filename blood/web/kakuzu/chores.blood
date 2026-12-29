@@ -54,10 +54,10 @@ fn close_desk(move desk: std.sync.Channel<Chore>) {
 /// A form that is with a thread. An answer waits without the handler's functions: those may not be kept here.
 priv enum Waiting {
     Pictures { meta: http.RequestMeta, asked: Asked }
-    Visit { meta: http.RequestMeta, token: str, then: str }
+    Visit { meta: http.RequestMeta, token: str, then: str, plain: bool }
     Password {
         meta: http.RequestMeta, errand: Errand, user: Option<User>, token: str, path: str, query: str, heard: str
-        checking: str, status: u16, location: str, say: str, letters: Vec<Letter>
+        checking: str, plain: bool, status: u16, location: str, say: str, letters: Vec<Letter>
     }
 }
 
@@ -116,17 +116,17 @@ layer FormLane(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: s
                     match move value { .Pictures(files) => { asked.files = move files }, _ => {} }
                     settle(app.language, lane, desk, darkroom, trips, conn, weigh(lane, app, viewers, meta, move asked))
                 }
-                .Visit { meta, token, then } => {
+                .Visit { meta, token, then, plain } => {
                     let met = match move value { .Visit(m) => m, _ => Met {} }
                     if !met.why.is_empty() { std.sys.Stdio.eprintln("kakuzu: ${met.why}") }
                     let user = who_is(token)
                     let outcome = match met.who { .Some(p) => Store.arrive(p, user, token), .None => Outcome.Refused(.Away) }
-                    out.push(http.OffloadResult { conn, value: end_answer(app, viewers, meta, back_from(app, user, token, then), .Some(outcome)) })
+                    out.push(http.OffloadResult { conn, value: end_answer(app, viewers, meta, back_from(app, user, token, then, plain), .Some(outcome)) })
                 }
-                .Password { meta, errand, user, token, path, query, heard, checking: _, status, location, say, letters } => {
+                .Password { meta, errand, user, token, path, query, heard, checking: _, plain, status, location, say, letters } => {
                     let outcome = match move value { .Password(proof) => Store.finish(errand, user, token, proof), _ => Outcome.Failed }
                     let r = Response { say, letters: move letters, ..redirect(location).with_status(status) }
-                    out.push(http.OffloadResult { conn, value: end_answer(app, viewers, meta, Begun { r: move r, user, token, path, query, heard }, .Some(outcome)) })
+                    out.push(http.OffloadResult { conn, value: end_answer(app, viewers, meta, Begun { r: move r, user, token, path, query, heard, plain }, .Some(outcome)) })
                 }
             }
         }
@@ -205,14 +205,14 @@ priv fn weigh(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: st
     let address = match work.guess { .Some(g) => g.email.clone(), .None => "" }
     .Wait { what: .Password(move work), form: .Password {
         meta, errand: move errand, user: b.user.clone(), token: b.token.clone(), path: b.path.clone(), query: b.query.clone(), heard: b.heard.clone()
-        checking: address, status: b.r.status, location: b.r.location.clone(), say: b.r.say.clone(), letters: b.r.letters.clone()
+        checking: address, plain: b.plain, status: b.r.status, location: b.r.location.clone(), say: b.r.say.clone(), letters: b.r.letters.clone()
     } }
 }
 
 /// The answer to someone who comes back. A refusal shows on the sign-in page, or where they were going if they are signed in.
-priv fn back_from(app: App, user: Option<User>, token: str, then: str) -> Begun {
+priv fn back_from(app: App, user: Option<User>, token: str, then: str, plain: bool) -> Begun {
     let page = if user.is_some() { then.clone() } else { app.sign_in_page.clone() }
-    Begun { r: redirect(then), user: user.clone(), token: token.clone(), path: page, query: "", heard: "" }
+    Begun { r: redirect(then), user: user.clone(), token: token.clone(), path: page, query: "", heard: "", plain }
 }
 
 /// `/sign-in-with/github` sends people away, and `/sign-in-with/github/back` is where they return.
@@ -220,14 +220,14 @@ priv fn at_door(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: 
     let returning = asked.path.ends_with("/back")
     let at = if returning { asked.path[0..asked.path.len() - 5].clone() } else { asked.path.clone() }
     let .Some((service, then)) = app.door(at) else { return weigh(lane, app, viewers, meta, move asked) }
-    let b = back_from(app, who_is(asked.token), asked.token, then)
+    let b = back_from(app, who_is(asked.token), asked.token, then, asked.plain)
     let keys: Option<Keys> = .None
     for k in doors { if k.service == service { keys = .Some(k.clone()) } }
     let .Some(k) = move keys else { return .Answer(end_answer(app, viewers, meta, move b, .Some(.Refused(.Away)))) }
     if !returning {
         let secret = Store.secret()
         if secret.is_empty() { return .Answer(end_answer(app, viewers, meta, move b, .Some(.Refused(.Away)))) }
-        return .Answer(send_away(k.leave(site, secret), secret))
+        return .Answer(send_away(k.leave(site, secret), secret, asked.plain))
     }
     let asked_for = Request { path: "/", query: asked.query.clone() }
     let code = asked_for.search("code")
@@ -236,5 +236,5 @@ priv fn at_door(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: 
         return .Answer(end_answer(app, viewers, meta, move b, .Some(.Refused(.Away))))
     }
     let visit = Visit { keys: move k, code, secret: asked.away.clone(), back: back_address(site, service) }
-    .Wait { what: .Visit(move visit), form: .Visit { meta, token: asked.token.clone(), then } }
+    .Wait { what: .Visit(move visit), form: .Visit { meta, token: asked.token.clone(), then, plain: asked.plain } }
 }

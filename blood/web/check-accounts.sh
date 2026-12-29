@@ -228,6 +228,17 @@ is "database is private to its owner" "$(ls -l "$tmp"/app.db* | cut -c1-10 | sor
 is "check runs the queries" "$(cd "$tmp" && "$STARTER_BIN" check 2>&1)" "Every page is fine."
 is "export refuses pages with data" "$(cd "$tmp" && "$STARTER_BIN" export out 2>&1 | grep -c 'cannot become a file')" 1
 is "nothing logged" "$(grep -vc 'http://localhost' "$tmp/log" || true)" 0
+# Safari takes no Secure cookie on http://localhost, so it gets others there, and nowhere else.
+mac='User-Agent: Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15'
+names() { sed -n 's/^[Ss]et-[Cc]ookie: \([^=]*\)=.*/\1/p' "$tmp/h" | sort -u | tr '\n' ' '; }
+post /signup '' $(form kim@example.com correct-horse-battery) -H "$mac" -H "Origin: $base" > /dev/null
+is "Safari on this computer can sign up" "$(names)" "local-notice local-session "
+kim=$(sed -n 's/^[Ss]et-[Cc]ookie: local-session=\([^;]*\).*/\1/p' "$tmp/h")
+is "and is known by it" "$(curl -s -o /dev/null -w '%{http_code}' -H "$mac" -H "Cookie: local-session=$kim" $base/account)" 200
+is "no other browser is" "$(curl -s -o /dev/null -w '%{http_code}' -H "Cookie: local-session=$kim" $base/account)" 303
+is "nor Safari behind a proxy" "$(curl -s -o /dev/null -w '%{http_code}' -H "$mac" -H 'X-Forwarded-For: 192.0.2.1' -H "Cookie: local-session=$kim" $base/account) $(curl -s -o /dev/null -w '%{http_code}' -H "$mac" -H 'Host: example.com' -H "Cookie: local-session=$kim" $base/account)" "303 303"
+post /login '' $(form kim@example.com correct-horse-battery) -H "$mac" -H 'Origin: https://example.com' > /dev/null
+is "a page on a real site never gets one" "$(names)" "__Host-session "
 # A second step at sign-in. code KEY OFFSET -> the six digits, that many turns from now.
 code() { python3 -I -c "import base64,hashlib,hmac,struct,sys,time; k=base64.b32decode(sys.argv[1]); m=hmac.new(k,struct.pack('>Q',int(time.time())//30+int(sys.argv[2])),hashlib.sha1).digest(); o=m[19]&15; print('%06d'%((struct.unpack('>I',m[o:o+4])[0]&0x7fffffff)%1000000))" "$1" "$2"; }
 post /signup '' $(form ida@example.com correct-horse-battery) > /dev/null; ida=$(cat "$tmp/cookie")

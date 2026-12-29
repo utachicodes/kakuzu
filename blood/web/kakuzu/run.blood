@@ -28,7 +28,7 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
         if method == .Post && from_elsewhere(req) { return .Reply(dress(elsewhere(app.language), headers("", [], true))) }
         let limited = app.is_limited(method, path)
         if limited || (size > MB && app.is_guarded(path)) {
-            let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
+            let token = read_cookie(app, req, SESSION_COOKIE)
             let user: Option<User> = if token.is_empty() { .None } else { Store.who(token) }
             if app.turned_away(path, user) is .Some(page) { return .Reply(dress(redirect(page), headers(page, [], true))) }
             if limited {
@@ -79,12 +79,12 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
 }
 
 /// A request as the handler needs it.
-struct Asked { method: Method, path: str, body: str, files: Vec<(str, Upload)>, query: str, token: str, heard: str, away: str }
+struct Asked { method: Method, path: str, body: str, files: Vec<(str, Upload)>, query: str, token: str, heard: str, away: str, plain: bool }
 
 enum Start { Ready(http.Outcome), Asked(Asked) }
 
 /// An answer that may still wait for its task.
-struct Begun { r: Response, user: Option<User>, token: str, path: str, query: str, heard: str }
+struct Begun { r: Response, user: Option<User>, token: str, path: str, query: str, heard: str, plain: bool }
 
 /// Reads a request that has arrived in full.
 fn read_request(app: App, req: http.Request) -> Start {
@@ -104,12 +104,12 @@ fn read_request(app: App, req: http.Request) -> Start {
         body = parts.0
         files = parts.1
     }
-    let token = http.Cookie.get(req.header("Cookie") ?? "", SESSION_COOKIE) ?? ""
-    let heard = read_notice(req.header("Cookie") ?? "")
-    let away = http.Cookie.get(req.header("Cookie") ?? "", AWAY_COOKIE) ?? ""
+    let token = read_cookie(app, req, SESSION_COOKIE)
+    let heard = read_notice(read_cookie(app, req, NOTICE_COOKIE))
+    let away = read_cookie(app, req, AWAY_COOKIE)
     // Another site must not send someone off to connect a service to their account.
     if app.door(path).is_some() && from_elsewhere(req) { return .Ready(.Reply(dress(elsewhere(app.language), headers("", [], true)))) }
-    .Asked(Asked { method, path: path.clone(), body: body.clone(), files: move files, query: query.clone(), token, heard, away })
+    .Asked(Asked { method, path: path.clone(), body: body.clone(), files: move files, query: query.clone(), token, heard, away, plain: wants_plain(app, req) })
 }
 
 priv fn who_is(token: str) -> Option<User> needs { Store } { if token.is_empty() { .None } else { Store.who(token) } }
@@ -125,15 +125,15 @@ fn picture_work(app: App, a: Asked) -> Option<Sizes> needs { Store } {
 
 /// Runs the handler.
 fn run_handler(app: App, move a: Asked) -> Begun needs { Store, std.sys.Clock } {
-    let Asked { method, path, body, files, query, token, heard, away: _ } = move a
+    let Asked { method, path, body, files, query, token, heard, away: _, plain } = move a
     let user = who_is(token)
     let r = app.respond(method, Request { path: path.clone(), body, files: move files, query: query.clone(), user: user.clone(), now: seconds_now(), notice: heard.clone() })
-    Begun { r: move r, user, token, path, query, heard }
+    Begun { r: move r, user, token, path, query, heard, plain }
 }
 
 /// Turns what the handler said, and what became of its task, into the answer.
 fn end_answer(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, meta: http.RequestMeta, move b: Begun, outcome: Option<Outcome>) -> http.Outcome needs { Store, std.sys.Clock } {
-    let Begun { r, user, token, path, query, heard } = move b
+    let Begun { r, user, token, path, query, heard, plain } = move b
     let cookie = ""
     let changed = r.changed
     if outcome is .Some(done) {
@@ -164,6 +164,7 @@ fn end_answer(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, meta:
     let cookies: Vec<str> = []
     if !cookie.is_empty() { cookies.push(cookie) }
     if !r.say.is_empty() { cookies.push(notice_cookie(r.say)) } else if shows && !heard.is_empty() { cookies.push(notice_cookie("")) }
+    if plain { cookies = cookies.map { c => plain_cookie(c) } }
     let private_page = user.is_some() || !cookies.is_empty() || app.is_guarded(path)
     if shows {
         if r.live_cut() is .Some(c) {
@@ -182,10 +183,40 @@ fn end_answer(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, meta:
 }
 
 /// The only answer that leads to another site. The address was put together here.
-fn send_away(to: str, secret: str) -> http.Outcome {
+fn send_away(to: str, secret: str, plain: bool) -> http.Outcome {
     let cookie = "$AWAY_COOKIE=$secret; Path=/; Max-Age=600; Secure; HttpOnly; SameSite=Lax"
-    .Reply(dress(text("").with_status(303), headers(to, [cookie], true)))
+    .Reply(dress(text("").with_status(303), headers(to, [if plain { plain_cookie(cookie) } else { cookie }], true)))
 }
+
+/// Safari refuses `Secure` cookies on `http://localhost`, so nobody could try their own app in it. There, and only there,
+/// it gets the same cookies under another name. Never when `SITE_URL` is set or a proxy passed the request on.
+priv fn is_local_safari(app: App, req: http.Request) -> bool {
+    let agent = req.header("User-Agent") ?? ""
+    app.on_laptop && agent.contains("Safari/") && !agent.contains("Chrome/") && !agent.contains("Chromium/")
+        && is_local("http://${req.header("Host") ?? ""}") && req.header("X-Forwarded-For").is_none() && req.header("X-Forwarded-Proto").is_none()
+}
+
+fn is_local(address: str) -> bool {
+    for start in ["http://localhost", "http://127.0.0.1"] {
+        if address == start || address.starts_with("$start:") || address.starts_with("$start/") { return true }
+    }
+    false
+}
+
+/// The browser itself has to say that its page is on `http://localhost`. A proxy can hide the real host, not this.
+priv fn wants_plain(app: App, req: http.Request) -> bool {
+    is_local_safari(app, req) && is_local(req.header("Origin") ?? req.header("Referer") ?? "")
+}
+
+priv fn read_cookie(app: App, req: http.Request, name: str) -> str {
+    let all = req.header("Cookie") ?? ""
+    if http.Cookie.get(all, name) is .Some(value) { return value.clone() }
+    if is_local_safari(app, req) { http.Cookie.get(all, plain_name(name)) ?? "" } else { "" }
+}
+
+priv fn plain_name(name: str) -> str { "local-${name["__Host-".len()..name.len()]}" }
+
+fn plain_cookie(cookie: str) -> str { plain_name(cookie).replace("; Secure; HttpOnly", "; HttpOnly") }
 
 priv fn from_elsewhere(req: http.Request) -> bool {
     cross_site(req.header("Sec-Fetch-Site") ?? "", req.header("Origin") ?? "", req.header("Host") ?? "")
@@ -486,6 +517,7 @@ priv fn make_private(file: str) needs { std.sys.Fs } fails { std.sys.IoError } {
 priv fn App.start(mut a: App) -> Option<u16> needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, Stopped } {
     load_assets(mut a)?
     load_zone(mut a)?
+    a.on_laptop = std.sys.Env.var_non_empty("SITE_URL").is_none()
     let args = std.os.args()
     let verb = if args.len() > 0 { args[0].clone() } else { "serve" }
     if verb == "export" {
@@ -511,6 +543,12 @@ priv fn App.start(mut a: App) -> Option<u16> needs { std.sys.Fs, std.sys.Env, st
     }
     std.sys.Stdio.eprintln("kakuzu: http://localhost:$port")
     .Some(port)
+}
+
+test "a cookie without encryption is for this computer only" {
+    assert is_local("http://localhost:3000") && is_local("http://127.0.0.1/x") && is_local("http://localhost")
+    for far in ["", "null", "https://localhost:3000", "http://localhost.evil.example", "http://example.com/http://localhost", "http://127.0.0.10"] { assert !is_local(far) }
+    assert plain_cookie(session_cookie("abc", 5)) == "local-session=abc; Path=/; Max-Age=5; HttpOnly; SameSite=Lax"
 }
 
 test "only finished pages can become files" {
