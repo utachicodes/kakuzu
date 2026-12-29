@@ -9,10 +9,12 @@ stop() { [ -z "$app" ] || { kill "$app" 2>/dev/null || true; wait "$app" 2>/dev/
 trap 'stop; [ -z "$far" ] || kill "$far" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 # The starter with the services turned on, in a copy.
 if [ -z "${SERVICES_BIN:-}" ]; then
-  mkdir "$tmp/src"
-  cp -R kakuzu starter hello site workspace.blood package.lock "$tmp/src/"
-  sed 's|// app.sign_in_with(.GitHub, "/account")|app.sign_in_with(.GitHub, "/account"); app.sign_in_with(.Google, "/account")|' starter/src/main.blood > "$tmp/src/starter/src/main.blood"
-  (cd "$tmp/src" && blood build starter.main -o "$tmp/starter" --release)
+  # Blood keeps its work for each folder, so CI names one that stays the same.
+  src=${SERVICES_SRC:-$tmp/src}
+  mkdir "$src"
+  cp -R kakuzu starter hello site workspace.blood package.lock "$src/"
+  sed 's|// app.sign_in_with(.GitHub, "/account")|app.sign_in_with(.GitHub, "/account"); app.sign_in_with(.Google, "/account")|' starter/src/main.blood > "$src/starter/src/main.blood"
+  (cd "$src" && blood build starter.main -o "$tmp/starter" --release)
   SERVICES_BIN="$tmp/starter"
 fi
 port=${CHECK_PORT:-8796}
