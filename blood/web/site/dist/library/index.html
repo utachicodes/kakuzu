@@ -103,9 +103,10 @@ kakuzu.notice(r)</code></pre>
 </div>
 </article><article>
 <h2>Photos people send</h2>
-<p>It reads the file, not its name. It removes the place, the time and the phone, and leaves the pixels alone.</p>
+<p>It reads the file, not its name. It removes the place, the time and the phone. A photo of 12 million pixels becomes one that fits the page, and nobody waits for that.</p>
 <div class="two">
-<pre tabindex="0" role="region" aria-label="How to use it: Photos people send"><code>app.allow_upload(&quot;/notes&quot;, 10)
+<pre tabindex="0" role="region" aria-label="How to use it: Photos people send"><code>app.allow_upload(&quot;/notes&quot;, 20)
+app.fit_pictures(&quot;/notes&quot;, 1600)
 
 kakuzu.field(&quot;photo&quot;, &quot;Photo&quot;).picture()</code></pre>
 <div class="result"><p>Someone sends a web page named <code>cat.png</code>. The form says:</p><p class="notice">Use a PNG, JPEG, GIF or WebP picture.</p></div>

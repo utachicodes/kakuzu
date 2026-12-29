@@ -52,8 +52,8 @@ pub fn library(move _r: kakuzu.Request) -> kakuzu.Response {
             "let p = r.paging(20)\n\nkakuzu.sql\"select title from notes\n    limit $${p.size} offset $${p.skip()}\"\n\np.links(total)", asked.paging(20).links(60)),
         entry("“Saved.”", "Say something on the next page, once. If the change fails, nothing is said.",
             "kakuzu.write([change], \"/notes\")\n    .saying(\"Note saved.\")\n\n// on the next page\nkakuzu.notice(r)", kakuzu.notice(asked)),
-        entry("Photos people send", "It reads the file, not its name. It removes the place, the time and the phone, and leaves the pixels alone.",
-            "app.allow_upload(\"/notes\", 10)\n\nkakuzu.field(\"photo\", \"Photo\").picture()", kakuzu.view"""
+        entry("Photos people send", "It reads the file, not its name. It removes the place, the time and the phone. A photo of 12 million pixels becomes one that fits the page, and nobody waits for that.",
+            "app.allow_upload(\"/notes\", 20)\napp.fit_pictures(\"/notes\", 1600)\n\nkakuzu.field(\"photo\", \"Photo\").picture()", kakuzu.view"""
                 <p>Someone sends a web page named <code>cat.png</code>. The form says:</p><p class="notice">${tried.error("photo")}</p>
                 """),
         entry("Someone in a hurry", "Five tries a minute, then a wait. A made-up address does not start the count again.",

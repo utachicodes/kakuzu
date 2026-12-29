@@ -6,7 +6,7 @@ fn note_fields() -> Vec<kakuzu.Field> {
     [
         kakuzu.field("title", "Title").required().max(80),
         kakuzu.field("body", "Note").long().max(2000).help("Markdown works: **bold**, lists, links."),
-        kakuzu.field("photo", "Photo").picture().help("Up to 5 MB. Where it was taken is removed."),
+        kakuzu.field("photo", "Photo").picture().help("Photos up to 20 MB are made smaller. Where it was taken is removed."),
     ]
 }
 
@@ -38,7 +38,7 @@ fn note_lines(move r: kakuzu.Request, move answers: Vec<kakuzu.Rows>) -> kakuzu.
         let title = found.text(i, "title")
         let photo = if found.int(i, "has_photo") == 0 { kakuzu.view"" } else {
             kakuzu.view"""
-                <img src="/notes/${found.text(i, "id")}/photo" alt="Photo for $title" loading="lazy">
+                <a href="/notes/${found.text(i, "id")}/photo"><img src="/notes/${found.text(i, "id")}/small" alt="Photo for $title" loading="lazy"></a>
                 """
         }
         lines.push(kakuzu.view"""
@@ -63,7 +63,8 @@ fn add_note(move r: kakuzu.Request) -> kakuzu.Response {
     let checked = (move r).validate(note_fields())
     if !checked.ok() { return notes(move checked).with_status(422) }
     let photo: Option<Vec<u8>> = match checked.file("photo") { .Some(f) => .Some(f.bytes.clone()), .None => .None }
-    let change = kakuzu.sql"insert into notes (owner, title, body, saved, photo) values (${checked.me()}, ${checked.form("title").trim().clone()}, ${checked.form("body")}, ${checked.now}, $photo)"
+    let small: Option<Vec<u8>> = match checked.file("photo") { .Some(f) => .Some(f.small.clone()), .None => .None }
+    let change = kakuzu.sql"insert into notes (owner, title, body, saved, photo, small) values (${checked.me()}, ${checked.form("title").trim().clone()}, ${checked.form("body")}, ${checked.now}, $photo, $small)"
     kakuzu.write([change], "/notes").saying("Note saved.").if_taken(title_taken, checked)
 }
 
@@ -89,6 +90,11 @@ fn note_letter(move r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Respon
 
 fn photo(move r: kakuzu.Request) -> kakuzu.Response {
     kakuzu.read(kakuzu.sql"select photo from notes where id = ${r.param(0)} and owner = ${r.me()}", show_photo, r)
+}
+
+/// A photo saved before there were small copies is shown whole.
+fn small_photo(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.read(kakuzu.sql"select coalesce(small, photo) as photo from notes where id = ${r.param(0)} and owner = ${r.me()}", show_photo, r)
 }
 
 fn show_photo(move _r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Response { kakuzu.picture(found.bytes(0, "photo")) }

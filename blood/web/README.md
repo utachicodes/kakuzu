@@ -143,7 +143,8 @@ Passwords are never sent back to the page.
 ## Files people send
 
 ```blood
-app.allow_upload("/notes", 10)                               // this path takes files, 10 MB for the whole form
+app.allow_upload("/notes", 20)                               // this path takes files, 20 MB for the whole form
+app.fit_pictures("/notes", 1600, 480)                        // pictures fit 1600 pixels, with a small copy of 480
 
 kakuzu.field("photo", "Photo").picture()                     // in the list of fields
 
@@ -156,6 +157,13 @@ kakuzu.picture(found.bytes(0, "photo"))                      // the answer of a 
 - Files live in the database, in a `blob` column. They are in your backup too, and deleting the row deletes the picture.
 - `.picture()` takes PNG, JPEG, GIF and WebP, up to 5 MB. `.megabytes(8)` changes that. The kind is read from the
   file, not from its name. SVG is refused, because it can hold scripts.
+- `fit_pictures` works before your handler runs, on a thread of its own, so pages do not wait. A 12-megapixel test
+  picture took a tenth of a second and went from 1 MB to 183 KB. `f.small` holds the small copy.
+  - Photos are turned the right way up and keep their color profile. JPEG and WebP photos become JPEG. PNG stays PNG,
+    and what you can see through stays so.
+  - A copy that would take more bytes is not used. Animations are left alone and get a still small copy.
+  - A JPEG may have 52 million pixels, anything else 25 million. More is refused before it is unpacked. Unpacking the
+    largest ones takes about 200 MB of memory, one at a time.
 - `validate` takes out what the camera wrote: place, time, phone. The pixels are untouched and photos stay the
   right way up. GIF is kept as it is. Skip `validate` and you keep the original.
 - `.file()` takes anything and checks nothing but the size. Give it back with `kakuzu.download`, never as a page.

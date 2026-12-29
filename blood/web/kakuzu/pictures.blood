@@ -1,0 +1,210 @@
+/// Makes pictures smaller, on a thread of its own. `app.fit_pictures("/notes", 1600, 480)`.
+namespace kakuzu
+
+/// How long the longer side of a picture may be, in pixels. 0 leaves it alone, or makes no small copy.
+@derive(Copy) struct Sizes { fit: u32, small: u32 }
+
+/// The newest phones take photos of 50 million pixels. A JPEG is unpacked at the size it is needed, others in full.
+priv const MOST_JPEG: u64 = 52000000
+priv const MOST_OTHER: u64 = 25000000
+priv const QUALITY: u32 = 82
+
+const TOO_MANY_PIXELS: str = "This picture has too many pixels. Use a smaller one."
+const UNREADABLE: str = "This picture is damaged. Try another one."
+
+/// The same file with a smaller picture in it. Anything that is no picture comes back as it was.
+fn shrink(move u: Upload, s: Sizes) -> Upload {
+    if !is_picture(u.kind) { return u }
+    let .Some(clean) = clean_picture(u.kind, u.bytes) else { return Upload { trouble: UNREADABLE, ..u } }
+    try {
+        let (bytes, small) = smaller(u.kind, clean, s)?
+        Upload { kind: kind_of(bytes), bytes, small, ..u }
+    } catch {
+        image.Error.PixelLimit { .. } => Upload { trouble: TOO_MANY_PIXELS, ..u }
+        _ => Upload { trouble: UNREADABLE, ..u }
+    }
+}
+
+fn shrink_all(move files: Vec<(str, Upload)>, s: Sizes) -> Vec<(str, Upload)> {
+    let out: Vec<(str, Upload)> = []
+    for f in move files { out.push((f.0.clone(), shrink(f.1.clone(), s))) }
+    out
+}
+
+priv fn smaller(kind: str, b: Vec<u8>, s: Sizes) -> (Vec<u8>, Vec<u8>) fails { image.Error } {
+    let caps = image.Caps { max_pixels: if kind == "image/jpeg" { MOST_JPEG } else { MOST_OTHER } }
+    let head = image.inspect(b, caps)?
+    let long = if head.w > head.h { head.w } else { head.h }
+    // Shrinking something that moves would stop it.
+    let keep = s.fit == 0 || long <= s.fit || kind == "image/gif" || moves(kind, b)
+    if keep && s.small == 0 { return (b.clone(), []) }
+    if keep && long <= s.small && kind != "image/gif" && !moves(kind, b) { return (b.clone(), b.clone()) }
+    let target = if keep { s.small } else { s.fit }
+    let whole = if kind == "image/jpeg" { image.jpeg_decode_with(b, caps, image.JpegOptions { scale: eighths(long, target) })? } else { image.decode(b, caps)? }
+    let way = if kind == "image/jpeg" { jpeg_way(b) } else { 1 }
+    let drawn = turn(to_size(move whole, target)?, way)
+    let colors = profile(kind, b)
+    let first = lighter(pack(kind, drawn, colors)?, b)
+    if keep { return (b.clone(), move first) }
+    if s.small == 0 { return (move first, []) }
+    let second = if s.small >= s.fit { first.clone() } else { lighter(pack(kind, to_size(move drawn, s.small)?, colors)?, b) }
+    (move first, move second)
+}
+
+/// Fewer pixels can take more bytes, above all in a WebP you can see through. The file stays as it was then.
+priv fn lighter(move made: Vec<u8>, was: Vec<u8>) -> Vec<u8> { if made.len() < was.len() { made } else { was.clone() } }
+
+/// The coarsest a JPEG can be unpacked without falling below `target`.
+priv fn eighths(long: u32, target: u32) -> u32 {
+    for n in [1u32, 2, 4] { if long * n / 8 >= target { return n } }
+    8
+}
+
+priv fn to_size(move p: image.Image, target: u32) -> image.Image fails { image.Error } {
+    let long = if p.w > p.h { p.w } else { p.h }
+    if long <= target { return p }
+    image.resize_with_cap(p, side(p.w, long, target), side(p.h, long, target), MOST_JPEG)?
+}
+
+priv fn side(n: u32, long: u32, target: u32) -> u32 {
+    let m = (n.to_u64() * target.to_u64() + long.to_u64() / 2) / long.to_u64()
+    if m == 0 { 1 } else { m.to_u32() }
+}
+
+/// Turns the pixels the right way up, for `way` 1 to 8 as Exif counts them. The new copy has no Exif to say so.
+priv fn turn(move p: image.Image, way: u8) -> image.Image {
+    if way <= 1 || way > 8 { return p }
+    let w = p.w.to_u64()
+    let h = p.h.to_u64()
+    let swap = way >= 5
+    let out_w = if swap { h } else { w }
+    let out_h = if swap { w } else { h }
+    let out: Vec<u8> = Vec.with_capacity(p.pixels.len())
+    for y in 0..out_h {
+        for x in 0..out_w {
+            let (sx, sy) = match way {
+                2 => (w - 1 - x, y)
+                3 => (w - 1 - x, h - 1 - y)
+                4 => (x, h - 1 - y)
+                5 => (y, x)
+                6 => (y, h - 1 - x)
+                7 => (w - 1 - y, h - 1 - x)
+                _ => (w - 1 - y, x)
+            }
+            let at = (sy * w + sx) * 4
+            for i in 0..4u64 { out.push(p.pixels[at + i]) }
+        }
+    }
+    image.Image { w: out_w.to_u32(), h: out_h.to_u32(), pixels: move out }
+}
+
+/// What a picture's numbers mean as colors. Photos from newer phones look dull without it.
+priv struct Colors { icc: Vec<u8>, chunks: Vec<u8> }
+
+priv fn pack(kind: str, p: image.Image, c: Colors) -> Vec<u8> fails { image.Error } {
+    if kind == "image/png" || kind == "image/gif" {
+        let made = image.png_encode(p)?
+        // After the first block, which is always 25 bytes, following 8 that say this is a PNG.
+        let out = made[0..33].to_vec()
+        out.append_copy(c.chunks)
+        out.append_move(made[33..made.len()].to_vec())
+        return out
+    }
+    if kind == "image/webp" && see_through(p) { return webp_with(image.webp_encode(p)?, p, c.icc) }
+    let made = image.jpeg_encode_420(p, QUALITY)?
+    if c.icc.is_empty() || c.icc.len() > 65000 { return made }
+    let from = if made.len() > 6 && made[3] == 0xe0 { 4 + be16(made, 4) } else { 2 }
+    let out = made[0..from].to_vec()
+    let size = c.icc.len() + 16
+    out.append_move([0xff, 0xe2, (size / 256).to_u8(), (size % 256).to_u8()])
+    out.append_copy(b"ICC_PROFILE\x00\x01\x01")
+    out.append_copy(c.icc)
+    out.append_move(made[from..made.len()].to_vec())
+    out
+}
+
+priv fn see_through(p: image.Image) -> bool {
+    for i in 0..p.pixels.len() / 4 { if p.pixels[i * 4 + 3] != 255 { return true } }
+    false
+}
+
+priv fn put_le(mut out: Vec<u8>, n: u64, bytes: u64) { for i in 0..bytes { out.push(((n >> (i * 8)) & 0xff).to_u8()) } }
+
+/// A WebP with colors needs a first block that says so.
+priv fn webp_with(move made: Vec<u8>, p: image.Image, icc: Vec<u8>) -> Vec<u8> {
+    if icc.is_empty() { return made }
+    let inside = b"WEBPVP8X".to_vec()
+    put_le(mut inside, 10, 4)
+    inside.append_move([0x30, 0, 0, 0])
+    put_le(mut inside, p.w.to_u64() - 1, 3)
+    put_le(mut inside, p.h.to_u64() - 1, 3)
+    inside.append_copy(b"ICCP")
+    put_le(mut inside, icc.len(), 4)
+    inside.append_copy(icc)
+    if icc.len() % 2 == 1 { inside.push(0) }
+    inside.append_move(made[12..made.len()].to_vec())
+    let out = b"RIFF".to_vec()
+    put_le(mut out, inside.len(), 4)
+    out.append_move(move inside)
+    out
+}
+
+/// Every block of a clean PNG or WebP: its name, and where what is inside starts and ends.
+priv fn blocks(kind: str, b: [u8]) -> Vec<(str, u64, u64)> {
+    let out: Vec<(str, u64, u64)> = []
+    let png = kind == "image/png"
+    let i = if png { 8u64 } else { 12 }
+    while i + 8 <= b.len() {
+        let size = if png { be32(b, i) } else { le32(b, i + 4) }
+        if i + 8 + size > b.len() { break }
+        let name = std.text.from_utf8_slice(if png { b[i + 4..i + 8] } else { b[i..i + 4] }) catch { _ => break }
+        out.push((name.clone(), i + 8, i + 8 + size))
+        i = i + 8 + size + if png { 4 } else { size % 2 }
+    }
+    out
+}
+
+/// True for a WebP with more than one frame.
+priv fn moves(kind: str, b: [u8]) -> bool {
+    if kind != "image/webp" { return false }
+    for c in blocks(kind, b) { if c.0 == "ANIM" || c.0 == "ANMF" { return true } }
+    false
+}
+
+/// A profile for gray or for ink says nothing about the red, green and blue that come out.
+priv fn is_rgb(icc: [u8]) -> bool { icc.len() > 128 && std.bytes.eq(icc[16..20], b"RGB ") }
+
+priv fn profile(kind: str, b: [u8]) -> Colors {
+    let icc: Vec<u8> = []
+    let chunks: Vec<u8> = []
+    if kind == "image/jpeg" {
+        for s in jpeg_notes(b) { if s.0 == 0xe2 && s.2 - s.1 > 14 { icc.append_move(b[s.1 + 14..s.2].to_vec()) } }
+    } else if kind == "image/webp" {
+        for c in blocks(kind, b) { if c.0 == "ICCP" { icc = b[c.1..c.2].to_vec() } }
+    } else if kind == "image/png" && b.len() > 25 && b[25] != 0 && b[25] != 4 {
+        for c in blocks(kind, b) {
+            if c.0 == "IDAT" { break }
+            if c.0 == "iCCP" || c.0 == "sRGB" || c.0 == "gAMA" || c.0 == "cHRM" || c.0 == "cICP" { chunks.append_move(b[c.1 - 8..c.2 + 4].to_vec()) }
+        }
+    }
+    if !is_rgb(icc) { icc = [] }
+    Colors { icc: move icc, chunks: move chunks }
+}
+
+/// What comes before the pixels in a clean JPEG: each marker, and where what is inside starts and ends.
+priv fn jpeg_notes(b: [u8]) -> Vec<(u8, u64, u64)> {
+    let out: Vec<(u8, u64, u64)> = []
+    let i = 2u64
+    while i + 4 <= b.len() && b[i] == 0xff && b[i + 1] != 0xda {
+        let next = i + 2 + be16(b, i + 2)
+        if next > b.len() || next < i + 4 { break }
+        out.push((b[i + 1], i + 4, next))
+        i = next
+    }
+    out
+}
+
+priv fn jpeg_way(b: [u8]) -> u8 {
+    for s in jpeg_notes(b) { if s.0 == 0xe1 && std.bytes.starts_with(b[s.1..s.2], b"Exif\x00\x00") { return turned(b[s.1..s.2]) } }
+    1
+}

@@ -27,15 +27,19 @@ pub fn build() -> kakuzu.App {
 
     // Each step runs once. To change a table later, add another step.
     app.step("create table notes (id integer primary key, owner integer not null references kakuzu_users(id), title text not null, body text not null, saved integer not null, photo blob, unique (owner, title))")
+    app.step("alter table notes add column small blob")
     app.require_user("/notes")
     app.get("/notes", notes)
     app.get("/notes/list", note_list)
     app.require_user("/notes.csv")
     app.get("/notes.csv", download_notes)
-    app.allow_upload("/notes", 10)
+    app.allow_upload("/notes", 20)
+    // Photos are made to fit 1600 pixels, with a small copy of 480 for the list.
+    app.fit_pictures("/notes", 1600, 480)
     app.limit(.Post, "/notes", 60, 60)
     app.post("/notes", add_note)
     app.get("/notes/{id}/photo", photo)
+    app.get("/notes/{id}/small", small_photo)
     app.post("/notes/{id}/delete", delete_note)
     // Only to an address that is really theirs. Others are sent to /confirm.
     app.require_confirmed("/mail", "/confirm")

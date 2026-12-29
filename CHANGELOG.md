@@ -29,6 +29,8 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - Pages no longer wait while someone signs in: passwords are hashed on other
   threads. With 20 people signing in at once on one Linux core, a page went
   from 535 ms to 0.5 ms.
+- `app.fit_pictures("/notes", 1600, 480)` makes photos smaller when they are sent
+  and adds a small copy for lists. No page waits for it.
 - A saved change waits for the disk once instead of about four times. New data
   now goes to `app.db-wal` first, so copy a running app's database with
   `sqlite3 app.db ".backup copy.db"`, not by copying `app.db` alone.

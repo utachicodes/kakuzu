@@ -92,7 +92,7 @@ for n in $(seq 21); do echo "title=n$n" ; done | xargs -P 4 -I{} curl -s -o /dev
 send() { token=$1 file=$2; shift 2; WAIT=5 post /notes "$token" -F "title=photo $(basename "$file")" -F "photo=@$file" "$@"; }
 { printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptV' | base64 -d; printf '\000\000\000\003tEXtGPSxxxx'; printf 'AAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==' | base64 -d; } > "$tmp/dot.png"
 echo '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>' > "$tmp/fake.png"
-head -c 6000000 /dev/zero > "$tmp/six"; head -c 11000000 /dev/zero > "$tmp/eleven"
+head -c 6000000 /dev/zero > "$tmp/six"; head -c 21000000 /dev/zero > "$tmp/huge"
 is "a photo can be sent" "$(send "$three" "$tmp/dot.png")" "303 /notes"
 get /notes/list "$three" > /dev/null
 shot=$(grep -o '/notes/[0-9]*/photo' "$tmp/body" | head -1)
@@ -103,7 +103,7 @@ is "someone else cannot open it" "$(get "$shot" "$eve")" 404
 is "nor can a stranger" "$(get "$shot" '')" 303
 is "a page dressed as a picture is refused" "$(WAIT=1 send "$three" "$tmp/fake.png")" "422 "
 is "6 MB is over the field's limit, and says so" "$(WAIT=2 send "$three" "$tmp/six" > /dev/null; grep -c 'at most 5 MB. This is 6 MB' "$tmp/body")" 1
-is "11 MB is over the form's" "$(send "$three" "$tmp/eleven")" "413 "
+is "21 MB is over the form's" "$(send "$three" "$tmp/huge")" "413 "
 is "a large file from a stranger" "$(send '' "$tmp/six")" "303 /login"
 is "a large file from another site" "$(SITE=cross-site send "$three" "$tmp/six")" "403 "
 is "a large body where no files go" "$(post /login '' --data-binary "@$tmp/six")" "413 "
@@ -112,6 +112,32 @@ is "a damaged form" "$(post /notes "$three" -H 'Content-Type: multipart/form-dat
 is "a large body with no size given" "$(post /notes "$three" -H 'Transfer-Encoding: chunked' -H 'Expect:' -F "title=x" -F "photo=@$tmp/six")" "413 "
 post "$(echo "$shot" | sed 's/photo/delete/')" "$three" -d '' > /dev/null
 is "deleting the note deletes the photo" "$(get "$shot" "$three")" 404
+# Pictures that need work, made here: one row of colors, repeated.
+python3 -I - "$tmp" <<'PY'
+import os, struct, sys, zlib
+def png(name, w, h):
+    row = os.urandom(w * 3)
+    block = lambda kind, b: struct.pack(">I", len(b)) + kind + b + struct.pack(">I", zlib.crc32(kind + b))
+    data = zlib.compress(b"\0" + row + (b"\2" + bytes(w * 3)) * (h - 1), 1)
+    open(f"{sys.argv[1]}/{name}.png", "wb").write(b"\x89PNG\r\n\x1a\n" + block(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + block(b"IDAT", data) + block(b"IEND", b""))
+png("wide", 2000, 1000); png("large", 5000, 5000); png("vast", 6000, 6000)
+PY
+sides() { od -An -tu1 -j16 -N8 "$tmp/body" | awk 'NR == 1 {print $3*256+$4 "x" $7*256+$8}'; }
+post /signup '' $(form pix@example.com correct-horse-battery) > /dev/null; pix=$(cat "$tmp/cookie")
+is "a wide photo is sent" "$(send "$pix" "$tmp/wide.png")" "303 /notes"
+get /notes/list "$pix" > /dev/null
+wide=$(grep -o '/notes/[0-9]*/photo' "$tmp/body" | head -1)
+is "it was made to fit" "$(get "$wide" "$pix" > /dev/null; sides)" 1600x800
+is "with a small copy" "$(get "$(echo "$wide" | sed 's/photo/small/')" "$pix" > /dev/null; sides)" 480x240
+is "36 million pixels are too many" "$(WAIT=3 send "$pix" "$tmp/vast.png" > /dev/null; grep -c 'too many pixels' "$tmp/body")" 1
+mkdir "$tmp/up"
+crowd=
+for n in 1 2 3 4 5 6; do (curl -s -o /dev/null -w '%{redirect_url}' -H "Cookie: __Host-session=$pix" -H 'Sec-Fetch-Site: same-origin' -F "title=large $n" -F "photo=@$tmp/large.png" $base/notes > "$tmp/$n"; mv "$tmp/$n" "$tmp/up/$n") & crowd="$crowd $!"; done
+sleep 0.2
+curl -s -o /dev/null "$base/?n=[1-20]"
+is "20 pages do not wait for 6 large photos" "$([ "$(ls "$tmp/up" | wc -l)" -lt 6 ] && echo early)" early
+wait $crowd
+is "and all of them were saved" "$(cat "$tmp"/up/* | grep -o 'localhost:[0-9]*/notes' | wc -l | tr -d ' ')" 6
 is "22 notes make two pages" "$(get /notes/list "$eve" > /dev/null; grep -c 'Page 1 of 2' "$tmp/body")" 1
 is "the second has the last two" "$(get '/notes/list?page=2' "$eve" > /dev/null; grep -o '<h2>' "$tmp/body" | wc -l | tr -d ' ')" 2
 is "a silly page number is page 1" "$(get '/notes/list?page=-9%27' "$eve" > /dev/null; grep -c 'Page 1 of 2' "$tmp/body")" 1

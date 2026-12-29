@@ -163,7 +163,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <li>Limits: how often someone may call a route, and how much memory uploads may take</li>
         <li>Forms from other sites refused, with no token to remember</li>
         <li>Mail that is saved with the change, sent by another thread and tried again</li>
-        <li>File uploads: photos checked, and stripped of where they were taken</li>
+        <li>File uploads: photos checked, made smaller, and stripped of where they were taken</li>
         <li>A <a href="/library">standard library</a>: Markdown, dates, paging, notices, spreadsheets, JSON</li>
         <li>One binary that serves or exports the site</li>
         <li>A build that stops for a script, a dead link, a field with no label or an image with no alt text</li>
