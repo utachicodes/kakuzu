@@ -7,6 +7,10 @@ namespace kakuzu
     pub email: str
     /// True once they opened a link sent to that address.
     pub confirmed: bool = false
+    /// True when signing in also takes a code from their phone.
+    pub second_step: bool = false
+    /// Only while they set that up. `second_step_setup` shows it.
+    pub new_key: NewKey = NewKey {}
 }
 
 /// What a response asks the server to do.
@@ -30,13 +34,17 @@ enum Errand {
     Confirm { link: str }
     ChangeEmail { email: str, password: str, page: str }
     ResetPassword { link: str, next: str }
+    StartSecond { password: str }
+    ConfirmSecond { code: str }
+    EnterCode { code: str }
+    StopSecond { password: str }
 }
 
 /// Why a form was refused. It travels as a short code, so a link cannot put words on your page.
-@derive(Copy, Eq, Show) pub enum Problem { Email, Short, Long, Taken, Wrong, Wait, Link, Account }
+@derive(Copy, Eq, Show) pub enum Problem { Email, Short, Long, Taken, Wrong, Wait, Link, Account, Code }
 
 pub fn Problem.code(p: Problem) -> str {
-    match p { .Email => "email", .Short => "short", .Long => "long", .Taken => "taken", .Wrong => "wrong", .Wait => "wait", .Link => "link", .Account => "account" }
+    match p { .Email => "email", .Short => "short", .Long => "long", .Taken => "taken", .Wrong => "wrong", .Wait => "wait", .Link => "link", .Account => "account", .Code => "code" }
 }
 
 /// The sentence for a person: `p.message(r.language)`.
@@ -45,7 +53,7 @@ pub fn Problem.message(p: Problem, language: Language = .English) -> str { langu
 /// The problem the last submit ran into, for the page that shows the form again.
 pub fn Request.problem(r: Request) -> Option<Problem> {
     let code = r.search("problem")
-    for p in [Problem.Email, .Short, .Long, .Taken, .Wrong, .Wait, .Link, .Account] { if p.code() == code { return .Some(p) } }
+    for p in [Problem.Email, .Short, .Long, .Taken, .Wrong, .Wait, .Link, .Account, .Code] { if p.code() == code { return .Some(p) } }
     .None
 }
 
@@ -113,7 +121,7 @@ fn session_cookie(token: str, max_age: i64) -> str {
     "$SESSION_COOKIE=$token; Path=/; Max-Age=$max_age; Secure; HttpOnly; SameSite=Lax"
 }
 
-@derive(Eq, Show) enum Outcome { SignedIn { token: str }, SignedOut, Sent, Changed, Refused(Problem), Failed }
+@derive(Eq, Show) enum Outcome { SignedIn { token: str }, NeedsCode { token: str }, StartOver, SignedOut, Sent, Changed, Refused(Problem), Failed }
 
 service Store {
     fn who(token: str) -> Option<User>
@@ -197,6 +205,13 @@ fn create_tables(mut d: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.E
     let _ = d.exec("create table if not exists kakuzu_failures (email text not null, at integer not null)")?
     let _ = d.exec("create table if not exists kakuzu_links (link blob primary key, user_id integer not null, kind text not null, expires integer not null)")?
     add_column(mut d, "kakuzu_users", "confirmed", "integer not null default 0")?
+    add_column(mut d, "kakuzu_users", "second_key", "text not null default ''")?
+    add_column(mut d, "kakuzu_users", "second_on", "integer not null default 0")?
+    // The last code that was used, and which recovery codes are gone.
+    add_column(mut d, "kakuzu_users", "second_last", "integer not null default 0")?
+    add_column(mut d, "kakuzu_users", "second_used", "integer not null default 0")?
+    // The password was right and the code is still to come. Nobody is signed in with one of these.
+    add_column(mut d, "kakuzu_sessions", "half", "integer not null default 0")?
     // The address a link was sent to.
     add_column(mut d, "kakuzu_links", "email", "text not null default ''")?
     let _ = d.exec("create table if not exists kakuzu_asks (email text not null, at integer not null)")?
@@ -220,9 +235,17 @@ priv fn fingerprint(token: str) -> bsqlite.OwnedVal { .Blob(std.crypto.sha256(st
 
 fn find_session(mut d: bsqlite.Database, token: str, now: i64) -> Option<User> needs { std.sys.Fs } fails { bsqlite.Error } {
     if token.is_empty() { return .None }
-    let rows = d.query_params("select u.id, u.email, u.confirmed from kakuzu_sessions s join kakuzu_users u on u.id = s.user_id where s.token = ?1 and s.expires > ?2", [fingerprint(token), .Int(now)])?
+    let rows = d.query_params("select u.id, u.email, u.confirmed, u.second_on, u.second_key from kakuzu_sessions s join kakuzu_users u on u.id = s.user_id where s.token = ?1 and s.expires > ?2 and s.half = 0", [fingerprint(token), .Int(now)])?
     if rows.is_empty() { return .None }
-    .Some(User { id: int_cell(rows, 0), email: text_cell(rows, 1), confirmed: int_cell(rows, 2) == 1 })
+    let on = int_cell(rows, 3) == 1
+    .Some(User { id: int_cell(rows, 0), email: text_cell(rows, 1), confirmed: int_cell(rows, 2) == 1, second_step: on, new_key: NewKey { key: if on { "" } else { text_cell(rows, 4) } } })
+}
+
+/// A session that is only good for sending the code.
+priv fn open_half(mut d: bsqlite.Database, user_id: i64, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno } {
+    let token = new_token()?
+    d.exec_params("insert into kakuzu_sessions (token, user_id, expires, half) values (?1, ?2, ?3, 1)", [fingerprint(token), .Int(user_id), .Int(now + HALF_SECS)])?
+    .NeedsCode { token }
 }
 
 priv fn open_session(mut d: bsqlite.Database, policy: Policy, user_id: i64, now: i64) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno } {
@@ -313,6 +336,10 @@ fn prepare(mut d: bsqlite.Database, policy: Policy, task: Errand, user: Option<U
             if mail_address(email).is_none() { return Work { refused: .Some(.Email) } }
             take_guess(mut d, policy, who.email, password, now, checking)?
         }
+        .StartSecond { password } | .StopSecond { password } => {
+            let .Some(who) = user else { return Work { refused: .Some(.Account) } }
+            take_guess(mut d, policy, who.email, password, now, checking)?
+        }
         .ResetPassword { link, next } => {
             if reset_link(mut d, link, now)?.is_empty() { return Work { refused: .Some(.Link) } }
             // A password that is refused does not use up the link.
@@ -365,7 +392,7 @@ priv fn reset_link(mut d: bsqlite.Database, link: str, now: i64) -> bsqlite.RowS
 fn finish_task(mut d: bsqlite.Database, policy: Policy, task: Errand, user: Option<User>, token: str, now: i64, l: Language, site: str, proof: Proof) -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno } {
     if proof.refused is .Some(p) { return .Refused(p) }
     if proof.guess is .Some(g) && !proof.right {
-        d.exec_params("delete from kakuzu_failures where at <= ?1", [.Int(now - policy.window_secs)])?
+        d.exec_params("delete from kakuzu_failures where at <= ?1 and email not like 'code %'", [.Int(now - policy.window_secs)])?
         d.exec_params("insert into kakuzu_failures (email, at) values (?1, ?2)", [sql(g.email), .Int(now)])?
         return .Refused(if failures(mut d, policy, g.email, now)? >= policy.max_failures { Problem.Wait } else { Problem.Wrong })
     }
@@ -433,7 +460,37 @@ fn finish_task(mut d: bsqlite.Database, policy: Policy, task: Errand, user: Opti
         .SignIn { .. } => {
             let .Some(id) = accept(mut d, proof)? else { return .Refused(.Wrong) }
             d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
+            if int_cell(d.query_params("select second_on from kakuzu_users where id = ?1", [.Int(id)])?, 0) == 1 { return open_half(mut d, id, now)? }
             open_session(mut d, policy, id, now)?
+        }
+        .StartSecond { .. } => {
+            let .Some(id) = accept(mut d, proof)? else { return .Refused(.Wrong) }
+            d.exec_params("update kakuzu_users set second_key = ?1 where id = ?2 and second_on = 0", [sql(new_key()?), .Int(id)])?
+            .Changed
+        }
+        .ConfirmSecond { code } => {
+            let .Some(who) = user else { return .Refused(.Account) }
+            let row = d.query_params("select second_key, second_on from kakuzu_users where id = ?1", [.Int(who.id)])?
+            if int_cell(row, 1) == 1 { return .Changed }
+            // A recovery code would not show that their phone has the key.
+            if !(match_code(text_cell(row, 0), code, now, 0, -1) is .Step(_)) { return .Refused(.Code) }
+            if use_code(mut d, policy, l, who.id, code, now)? is .Some(p) { return .Refused(p) }
+            d.exec_params("update kakuzu_users set second_on = 1, second_used = 0 where id = ?1", [.Int(who.id)])?
+            d.exec_params("delete from kakuzu_sessions where user_id = ?1 and token <> ?2", [.Int(who.id), fingerprint(token)])?
+            .Changed
+        }
+        .EnterCode { code } => {
+            let row = d.query_params("select user_id from kakuzu_sessions where token = ?1 and half = 1 and expires > ?2", [fingerprint(token), .Int(now)])?
+            if row.is_empty() { return .StartOver }
+            let id = int_cell(row, 0)
+            if use_code(mut d, policy, l, id, code, now)? is .Some(p) { return .Refused(p) }
+            d.exec_params("delete from kakuzu_sessions where token = ?1", [fingerprint(token)])?
+            open_session(mut d, policy, id, now)?
+        }
+        .StopSecond { .. } => {
+            let .Some(id) = accept(mut d, proof)? else { return .Refused(.Wrong) }
+            d.exec_params("update kakuzu_users set second_key = '', second_on = 0, second_last = 0, second_used = 0 where id = ?1", [.Int(id)])?
+            .Changed
         }
         .ChangePassword { .. } => {
             let .Some(id) = accept(mut d, proof)? else { return .Refused(.Wrong) }

@@ -26,6 +26,9 @@ code { padding: .1em .35em; border-radius: 4px; background: var(--soft); font-si
 .notes p, .notes ul, .notes ol { margin: .3rem 0 }
 .notes img { display: block; max-width: 100%; max-height: 24rem; margin-block: .75rem; border-radius: 8px }
 .notes pre { overflow-x: auto }
+.qr { display: block; max-width: 100%; height: auto; margin-block: 1rem; border-radius: 8px }
+.recovery { max-width: 26rem; padding: 0; columns: 2; list-style: none }
+.recovery li { margin: 0; padding-block: .25rem }
 .notice { padding: .7rem 1rem; border-left: 4px solid var(--go); background: var(--soft) }
 .pages { display: flex; align-items: center; gap: 1.25rem }
 .pages a { padding-block: .6rem }

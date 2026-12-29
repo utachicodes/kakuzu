@@ -12,6 +12,10 @@ pub fn build() -> kakuzu.App {
     app.get("/login", sign_in_page)
     app.post("/login", sign_in)
     app.post("/signout", sign_out)
+    // For people who turned on a second step. Whoever gives the right password is asked for a code here.
+    app.code_page("/code")
+    app.get("/code", code_page)
+    app.post("/code", code)
     app.get("/forgot", forgot_page)
     app.post("/forgot", forgot)
     app.get("/reset", reset_page)
@@ -24,6 +28,13 @@ pub fn build() -> kakuzu.App {
     app.post("/account", change_password)
     app.get("/account/email", email_page)
     app.post("/account/email", change_email)
+    app.get("/account/second-step", second_step_page)
+    app.post("/account/second-step", start_second_step)
+    // A refused form comes back to its own path, so those two show the page as well.
+    app.get("/account/second-step/confirm", second_step_page)
+    app.get("/account/second-step/stop", second_step_page)
+    app.post("/account/second-step/confirm", confirm_second_step)
+    app.post("/account/second-step/stop", stop_second_step)
     app.require_user("/confirm")
     app.get("/confirm", confirm_page)
     app.post("/confirm", confirm)
@@ -66,7 +77,7 @@ test "no dead links, unlabelled fields or missing alt text" {
 
 test "public pages open and private ones ask you to sign in" {
     let app = build()
-    for path in ["/", "/signup", "/login", "/forgot", "/reset"] { assert app.handle(.Get, path, "").status == 200 }
+    for path in ["/", "/signup", "/login", "/code", "/forgot", "/reset"] { assert app.handle(.Get, path, "").status == 200 }
     let private_page = app.handle(.Get, "/account", "")
     assert private_page.status == 303 && private_page.location == "/login"
     assert app.handle(.Get, "/nope", "").status == 404

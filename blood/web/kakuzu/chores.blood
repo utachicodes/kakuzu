@@ -180,6 +180,10 @@ priv fn weigh(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: st
         .Account(e) => move e
         _ => return .Answer(end_answer(app, viewers, meta, move b, .Some(.Failed)))
     }
+    if errand is .StartSecond { .. } && app.code_page.is_empty() {
+        b.r = text("500 name the page that asks for the code with app.code_page\n").with_status(500)
+        return .Answer(end_answer(app, viewers, meta, move b, .None))
+    }
     let checking: Vec<str> = []
     std.sync.Shared.with_mutex(lane) { mut l => for w in l.waiting.values() { if w is .Password { checking: address, .. } { if !address.is_empty() { checking.push(address.clone()) } } } }
     let .Some(work) = Store.begin(errand, b.user, checking) else { return .Answer(end_answer(app, viewers, meta, move b, .Some(.Failed))) }

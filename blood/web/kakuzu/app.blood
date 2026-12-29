@@ -91,6 +91,7 @@ pub struct App {
     /// Paths for people whose address is confirmed, and where everyone else who is signed in goes.
     priv confirmed: Vec<(str, str)> = []
     priv sign_in_page: str = "/"
+    priv code_page: str = ""
     priv steps: Vec<str> = []
     priv uploads: Vec<(str, u64)> = []
     priv sizes: Vec<(str, Sizes)> = []

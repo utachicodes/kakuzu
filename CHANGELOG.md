@@ -36,6 +36,9 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   `r.when(at)`, `r.date(at)` and `r.count(n, "note")` in place of `kakuzu.when` and its family.
 - **Change your `package.blood`:** add `Grant { via: ["kakuzu", "time"], caps: [.Fs] }` to
   the grants. That package reads the time zones.
+- A second step at sign-in: codes from any authenticator app, ten recovery codes, and a letter
+  to the owner when someone guesses. The starter has the pages. `kakuzu.qr` draws the QR code
+  and works for any other text.
 - A saved change waits for the disk once instead of about four times. New data
   now goes to `app.db-wal` first, so copy a running app's database with
   `sqlite3 app.db ".backup copy.db"`, not by copying `app.db` alone.
@@ -175,8 +178,6 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 
 No releases yet. Features below are on `main`, unpublished.
 
-<<<<<<< HEAD
-=======
 ### Security
 
 - `static_files` no longer serves hidden paths by default (#69): any
@@ -197,7 +198,6 @@ No releases yet. Features below are on `main`, unpublished.
   change. Precompressed `.br`/`.gz` siblings are not part of this
   change.
 
->>>>>>> origin/main
 ### Performance (#60 hotspot 3)
 
 - Single-pass response assembly: the `Response` header map is moved

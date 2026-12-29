@@ -234,3 +234,93 @@ test "what changed while a password was hashed is noticed" {
         assert finish_task(mut d, QUICK, old, .None, "", 1001, .English, "", proof)? == .Refused(.Wrong)
     }
 }
+
+priv fn half_of(o: Outcome) -> str { match o { .NeedsCode { token } => token.clone(), _ => "" } }
+
+test "a second step from start to stop" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        let word = "correct horse battery"
+        let up = Errand.SignUp { email: "ada@example.com", password: word.clone(), page: "" }
+        let token = token_of(settle_task(mut d, QUICK, up, .None, "", 3000)?)
+        let elsewhere = token_of(settle_task(mut d, QUICK, .SignIn { email: "ada@example.com", password: word.clone() }, .None, "", 3000)?)
+        let ada = find_session(mut d, token, 3000)?
+        assert settle_task(mut d, QUICK, .StartSecond { password: "not the password" }, ada, token, 3000)? == .Refused(.Wrong)
+        assert settle_task(mut d, QUICK, .StartSecond { password: word.clone() }, .None, "", 3000)? == .Refused(.Account)
+        assert settle_task(mut d, QUICK, .StartSecond { password: word.clone() }, ada, token, 3000)? == .Changed
+        let key = text_cell(d.query("select second_key from kakuzu_users")?, 0)
+        assert key.len() == 32
+        // Not on before a code from the phone, and a recovery code does not show there is one.
+        assert !token_of(settle_task(mut d, QUICK, .SignIn { email: "ada@example.com", password: word.clone() }, .None, "", 3000)?).is_empty()
+        assert settle_task(mut d, QUICK, .ConfirmSecond { code: recovery_codes(key)[0].clone() }, ada, token, 3000)? == .Refused(.Code)
+        assert settle_task(mut d, QUICK, .ConfirmSecond { code: code_at(key, 100) }, ada, token, 3000)? == .Changed
+        assert find_session(mut d, elsewhere, 3000)? == .None
+        let .Some(now_on) = find_session(mut d, token, 3000)? else { assert false; return }
+        assert now_on.second_step && !(Request { path: "/", user: .Some(now_on.clone()) }).setting_up()
+        // Starting again cannot swap the key while it is on.
+        let _ = settle_task(mut d, QUICK, .StartSecond { password: word.clone() }, .Some(now_on.clone()), token, 3000)?
+        assert text_cell(d.query("select second_key from kakuzu_users")?, 0) == key
+
+        // The password alone signs nobody in.
+        let sign_in = Errand.SignIn { email: "ada@example.com", password: word.clone() }
+        let half = half_of(settle_task(mut d, QUICK, sign_in, .None, "", 3000)?)
+        assert half.len() == 43 && find_session(mut d, half, 3000)? == .None
+        assert settle_task(mut d, QUICK, .EnterCode { code: code_at(key, 100) }, .None, half, 3000)? == .Refused(.Code)
+        assert settle_task(mut d, QUICK, .EnterCode { code: code_at(key, 101) }, .None, "", 3000)? == .StartOver
+        assert settle_task(mut d, QUICK, .EnterCode { code: code_at(key, 101) }, .None, token, 3000)? == .StartOver
+        assert settle_task(mut d, QUICK, .EnterCode { code: code_at(key, 121) }, .None, half, 3601)? == .StartOver
+        let full = token_of(settle_task(mut d, QUICK, .EnterCode { code: code_at(key, 101) }, .None, half, 3000)?)
+        assert !full.is_empty() && full != half && find_session(mut d, full, 3000)?.is_some()
+        assert settle_task(mut d, QUICK, .EnterCode { code: recovery_codes(key)[0].clone() }, .None, half, 3000)? == .StartOver
+
+        // A recovery code, once.
+        let again = half_of(settle_task(mut d, QUICK, sign_in, .None, "", 3100)?)
+        assert !token_of(settle_task(mut d, QUICK, .EnterCode { code: recovery_codes(key)[0].clone() }, .None, again, 3100)?).is_empty()
+        let third = half_of(settle_task(mut d, QUICK, sign_in, .None, "", 3200)?)
+        assert settle_task(mut d, QUICK, .EnterCode { code: recovery_codes(key)[0].clone() }, .None, third, 3200)? == .Refused(.Code)
+
+        // A new password by mail does not get around it.
+        let _ = settle_task(mut d, QUICK, .SendReset { email: "ada@example.com", page: "/reset", subject: "", words: "" }, .None, "", 3300)?
+        assert settle_task(mut d, QUICK, .ResetPassword { link: mailed(mut d)?, next: "a much newer password" }, .None, "", 3300)? == .SignedOut
+        assert !half_of(settle_task(mut d, QUICK, .SignIn { email: "ada@example.com", password: "a much newer password" }, .None, "", 3300)?).is_empty()
+
+        assert settle_task(mut d, QUICK, .StopSecond { password: word.clone() }, .Some(now_on.clone()), full, 3400)? == .Refused(.Wrong)
+        assert settle_task(mut d, QUICK, .StopSecond { password: "a much newer password" }, .Some(now_on.clone()), full, 3400)? == .Changed
+        assert !token_of(settle_task(mut d, QUICK, .SignIn { email: "ada@example.com", password: "a much newer password" }, .None, "", 3400)?).is_empty()
+    }
+}
+
+test "guessing codes stops, and the owner is told" {
+    provide { std.sys.Host } {
+        let d = bsqlite.Database.open_memory_rw()?
+        defer bsqlite.Database.close(move d)
+        create_tables(mut d)?
+        let _ = settle_task(mut d, QUICK, .SignUp { email: "bo@example.com", password: "correct horse battery", page: "" }, .None, "", 3000)?
+        let _ = d.exec("update kakuzu_users set second_key = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', second_on = 1")?
+        let key = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+        let sign_in = Errand.SignIn { email: "bo@example.com", password: "correct horse battery" }
+        let at = 3000i64
+        let tried = 0i64
+        for _round in 0..10 {
+            for turn in 0..3 {
+                // A fresh sign-in between guesses does not start the count again.
+                let half = half_of(settle_task(mut d, QUICK, sign_in, .None, "", at)?)
+                assert settle_task(mut d, QUICK, .EnterCode { code: "nope" }, .None, half, at)? == .Refused(if turn == 2 { Problem.Wait } else { Problem.Code })
+                tried = tried + 1
+            }
+            let half = half_of(settle_task(mut d, QUICK, sign_in, .None, "", at)?)
+            assert settle_task(mut d, QUICK, .EnterCode { code: code_at(key, at / 30) }, .None, half, at)? == .Refused(.Wait)
+            at = at + 60
+        }
+        assert tried == 30 && letter_count(mut d)? == 10
+        // The window is over but the day is not. Wrong passwords clear only their own old tries.
+        let _ = settle_task(mut d, QUICK, .SignIn { email: "bo@example.com", password: "nope" }, .None, "", at)?
+        let half = half_of(settle_task(mut d, QUICK, sign_in, .None, "", at)?)
+        assert settle_task(mut d, QUICK, .EnterCode { code: code_at(key, at / 30) }, .None, half, at)? == .Refused(.Wait)
+        at = at + 86400
+        let later = half_of(settle_task(mut d, QUICK, sign_in, .None, "", at)?)
+        assert !token_of(settle_task(mut d, QUICK, .EnterCode { code: code_at(key, at / 30) }, .None, later, at)?).is_empty()
+    }
+}

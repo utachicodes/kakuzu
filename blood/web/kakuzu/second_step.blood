@@ -1,0 +1,178 @@
+/// The second step at sign-in: six digits from an app on the person's phone, after the password.
+/// The codes are the usual ones (TOTP, RFC 6238), so any authenticator app works.
+namespace kakuzu
+
+/// The page that asks for the code, such as `/code`. An app that offers a second step needs one.
+/// Whoever gives the right password is sent there, and is not signed in before the code is right too.
+pub fn App.code_page(mut a: App, path: str) { a.code_page = path.clone() }
+
+/// First of two forms: makes a key for whoever is signed in, after checking their password.
+/// The page at `then` shows it with `second_step_setup`. Nothing changes at sign-in yet.
+pub fn start_second_step(password: str, then: str) -> Response {
+    Response { tasks: [.Account(.StartSecond { password: password.clone() })], ..redirect(then) }
+}
+
+/// Second of two forms: a code from their app shows that it has the key. From now on signing in asks for one.
+/// Every other device is signed out.
+pub fn confirm_second_step(code: str, then: str) -> Response {
+    Response { tasks: [.Account(.ConfirmSecond { code: code.clone() })], ..redirect(then) }
+}
+
+/// Finishes signing in, with a code from the app or a recovery code.
+pub fn enter_code(code: str, then: str) -> Response {
+    Response { tasks: [.Account(.EnterCode { code: code.clone() })], ..redirect(then) }
+}
+
+/// Back to a password alone.
+pub fn stop_second_step(password: str, then: str) -> Response {
+    Response { tasks: [.Account(.StopSecond { password: password.clone() })], ..redirect(then) }
+}
+
+/// True between `start_second_step` and `confirm_second_step`: show `second_step_setup` and a field for a code.
+pub fn Request.setting_up(r: Request) -> bool { match r.user { .Some(u) => !u.new_key.key.is_empty() && !u.second_step, .None => false } }
+
+/// The QR code to scan, the same key as text, and ten recovery codes to keep. `app_name` is what their phone calls you.
+pub fn second_step_setup(r: Request, app_name: str) -> Html {
+    let .Some(u) = r.user else { return kakuzu.view"" }
+    if !r.setting_up() { return kakuzu.view"" }
+    let key = u.new_key.key.clone()
+    let who = ""
+    std.url.encode_component(mut who, u.email)
+    let name = ""
+    std.url.encode_component(mut name, app_name.replace(":", " "))
+    let address = "otpauth://totp/$name:$who?secret=$key&issuer=$name"
+    let spaced = ""
+    for i in 0..key.len() { if i > 0 && i % 4 == 0 { spaced.push(" ") }; spaced.push(key[i..i + 1]) }
+    let codes: Vec<Html> = []
+    for c in recovery_codes(key) { codes.push(kakuzu.view"<li><code>$c</code></li>") }
+    kakuzu.view"""
+        <div class="second-step">
+        <p>${r.language.say(.ScanThis)}</p>
+        ${qr(address, r.language.say(.QrLabel))}
+        <p>${r.language.say(.OrType)} <code>$spaced</code></p>
+        <p>${r.language.say(.KeepThese)}</p>
+        <ul class="recovery">$codes</ul>
+        </div>
+        """
+}
+
+/// A key on its way to someone's phone. Printing a `User` does not print it.
+pub struct NewKey { priv key: str = "" }
+impl std.Eq for NewKey { fn eq(a: NewKey, b: NewKey) -> bool { a.key == b.key } }
+impl std.Show for NewKey { fn show(_k: NewKey, mut out: str) { out.push("(hidden)") } }
+
+/// Every code is good for this many seconds.
+priv const STEP: i64 = 30
+/// Wrong codes one account gets in a day, on top of `Policy.max_failures` in each window. Six digits can be guessed
+/// by someone patient who has the password.
+priv const CODES_A_DAY: i64 = 30
+/// How long someone has to find their phone.
+const HALF_SECS: i64 = 600
+priv const RECOVERY: u64 = 10
+
+fn code_at(key: str, step: i64) -> str {
+    let raw = std.enc.base32_decode_vec(std.bytes.of_str(key), .StandardNoPad) catch { _ => return "" }
+    if raw.len() < 16 || step < 0 { return "" }
+    let clock: Vec<u8> = []
+    for i in 0u64..8 { clock.push(((step.to_u64() >> (56 - i * 8)) & 0xFF).to_u8()) }
+    let mac = std.crypto.hmac_sha1(raw, clock)
+    let from = (mac[19] & 0x0F).to_u64()
+    let n = 0u64
+    for i in 0u64..4 { n = n * 256 + mac[from + i].to_u64() }
+    let digits = "${(n & 0x7FFFFFFF) % 1000000}"
+    while digits.len() < 6 { digits = "0$digits" }
+    digits
+}
+
+/// Ten codes that come from the key, so they are stored nowhere else. Each works once.
+fn recovery_codes(key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..RECOVERY {
+        let mac = std.crypto.hmac_sha256(std.bytes.of_str(key), std.bytes.of_str("kakuzu recovery $i"))
+        let c = std.text.ascii_lower_str(std.enc.base32_str(mac, .StandardNoPad))
+        out.push("${c[0..5]}-${c[5..10]}")
+    }
+    out
+}
+
+/// How a code was right.
+@derive(Eq, Show) enum Match { No, Step(i64), Recovery(u64) }
+
+priv fn same(a: str, b: str) -> bool { a.len() == b.len() && std.crypto.ct_eq(std.bytes.of_str(a), std.bytes.of_str(b)) }
+
+/// Phones run a little fast or slow, so the codes just before and after now are right too. `last` was used already,
+/// and so was everything before it. Each bit in `used` is a recovery code that is gone.
+fn match_code(key: str, typed: str, now: i64, last: i64, used: i64) -> Match {
+    if key.is_empty() { return .No }
+    let clean = ""
+    for i in 0..typed.len() {
+        let b = typed.byte(i)
+        if (b >= '0' && b <= '9') || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') { clean.push(typed[i..i + 1]) }
+    }
+    clean = std.text.ascii_lower_str(clean)
+    if clean.len() == 6 {
+        for step in [now / STEP - 1, now / STEP, now / STEP + 1] { if step > last && same(code_at(key, step), clean) { return .Step(step) } }
+    }
+    if clean.len() == 10 {
+        let codes = recovery_codes(key)
+        for i in 0..codes.len() { if (used >> i.to_i64()) & 1 == 0 && same(codes[i].replace("-", ""), clean) { return .Recovery(i) } }
+    }
+    .No
+}
+
+fn new_key() -> str needs { std.sys.Random } fails { std.os.Errno } { std.enc.base32_str(std.sys.Random.bytes(20)?, .StandardNoPad) }
+
+/// No address has a space in it, so this never mixes with wrong passwords.
+priv fn tries_name(id: i64) -> str { "code $id" }
+
+/// Checks a code for an account and remembers that it was used. Wrong ones are counted, and past the limit even a right
+/// one is refused for a while.
+fn use_code(mut d: bsqlite.Database, policy: Policy, l: Language, id: i64, typed: str, now: i64) -> Option<Problem> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let name = tries_name(id)
+    d.exec_params("delete from kakuzu_failures where email = ?1 and at <= ?2", [sql(name), .Int(now - 86400)])?
+    let today = int_cell(d.query_params("select count(*) from kakuzu_failures where email = ?1", [sql(name)])?, 0)
+    if today >= CODES_A_DAY || failures(mut d, policy, name, now)? >= policy.max_failures { return .Some(.Wait) }
+    let row = d.query_params("select second_key, second_last, second_used, email from kakuzu_users where id = ?1", [.Int(id)])?
+    match match_code(text_cell(row, 0), typed, now, int_cell(row, 1), int_cell(row, 2)) {
+        .No => {
+            d.exec_params("insert into kakuzu_failures (email, at) values (?1, ?2)", [sql(name), .Int(now)])?
+            if failures(mut d, policy, name, now)? < policy.max_failures { return .Some(.Code) }
+            // Only someone with the password gets this far.
+            if mail_address(text_cell(row, 3)) is .Some(address) {
+                d.exec_params("insert into kakuzu_mail (address, subject, body, created, due) values (?1, ?2, ?3, ?4, ?4)", [sql(address), sql(l.say(.GuessedSubject)), sql(l.say(.GuessedWords)), .Int(now)])?
+            }
+            .Some(.Wait)
+        }
+        .Step(step) => { d.exec_params("update kakuzu_users set second_last = ?1 where id = ?2", [.Int(step), .Int(id)])?; .None }
+        .Recovery(i) => { d.exec_params("update kakuzu_users set second_used = second_used | ?1 where id = ?2", [.Int(1i64 << i.to_i64()), .Int(id)])?; .None }
+    }
+}
+
+test "codes match the examples in RFC 6238" {
+    let key = std.enc.base32_str(std.bytes.of_str("12345678901234567890"), .StandardNoPad)
+    for e in [(59i64, "287082"), (1111111109i64, "081804"), (1111111111i64, "050471"), (1234567890i64, "005924"), (2000000000i64, "279037"), (20000000000i64, "353130")] {
+        assert code_at(key, e.0 / 30) == e.1
+        assert match_code(key, "${e.1[0..3]} ${e.1[3..6]}", e.0, 0, 0) == .Step(e.0 / 30)
+        assert match_code(key, e.1, e.0 + 30, 0, 0) == .Step(e.0 / 30) && match_code(key, e.1, e.0 - 30, 0, 0) == .Step(e.0 / 30)
+        assert match_code(key, e.1, e.0 + 60, 0, 0) == .No
+        // The same code a second time.
+        assert match_code(key, e.1, e.0, e.0 / 30, 0) == .No
+    }
+    assert match_code("", "", 0, -5, 0) == .No && match_code("", "000000", 0, -5, 0) == .No && match_code("!!", "000000", 0, -5, 0) == .No
+}
+
+test "a recovery code works once, however it is typed" {
+    let key = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+    let codes = recovery_codes(key)
+    assert codes.len() == 10 && codes[0].len() == 11 && codes[0] != codes[1]
+    assert match_code(key, codes[3], 0, 0, 0) == .Recovery(3) && match_code(key, " ${codes[3].replace("-", " ")} ", 0, 0, 0) == .Recovery(3)
+    assert match_code(key, codes[3], 0, 0, 8) == .No && match_code(key, codes[4], 0, 0, 8) == .Recovery(4)
+}
+
+test "the key is shown only while it is being set up, and never printed" {
+    let ada = User { id: 1, email: "ada+x@example.com", new_key: NewKey { key: "JBSWY3DPEHPK3PXP" } }
+    let made = second_step_setup(Request { path: "/", user: .Some(ada.clone()) }, "My: app")
+    assert made.as_str().contains("JBSW Y3DP") && made.as_str().contains("<svg") && !"$ada".contains("JBSW")
+    assert second_step_setup(Request { path: "/", user: .Some(User { second_step: true, ..ada }) }, "x").as_str() == ""
+    assert second_step_setup(Request { path: "/" }, "x").as_str() == ""
+}

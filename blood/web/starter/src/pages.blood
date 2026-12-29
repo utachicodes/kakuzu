@@ -90,6 +90,57 @@ fn sign_in(move r: kakuzu.Request) -> kakuzu.Response {
     kakuzu.sign_in(r.form("email"), r.form("password"), "/account")
 }
 
+/// The password was right, and this account has a second step.
+fn code_page(move r: kakuzu.Request) -> kakuzu.Response {
+    layout("Enter your code", r, kakuzu.view"""
+        <h1>Enter your code</h1>
+        <p>Open the authenticator app on your phone. Lost your phone? Type a recovery code.</p>
+        ${problem(r)}
+        ${kakuzu.form(r, "/code", [kakuzu.field("code", "Code").code()], "Sign in")}
+        """)
+}
+
+fn code(move r: kakuzu.Request) -> kakuzu.Response { kakuzu.enter_code(r.form("code"), "/account") }
+
+fn second_step_page(move r: kakuzu.Request) -> kakuzu.Response {
+    let on = match r.user { .Some(u) => u.second_step, .None => false }
+    let password: Vec<kakuzu.Field> = [kakuzu.field("password", "Password").password()]
+    let body = if on {
+        kakuzu.view"""
+            <p>It is on. Signing in takes your password and a code from your phone.</p>
+            ${problem(r)}
+            ${kakuzu.form(r, "/account/second-step/stop", password, "Turn it off")}
+            """
+    } else if r.setting_up() {
+        kakuzu.view"""
+            ${kakuzu.second_step_setup(r, "My app")}
+            ${problem(r)}
+            ${kakuzu.form(r, "/account/second-step/confirm", [kakuzu.field("code", "Code from the app").code()], "Turn it on")}
+            """
+    } else {
+        kakuzu.view"""
+            <p>With it, someone who learns your password still cannot get in without your phone.</p>
+            ${problem(r)}
+            ${kakuzu.form(r, "/account/second-step", password, "Set it up")}
+            """
+    }
+    layout("Second step", r, kakuzu.view"""
+        <h1>Second step at sign-in</h1>
+        ${kakuzu.notice(r)}
+        $body
+        """)
+}
+
+fn start_second_step(move r: kakuzu.Request) -> kakuzu.Response { kakuzu.start_second_step(r.form("password"), "/account/second-step") }
+
+fn confirm_second_step(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.confirm_second_step(r.form("code"), "/account/second-step").saying("Done. Next time you sign in, have your phone with you.")
+}
+
+fn stop_second_step(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.stop_second_step(r.form("password"), "/account/second-step").saying("The second step is off.")
+}
+
 fn forgot_page(move r: kakuzu.Request) -> kakuzu.Response {
     layout("Forgot your password?", r, kakuzu.view"""
         <h1>Forgot your password?</h1>
@@ -132,6 +183,7 @@ fn account(move r: kakuzu.Request) -> kakuzu.Response {
         ${kakuzu.notice(r)}
         <p>Signed in as <strong>${user.email}</strong>. <a href="/account/email">Change address</a>.</p>
         $confirm
+        <p><a href="/account/second-step">Second step at sign-in</a></p>
         <h2>Change your password</h2>
         ${problem(r)}
         ${kakuzu.form(r, "/account", [kakuzu.field("current", "Current password").password(), kakuzu.field("next", "New password").new_password().help("12 characters or more.")], "Change password")}
