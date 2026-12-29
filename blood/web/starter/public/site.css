@@ -10,8 +10,8 @@ h1 { margin: 0 0 1.25rem; font-size: clamp(2rem, 7vw, 3.25rem); line-height: 1.0
 a, .link { color: inherit; text-underline-offset: .2em }
 li { margin-block: .5rem }
 code { padding: .1em .35em; border-radius: 4px; background: var(--soft); font-size: .92em }
-.card, .form { display: grid; gap: 1.1rem; max-width: 26rem; margin-block: 1.5rem }
-.card label, .field { display: grid; gap: .35rem; font-weight: 600 }
+.form { display: grid; gap: 1.1rem; max-width: 26rem; margin-block: 1.5rem }
+.field { display: grid; gap: .35rem; font-weight: 600 }
 .field { font-weight: 400 }
 .field label { font-weight: 600 }
 .tick { grid-template-columns: auto 1fr; align-items: center }

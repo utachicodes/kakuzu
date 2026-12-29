@@ -51,3 +51,24 @@ test "a new form starts with its own values and passes the check" {
     let whole = kakuzu.view"<html lang='en'><head><title>T</title></head><body><h1>T</h1>$page</body></html>"
     assert a.check_page("/trip", kakuzu.page(whole)) == []
 }
+
+priv fn stay() -> Vec<Field> { [field("day", "Day").date("2026-01-10", "2026-12-31"), field("email", "Email").email(), field("old", "Old").password(), field("new", "New").new_password()] }
+
+priv fn asked(body: str) -> Request { (Request { path: "/stay", body: body.clone() }).validate(stay()) }
+
+test "dates and passwords are checked" {
+    let good = asked("day=2026-01-10&old=x&new=correct+horse+battery")
+    assert good.ok() && good.day("day") == .Some(1768003200) && day(good.day("day") ?? 0) == "10 January 2026"
+    assert asked("day=2026-01-09").error("day") == "Use 10 January 2026 or later."
+    assert asked("day=2027-01-01").error("day") == "Use 31 December 2026 or earlier."
+    for odd in ["2026-02-30", "10/01/2026", "2026-1-10", "2026-01-10T00", "%2B026-01-1", "tomorrow"] { assert asked("day=$odd").error("day").starts_with("Use a date") }
+    assert asked("").error("day") == "" && asked("").error("old") == "Fill this in." && asked("new=short").error("new") == "Use at least 12 characters."
+    assert asked("new=++++++++++++").error("new") == "" && asked("").day("day") == .None
+}
+
+test "a password never comes back in the page" {
+    let page = form(asked("old=hunter2-secret&new=short-one&day=2026-05-05"), "/stay", stay(), "Go").as_str().clone()
+    assert !page.contains("hunter2") && !page.contains("short-one") && page.contains("value=\"2026-05-05\"")
+    assert page.contains("current-password") && page.contains("new-password\" minlength=\"12\"") && page.contains("autocomplete=\"username\"")
+    assert page.contains("min=\"2026-01-10\" max=\"2026-12-31\"")
+}
