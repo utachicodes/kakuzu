@@ -1,0 +1,164 @@
+/// Passwords are slow to check on purpose. Threads of their own do it, so a page never waits for someone else's.
+/// Your handlers all run on the server's thread. Only a password and its hash travel to these.
+namespace kakuzu
+
+/// Passwords being hashed or waiting for it. Past this, people are asked to try again.
+const MAX_FORMS: u64 = 256
+/// Each hash takes 19 MiB with the usual `Policy`.
+priv const MAX_THREADS: u64 = 4
+
+/// One core stays free for pages when there is more than one.
+priv fn hash_threads() -> u64 needs { std.tasks.Tasks } {
+    let cores = std.tasks.Tasks.width()
+    if cores <= 2 { 1 } else if cores > MAX_THREADS { MAX_THREADS } else { cores - 1 }
+}
+
+linear struct Hashing { job: http.OffloadJob<Proof>, work: Work }
+
+/// Hashes on this thread and as many more as are worth it, until the desk closes.
+fn hash_all(desk: std.sync.Channel<Hashing>, policy: Policy) needs { std.sys.Random, std.tasks.Tasks } {
+    scope {
+        let others: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _i in 1..hash_threads() { others.push_linear(fork { hash_passwords(desk, policy) }) }
+        hash_passwords(desk, policy)
+        for t in move others { std.tasks.Task.join_ok<()>(move t) }
+    }
+}
+
+priv fn hash_passwords(desk: std.sync.Channel<Hashing>, policy: Policy) needs { std.sys.Random } {
+    while true {
+        let next = desk.recv() catch { _ => return }
+        let Hashing { job, work } = move next
+        let proof = try { work.prove(policy)? } catch {
+            std.os.Errno { .. } => Proof { broken: "no randomness" }
+            _ => Proof { broken: "Policy is below what Argon2 allows" }
+        }
+        let _ = job.complete(move proof)
+    }
+}
+
+/// Lets go of what nobody will hash any more.
+fn close_desk(move desk: std.sync.Channel<Hashing>) {
+    for left in move std.sync.Channel.into_vec(move desk) { let Hashing { job, work: _ } = move left; job.cancel() }
+}
+
+/// A form whose password is with a thread, without the handler's functions: those may not wait here.
+priv struct Waiting {
+    meta: http.RequestMeta, errand: Errand, user: Option<User>, token: str, path: str, query: str, heard: str
+    checking: str, status: u16, location: str, say: str, letters: Vec<Letter>
+}
+
+struct Lane {
+    owner: Option<u64> = .None
+    proofs: Option<http.OffloadQueue<Proof>> = .None
+    waiting: std.Map<u64, Waiting>
+    ready: Vec<http.OffloadResult<http.Outcome>> = []
+}
+
+fn new_lane() -> Lane { Lane { waiting: std.Map.new() } }
+
+fn close_lane(move l: Lane) {
+    let Lane { proofs, owner: _, waiting: _, ready: _ } = move l
+    match move proofs { .Some(q) => q.release(), .None => {} }
+}
+
+/// What to do with a form after its handler ran.
+priv enum Next { Answer(http.Outcome), Wait { work: Work, form: Waiting } }
+
+/// Answers forms. The server's loop hands each one in and collects the answers, so one can wait for its password
+/// while other people get theirs.
+layer FormLane(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, gate: std.sync.Shared<std.sync.Mutex<Gate>>, desk: std.sync.Channel<Hashing>): http.WorkerLane needs { Store, std.sys.Clock } {
+    fn is_active() -> bool { true }
+    fn is_closed() -> bool { false }
+    fn max_response_bytes() -> u64 { 1024 * MB }
+    fn in_flight() -> u64 { std.sync.Shared.with_mutex(lane) { mut l => l.waiting.len() + l.ready.len() } }
+
+    fn claim_reactor(id: u64, move wake: http.OffloadWake) -> bool { claim(lane, id, move wake) }
+    fn release_reactor(id: u64) { let_go(lane, id) }
+    fn try_submit(_id: u64, conn: http.ConnId, meta: http.RequestMeta, move req: http.Request, move _body: http.CompletedBody) -> Result<(), (http.Overloaded, http.Request)> {
+        take_form(lane, app, viewers, gate, desk, conn, meta, req)
+        .Ok(())
+    }
+    fn drain_into(id: u64, mut out: Vec<http.OffloadResult<http.Outcome>>) -> u64 { collect(lane, app, viewers, id, mut out) }
+}
+
+/// The loop claims this once, with the way to wake it, and asks again before every turn.
+priv fn claim(lane: std.sync.Shared<std.sync.Mutex<Lane>>, id: u64, move wake: http.OffloadWake) -> bool {
+    let owner = std.sync.Shared.with_mutex(lane) { mut l => l.owner }
+    if owner.is_some() { wake.release(); return owner == .Some(id) }
+    let proofs = http.OffloadQueue.with_wake<Proof>(http.OffloadOptions { max_in_flight: MAX_FORMS }, move wake)
+    let old = std.sync.Shared.with_mutex(lane) { mut l => l.owner = .Some(id); std.mem.replace<Option<http.OffloadQueue<Proof>>>(mut l.proofs, .Some(move proofs)) }
+    match move old { .Some(q) => q.release(), .None => {} }
+    true
+}
+
+priv fn let_go(lane: std.sync.Shared<std.sync.Mutex<Lane>>, id: u64)  {
+    let old = std.sync.Shared.with_mutex(lane) { mut l => {
+        if l.owner != .Some(id) { return Option<http.OffloadQueue<Proof>>.None }
+        l.owner = .None
+        l.waiting = std.Map.new()
+        l.ready = []
+        std.mem.replace<Option<http.OffloadQueue<Proof>>>(mut l.proofs, .None)
+    } }
+    match move old { .Some(q) => q.release(), .None => {} }
+}
+
+priv fn take_form(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, gate: std.sync.Shared<std.sync.Mutex<Gate>>, desk: std.sync.Channel<Hashing>, conn: http.ConnId, meta: http.RequestMeta, req: http.Request) needs { Store, std.sys.Clock } {
+    match weigh(lane, app, viewers, gate, meta, req) {
+        .Answer(answer) => std.sync.Shared.with_mutex(lane) { mut l => l.ready.push(http.OffloadResult { conn, value: move answer }) }
+        .Wait { work, form } => {
+            let place: Option<http.OffloadJob<Proof>> = std.sync.Shared.with_mutex(lane) { mut l => match l.proofs { .Some(q) => try q.try_submit(conn), .None => .None } }
+            match move place {
+                .Some(job) => {
+                    std.sync.Shared.with_mutex(lane) { mut l => { let _ = l.waiting.put(conn.raw(), move form) } }
+                    // Never full: it has as many places as there are jobs.
+                    match desk.try_send(Hashing { job: move job, work: move work }) {
+                        .Ok(_) => {}
+                        .Err(e) => match move e { .Closed { item } | .Full { item } => { let Hashing { job, work: _ } = move item; job.cancel() } }
+                    }
+                }
+                .None => std.sync.Shared.with_mutex(lane) { mut l => l.ready.push(http.OffloadResult { conn, value: busy() }) }
+            }
+        }
+    }
+}
+
+priv fn collect(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, id: u64, mut out: Vec<http.OffloadResult<http.Outcome>>) -> u64 needs { Store, std.sys.Clock } {
+    let proofs: Vec<http.OffloadResult<Proof>> = []
+    let before = out.len()
+    std.sync.Shared.with_mutex(lane) { mut l => {
+        if l.owner != .Some(id) { return }
+        if l.proofs is .Some(q) { let _ = q.drain_into(mut proofs) }
+        for r in move std.mem.replace(mut l.ready, []) { out.push(move r) }
+    } }
+    for p in move proofs {
+        let .Some(w) = std.sync.Shared.with_mutex(lane) { mut l => l.waiting.remove(p.conn.raw()) } else { continue }
+        let outcome = Store.finish(w.errand, w.user, w.token, p.value)
+        let r = Response { say: w.say.clone(), letters: w.letters.clone(), ..redirect(w.location).with_status(w.status) }
+        let b = Begun { r: move r, user: w.user.clone(), token: w.token.clone(), path: w.path.clone(), query: w.query.clone(), heard: w.heard.clone() }
+        out.push(http.OffloadResult { conn: p.conn, value: end_answer(app, viewers, w.meta, move b, .Some(outcome)) })
+    }
+    out.len() - before
+}
+
+/// Runs the handler. The form waits only when there is a password to hash.
+priv fn weigh(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, gate: std.sync.Shared<std.sync.Mutex<Gate>>, meta: http.RequestMeta, req: http.Request) -> Next needs { Store, std.sys.Clock } {
+    let b = match begin_answer(app, gate, meta, req) { .Ready(answer) => return .Answer(move answer), .Begun(b) => move b }
+    let errand = match b.r.task() {
+        .Nothing => return .Answer(end_answer(app, viewers, meta, move b, .None))
+        .Account(e) => move e
+        _ => return .Answer(end_answer(app, viewers, meta, move b, .Some(.Failed)))
+    }
+    let checking: Vec<str> = []
+    std.sync.Shared.with_mutex(lane) { mut l => for w in l.waiting.values() { if !w.checking.is_empty() { checking.push(w.checking.clone()) } } }
+    let .Some(work) = Store.begin(errand, b.user, checking) else { return .Answer(end_answer(app, viewers, meta, move b, .Some(.Failed))) }
+    if !work.is_slow() {
+        let outcome = Store.finish(errand, b.user, b.token, Proof { refused: work.refused })
+        return .Answer(end_answer(app, viewers, meta, move b, .Some(outcome)))
+    }
+    let address = match work.guess { .Some(g) => g.email.clone(), .None => "" }
+    .Wait { work: move work, form: Waiting {
+        meta, errand: move errand, user: b.user.clone(), token: b.token.clone(), path: b.path.clone(), query: b.query.clone(), heard: b.heard.clone()
+        checking: address, status: b.r.status, location: b.r.location.clone(), say: b.r.say.clone(), letters: b.r.letters.clone()
+    } }
+}

@@ -50,8 +50,8 @@ struct Gate {
     /// For each limit and person, the moment their calls so far are paid off.
     due: std.Map<str, i64>
     swept: i64 = 0
-    /// Bodies on their way, by connection: how many bytes, and when they cannot arrive any more.
-    coming: std.Map<u64, (u64, u64)>
+    /// Bodies on their way, by place: how many bytes, when they cannot arrive any more, and whose they are.
+    coming: std.Map<u64, (u64, u64, u64)>
     held: u64 = 0
 }
 
@@ -95,24 +95,31 @@ const SMALL: u64 = 65536
 priv const ROOM: u64 = 128 * MB
 
 /// Keeps room for a body before it arrives. False when there is none left.
-/// A connection carries one request at a time, so a new one on it means the last is over.
+/// A connection carries one request at a time, so a new one in its place means the last is over.
+/// The low half of `connection` is that place. The rest tells apart who had it.
 fn Gate.expect(mut g: Gate, connection: u64, size: u64, largest: u64, now: u64, until: u64) -> bool {
-    g.arrived(connection)
+    let place = connection & 0xFFFFFFFF
+    if g.coming.get_cloned(place) is .Some(c) { g.arrived(c.2) }
     if size <= SMALL { return true }
     let room = if largest > ROOM { largest } else { ROOM }
     if g.held + size > room {
         let late: Vec<u64> = []
-        for (id, c) in g.coming.entries() { if c.1 <= now { late.push(id) } }
+        for (_place, c) in g.coming.entries() { if c.1 <= now { late.push(c.2) } }
         for id in late { g.arrived(id) }
     }
     if g.held + size > room { return false }
-    let _ = g.coming.put(connection, (size, until))
+    let _ = g.coming.put(place, (size, until, connection))
     g.held = g.held + size
     true
 }
 
+/// Does nothing when someone else has the place by now: a worker can be late to say so.
 fn Gate.arrived(mut g: Gate, connection: u64) {
-    if g.coming.remove(connection) is .Some(c) { g.held = g.held - c.0 }
+    let place = connection & 0xFFFFFFFF
+    let .Some(c) = g.coming.get_cloned(place) else { return }
+    if c.2 != connection { return }
+    let _ = g.coming.remove(place)
+    g.held = g.held - c.0
 }
 
 /// How long a whole request may take to arrive. A form with files gets time for a slow phone, 64 KB a second.
@@ -174,4 +181,11 @@ test "bodies on their way share one amount of memory" {
     assert g.expect(50, 10 * MB, 10 * MB, 1000, 61000) && g.held == 120 * MB
     // Twelve that never came are forgotten at their deadline.
     assert g.expect(60, 100 * MB, 100 * MB, 60000, 120000) && g.held == 110 * MB
+    // Someone new has the place of connection 60. Word about the old one changes nothing.
+    let again = (1u64 << 32) | 60
+    assert g.expect(again, 100 * MB, 100 * MB, 60001, 120001) && g.held == 110 * MB
+    g.arrived(60)
+    assert g.held == 110 * MB
+    g.arrived(again)
+    assert g.held == 10 * MB
 }

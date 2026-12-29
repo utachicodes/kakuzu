@@ -10,7 +10,8 @@ blood run -- check    # also tries every query a page runs
 - `src/pages.blood`: pages
 - `src/notes.blood`: a form, a table and a list that updates while it is open
 - `public/site.css`: the look. Files here are served only when `main.blood` names them.
-- `app.db`: accounts and notes, created on first start. Back it up. Do not commit it.
+- `app.db`: accounts and notes, created on first start. Do not commit it. Back it up with
+  `sqlite3 app.db ".backup copy.db"`: new data waits in `app.db-wal`, so a copy of `app.db` alone can miss some.
 
 To ship it, run `blood build -o ./starter-app --release`. Copy the program and `public/` to the
 server, start it there with `PORT` set, and put a proxy that does HTTPS, such as Caddy, in front.

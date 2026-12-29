@@ -78,7 +78,10 @@ where `r.problem()` says why. `r.user` is whoever is signed in. `starter/` has e
 - Ten wrong passwords for one email in 15 minutes block that email until the window passes.
   Someone who knows an email can therefore lock it out for a while.
 - Sign-up tells people when an email is taken, so it reveals who has an account.
-- The server is one thread. Everyone waits while one password is hashed.
+- Your handlers run on one thread. Passwords are hashed on others: up to four, and one core stays free when there
+  is more than one. Pages stay quick while people sign in. With 20 people signing in over and over on one Linux core, a page
+  took 0.5 ms. Before this it took 535 ms. `check-accounts.sh` checks that pages do not wait.
+- At most 256 passwords wait at once. After that people are asked to try again.
 - Safari refuses the session cookie on `http://localhost`. Use Chrome or Firefox there.
 
 Kakuzu has no two-factor sign-in and no sign-in with other services. Nobody outside the project has audited any of this.
@@ -98,6 +101,8 @@ fn notes_page(move r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Respons
 ```
 
 The database is SQLite, in the file you give `run_with_database`. There is nothing else to install.
+New data waits in a second file, `app.db-wal`, so do not copy `app.db` alone while the app runs. This makes a whole copy at
+any moment: `sqlite3 app.db ".backup copy.db"`.
 
 - Values in `kakuzu.sql"..."` are sent apart from the statement, so nobody can inject SQL through one.
   A value inside quotes is refused.
@@ -148,7 +153,7 @@ kakuzu.write([kakuzu.sql"insert into notes (photo) values ($photo)"], "/notes")
 kakuzu.picture(found.bytes(0, "photo"))                      // the answer of a route that shows it
 ```
 
-- Files live in the database, in a `blob` column. One file to back up, and deleting the row deletes the picture.
+- Files live in the database, in a `blob` column. They are in your backup too, and deleting the row deletes the picture.
 - `.picture()` takes PNG, JPEG, GIF and WebP, up to 5 MB. `.megabytes(8)` changes that. The kind is read from the
   file, not from its name. SVG is refused, because it can hold scripts.
 - `validate` takes out what the camera wrote: place, time, phone. The pixels are untouched and photos stay the

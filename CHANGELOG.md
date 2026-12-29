@@ -26,6 +26,12 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
 - `check` also runs every query behind every page against empty tables.
 - Pages that update while they are open, with no JavaScript: `kakuzu.live` shows
   a `kakuzu.part` and sends it again when data changes. The starter's notes use it.
+- Pages no longer wait while someone signs in: passwords are hashed on other
+  threads. With 20 people signing in at once on one Linux core, a page went
+  from 535 ms to 0.5 ms.
+- A saved change waits for the disk once instead of about four times. New data
+  now goes to `app.db-wal` first, so copy a running app's database with
+  `sqlite3 app.db ".backup copy.db"`, not by copying `app.db` alone.
 - A standard library: safe Markdown, dates and "5 minutes ago", slugs, counts,
   paging, one-time notices, spreadsheet downloads and JSON. The website shows
   each one at `/library`, and the starter uses most of them.

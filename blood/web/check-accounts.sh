@@ -202,4 +202,24 @@ is "database is private to its owner" "$(ls -l "$tmp"/app.db* | cut -c1-10 | sor
 is "check runs the queries" "$(cd "$tmp" && "$STARTER_BIN" check 2>&1)" "Every page is fine."
 is "export refuses pages with data" "$(cd "$tmp" && "$STARTER_BIN" export out 2>&1 | grep -c 'cannot become a file')" 1
 is "nothing logged" "$(grep -vc 'http://localhost' "$tmp/log" || true)" 0
+# Sign-ins at the same moment. Pages may not wait for them, and guesses may not slip through together.
+for n in $(seq 8); do post /signup '' $(form "crowd$n@example.com" correct-horse-battery) > /dev/null; done
+mkdir "$tmp/in"
+crowd=
+for n in $(seq 8); do
+  (for m in 1 2 3 4 5 6 7 8; do curl -s -o /dev/null -w '%{redirect_url}' -H 'Sec-Fetch-Site: same-origin' $(form "crowd$n@example.com" correct-horse-battery) $base/login > "$tmp/in/$n-$m"; done) & crowd="$crowd $!"
+done
+while [ "$(ls "$tmp/in" | wc -l)" -lt 8 ]; do sleep 0.01; done
+curl -s -o /dev/null "$base/?n=[1-20]"
+is "20 pages do not wait for 64 sign-ins" "$([ "$(ls "$tmp/in" | wc -l)" -lt 56 ] && echo early)" early
+wait $crowd
+is "and all of them worked" "$(cat "$tmp"/in/* | grep -o 'localhost:[0-9]*/account' | wc -l | tr -d ' ')" 64
+crowd=
+for n in $(seq 30); do curl -s -o /dev/null -w '%{redirect_url}\n' -H 'Sec-Fetch-Site: same-origin' $(form crowd1@example.com wrong-horse-battery) $base/login > "$tmp/in/guess$n" & crowd="$crowd $!"; done
+wait $crowd
+is "30 guesses at once are 10 guesses" "$(cat "$tmp"/in/guess* | grep -c 'problem=wrong')" 9
+# Pulled out of the wall: what was saved is still there.
+post /signup '' $(form last@example.com correct-horse-battery) > /dev/null; kill -9 "$pid"; wait "$pid" 2>/dev/null || true
+start
+is "a sudden stop loses nothing" "$(post /login '' $(form last@example.com correct-horse-battery))" "303 /account"
 exit $bad
