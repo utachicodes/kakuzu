@@ -1,0 +1,251 @@
+/// The thread that sends mail. The server thread only saves letters, so a slow mail server never slows a page.
+namespace kakuzu
+
+/// How long a mail server may stay silent.
+priv const SILENCE_MS: u64 = 30000
+
+priv enum Wire { Open { fd: std.os.Fd }, Safe { stream: tls.io.Stream }, Closed }
+
+priv fn away(why: str) -> Trouble { Trouble { why: why.clone(), whose: .Server } }
+
+priv fn dial(s: MailServer) -> std.os.Fd needs { std.sys.Net, std.sys.Dns } fails { Trouble } {
+    let found = std.sys.Dns.resolve(s.host) catch { _ => fail away("cannot find ${s.host}") }
+    for address in found {
+        try {
+            let ip = std.sys.IpAddr.parse(address)?
+            let fd = std.sys.Net.connect(std.sys.SocketAddr.from_ip(ip, s.port), .Some(std.os.Timespec { sec: 10, nsec: 0 }))?
+            return fd
+        } catch { std.Malformed { .. } => {}, std.sys.IoError { .. } => {} }
+    }
+    fail away("cannot reach ${s.host} on port ${s.port}")
+}
+
+/// Switches encryption on. The certificate must be a real one for this server.
+priv fn lock(move w: Wire, s: MailServer) -> Wire needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { Trouble } {
+    let fd = match move w { .Open { fd } => fd, other => { hang_up(move other); fail away("the line cannot be made safe twice") } }
+    let hs = try {
+        let cfg = tls.ClientConfig { server_name: tls.ServerName.parse(s.host)?, roots: if s.ca.is_empty() { tls.TrustStore.system()? } else { tls.TrustStore.from_pem(s.ca)? } }
+        let seed = [0u8; 32]
+        let random = std.sys.Random.bytes(32)?
+        for i in 0..32u64 { seed[i] = random[i] }
+        tls.io.Handshake.client_manual(move cfg, move fd, seed, std.time.Timestamp { ns: std.time.wall_ns() })
+    } catch { _ => { std.sys.Net.close(move fd) ?? (); fail away("there is no good list of certificates to trust, so ${s.host} cannot be checked") } }
+    let end = std.sys.Clock.now() / 1000000 + SILENCE_MS
+    loop (now: tls.io.Handshake = hs) {
+        match (move now).advance() catch { e => fail away("no safe line to ${s.host}: $e") } {
+            .Open { stream } => break Wire.Safe { stream: move stream }
+            .Waiting { hs: waiting } => {
+                let ready = try { wait_for(waiting.borrow_fd(), if waiting.wants_write() { .Writable } else { .Readable })?; true } catch { _ => false }
+                if !ready || std.sys.Clock.now() / 1000000 > end { waiting.close(); fail away("${s.host} did not finish making the line safe") }
+                continue(waiting)
+            }
+        }
+    }
+}
+
+/// Waits until the socket can be used, or gives up.
+priv fn wait_for(fd: std.os.BorrowedFd, what: std.sys.InterestFlag) needs { std.sys.Poll } fails { Trouble } {
+    let n = try {
+        let p = std.sys.Poll.open()?
+        defer { let _ = try std.sys.Poll.close(mut p) }
+        std.sys.Poll.register_fd(mut p, fd, std.sys.Token { raw: 1 }, std.sys.Interest.of(what))?
+        let events: Vec<std.sys.PollEvent> = []
+        std.sys.Poll.wait(mut p, mut events, .Some(SILENCE_MS * 1000000))?
+    } catch { _ => fail away("the connection broke") }
+    if n == 0 { fail away("the mail server went silent") }
+}
+
+/// Adds what the server says next to `into`.
+priv fn hear(move w: Wire, mut into: std.bytes.Bytes) -> Wire needs { std.sys.Net, std.sys.Poll } fails { Trouble } {
+    loop (line: Wire = w) {
+        match move line {
+            .Safe { stream } => {
+                let (after, flow) = (move stream).read(mut into)
+                match flow {
+                    .Moved { .. } => break Wire.Safe { stream: move after }
+                    .Blocked => { let held = wait_or_close(.Safe { stream: move after }, .Readable)?; continue(held) }
+                    .Ended | .Failed { .. } => { after.close(); fail away("the mail server hung up") }
+                }
+            }
+            .Open { fd } => {
+                let n: Option<u64> = try { .Some(std.sys.Net.recv_upto(fd, mut into, 4096)?) } catch {
+                    std.sys.IoError { kind: .WouldBlock, .. } => .None
+                    _ => .Some(0)
+                }
+                match n {
+                    .Some(0) => { std.sys.Net.close(move fd) ?? (); fail away("the mail server hung up") }
+                    .Some(_) => break Wire.Open { fd: move fd }
+                    .None => { let held = wait_or_close(.Open { fd: move fd }, .Readable)?; continue(held) }
+                }
+            }
+            .Closed => fail away("the connection is closed")
+        }
+    }
+}
+
+/// Says all of `words`.
+priv fn say(move w: Wire, words: str) -> Wire needs { std.sys.Net, std.sys.Poll } fails { Trouble } {
+    let bytes = std.bytes.of_str(words)
+    let sent = 0u64
+    loop (line: Wire = w) {
+        match move line {
+            .Safe { stream } => {
+                if sent == bytes.len() {
+                    match stream.flush() {
+                        .Done => break Wire.Safe { stream: move stream }
+                        .Pending => { let held = wait_or_close(.Safe { stream: move stream }, .Writable)?; continue(held) }
+                        .Failed { .. } => { stream.close(); fail away("the connection broke") }
+                    }
+                }
+                // One record at a time, so a long letter never sits in memory twice.
+                let end = if sent + 16384 < bytes.len() { sent + 16384 } else { bytes.len() }
+                let (after, flow) = (move stream).write(bytes[sent..end])
+                match flow {
+                    .Moved { n } => { sent = sent + n; continue(Wire.Safe { stream: move after }) }
+                    .Blocked => { let held = wait_or_close(.Safe { stream: move after }, .Writable)?; continue(held) }
+                    .Ended | .Failed { .. } => { after.close(); fail away("the connection broke") }
+                }
+            }
+            .Open { fd } => {
+                if sent == bytes.len() { break Wire.Open { fd: move fd } }
+                let n: Option<u64> = try { .Some(std.sys.Net.send_vectored2(fd, bytes[sent..bytes.len()], [])?) } catch {
+                    std.sys.IoError { kind: .WouldBlock, .. } => .None
+                    _ => .Some(0)
+                }
+                match n {
+                    .Some(0) => { std.sys.Net.close(move fd) ?? (); fail away("the connection broke") }
+                    .Some(more) => { sent = sent + more; continue(Wire.Open { fd: move fd }) }
+                    .None => { let held = wait_or_close(.Open { fd: move fd }, .Writable)?; continue(held) }
+                }
+            }
+            .Closed => fail away("the connection is closed")
+        }
+    }
+}
+
+priv fn wait_or_close(move w: Wire, what: std.sys.InterestFlag) -> Wire needs { std.sys.Net, std.sys.Poll } fails { Trouble } {
+    let trouble: Option<Trouble> = try { wait_on(w, what)?; .None } catch { e => .Some(e) }
+    if trouble is .Some(t) { hang_up(move w); fail t }
+    w
+}
+
+priv fn wait_on(w: Wire, what: std.sys.InterestFlag) needs { std.sys.Poll } fails { Trouble } {
+    match w { .Safe { stream } => wait_for(stream.borrow_fd(), what)?, .Open { fd } => wait_for(fd.borrow(), what)?, .Closed => {} }
+}
+
+priv fn hang_up(move w: Wire) needs { std.sys.Net } {
+    match move w { .Safe { stream } => stream.close(), .Open { fd } => { std.sys.Net.close(move fd) ?? () }, .Closed => {} }
+}
+
+/// Gives one letter to the mail server.
+fn send_letter(s: MailServer, to: str, wire_text: str) needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.TlsRoots } fails { Trouble } {
+    let fd = dial(s)?
+    std.sys.Net.set_nonblocking(fd, true) catch { _ => { std.sys.Net.close(move fd) ?? (); fail away("the connection broke") } }
+    let safe = s.tls
+    let step = Step.Greeting
+    let heard = std.bytes.Bytes.new()
+    let first = if safe { lock(.Open { fd: move fd }, s)? } else { Wire.Open { fd: move fd } }
+    loop (w: Wire = first) {
+        let found: Result<Option<(Step, Turn)>, Trouble> = try { .Ok(judge(mut heard, step, s, to, wire_text, safe)?) } catch { e => .Err(e) }
+        let turn = match found {
+            .Err(e) => { hang_up(move w); fail e }
+            .Ok(.None) => { let held = hear(move w, mut heard)?; continue(held) }
+            .Ok(.Some(both)) => { step = both.0; both.1.clone() }
+        }
+        match turn {
+            .Say { words } => { let held = say(move w, words)?; continue(held) }
+            .StartTls => {
+                safe = true
+                let locked = lock(move w, s)?
+                let held = say(move locked, hello(s))?
+                continue(held)
+            }
+            .Delivered => {
+                // It is delivered whether or not the goodbye arrives.
+                try { hang_up(say(move w, "QUIT\r\n")?) } catch { _ => {} }
+                break
+            }
+        }
+    }
+}
+
+/// What to do about the reply at the start of `heard`. `.None` while it is still arriving.
+priv fn judge(mut heard: std.bytes.Bytes, step: Step, s: MailServer, to: str, wire_text: str, safe: bool) -> Option<(Step, Turn)> fails { Trouble } {
+    let text = std.text.from_utf8_slice(heard) catch { _ => fail away("that is not a mail server") }
+    let .Some((reply, used)) = read_reply(text)? else {
+        if heard.len() > 16384 { fail away("that is not a mail server") }
+        return .None
+    }
+    // Words that came before the line was safe could be anyone's.
+    if step == .Lock && used < heard.len() { fail away("the mail server said too much before the line was safe") }
+    heard.consume(used)
+    .Some(next_turn(step, reply, s, to, wire_text, safe)?)
+}
+
+/// Runs beside the server until it stops. `bell` goes up when a letter is saved.
+fn post_mail(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, bell: std.sync.Shared<std.sync.Atomic<u64>>, server: Option<MailServer>) needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } {
+    let heard = 0u64
+    let next = 0i64
+    let told = false
+    while !std.tasks.scope_cancelled() {
+        let rung = std.sync.Shared.with(bell) { b => b.load(.Acquire) }
+        let now = seconds_now()
+        if rung != heard || now >= next {
+            heard = rung
+            next = now + 60
+            try { next = empty_outbox(db, server, mut told, now)? } catch { e => std.sys.Stdio.eprintln("kakuzu: the outbox failed: ${e.why}") }
+        }
+        std.sys.Clock.sleep(std.time.Duration { ns: 200000000 })
+    }
+}
+
+/// Sends what is due and says when to look again.
+priv fn empty_outbox(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, server: Option<MailServer>, mut told: bool, start: i64) -> i64 needs { std.sys.Net, std.sys.Dns, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Random, std.sys.TlsRoots, std.sys.Stdio } fails { Broken } {
+    while !std.tasks.scope_cancelled() {
+        let now = seconds_now()
+        let found = ask(db, kakuzu.sql"select id, address, subject, body, created, tries, due from kakuzu_mail where given_up = '' order by due, id limit 1")?
+        if found.is_empty() { return start + 60 }
+        // Looking again within a minute also covers a clock that was set back.
+        if found.int(0, "due") > now { return if found.int(0, "due") < now + 60 { found.int(0, "due") } else { now + 60 } }
+        let id = found.int(0, "id")
+        let letter = Letter { to: found.text(0, "address"), subject: found.text(0, "subject"), body: found.text(0, "body") }
+        let .Some(s) = server else {
+            if !told { std.sys.Stdio.eprintln("kakuzu: SMTP_URL is not set, so mail is shown here and not sent"); told = true }
+            std.sys.Stdio.eprintln("\n  To: ${letter.to}\n  Subject: ${letter.subject}\n\n  ${letter.body.replace("\n", "\n  ")}\n")
+            tell(db, kakuzu.sql"delete from kakuzu_mail where id = $id")?
+            continue
+        }
+        let made = found.int(0, "created")
+        try {
+            send_letter(s, letter.to, write_letter(letter, s, "$made.$id", made))?
+            tell(db, kakuzu.sql"delete from kakuzu_mail where id = $id")?
+        } catch {
+            Trouble { why, whose } => {
+                let tries = found.int(0, "tries") + 1
+                match next_try(tries, whose) {
+                    .Some(wait) => {
+                        std.sys.Stdio.eprintln("kakuzu: letter $id waits ${count(wait / 60, "minute")}: $why")
+                        tell(db, kakuzu.sql"update kakuzu_mail set tries = $tries, due = ${now + wait} where id = $id")?
+                    }
+                    .None => {
+                        std.sys.Stdio.eprintln("kakuzu: letter $id was given up: $why")
+                        // The text goes: it may hold a private link, and nobody will read it now.
+                        tell(db, kakuzu.sql"update kakuzu_mail set tries = $tries, body = '', given_up = $why where id = $id")?
+                    }
+                }
+                // Every letter goes to the same server, so when it is away there is no point asking for each one.
+                if whose == .Server { return now + 60 }
+            }
+            Broken { why } => fail Broken { why }
+        }
+    }
+    start
+}
+
+priv fn ask(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, q: Sql) -> Rows needs { std.sys.Fs } fails { Broken } {
+    std.sync.Shared.with_mutex(db) { mut d => run_read(mut d, q)? }
+}
+
+priv fn tell(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, q: Sql) needs { std.sys.Fs } fails { Broken } {
+    let _ = std.sync.Shared.with_mutex(db) { mut d => run_write(mut d, [q.clone()])? }
+}

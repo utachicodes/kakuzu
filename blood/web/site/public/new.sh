@@ -50,8 +50,8 @@ Package {
         Grant { via: ["kakuzu", "bsqlite"], caps: [.Clock, .Fs, .Random, .Stdio] }
         Grant { via: ["kakuzu", "http"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Grant { via: ["kakuzu", "http", "schedule"], caps: [.Clock] }
-        Grant { via: ["kakuzu", "http", "tls"], caps: [.Fs] }
-        Grant { via: ["kakuzu", "http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["kakuzu", "tls"], caps: [.Fs] }
+        Grant { via: ["kakuzu", "tls.io"], caps: [.Fs, .Net] }
     ]
 }
 END

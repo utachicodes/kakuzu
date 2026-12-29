@@ -70,8 +70,8 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
             // A link must never change an account, so tasks only run on POST.
             let outcome = if method == .Post { Store.settle(r.task(), user, token) } else { Outcome.Failed }
             match outcome {
-                .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Store.session_secs()); changed = true }
-                .SignedOut => { cookie = session_cookie("", 0); changed = true }
+                .SignedIn { token: fresh } => { cookie = session_cookie(fresh, Store.session_secs()); changed = true; let _ = post_letters(r) }
+                .SignedOut => { cookie = session_cookie("", 0); changed = true; let _ = post_letters(r) }
                 .Refused(p) => { r = redirect("$path?problem=${p.code()}") }
                 .Failed => { r = text("500 this needs a database. Start the app with run_with_database\n").with_status(500) }
             }
@@ -281,8 +281,11 @@ pub fn App.run(move a: App) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.s
     }
 }
 
+/// What an app with a database needs from the computer. `main` hands it over: `provide { kakuzu.Host } { ... }`.
+pub bundle Host = { std.sys.Host, std.tasks.PoolTasks }
+
 /// `run`, with accounts and your own tables kept in the SQLite file at `file`. It is created on first start.
-pub fn App.run_with_database(move a: App, file: str, policy: Policy = Policy {}) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError, Stopped } {
+pub fn App.run_with_database(move a: App, file: str, policy: Policy = Policy {}) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.tasks.Tasks } fails { std.sys.IoError, Stopped } {
     try { a.serve_stored(file, policy)? } catch {
         std.sys.IoError { path, kind } => { explain(path, kind); fail std.sys.IoError { path, kind } }
         Stopped { why } => { std.sys.Stdio.eprintln("kakuzu: $why"); fail Stopped { why } }
@@ -305,9 +308,10 @@ priv fn App.serve_plain(move a: App) needs { std.sys.Fs, std.sys.Net, std.sys.Po
     provide { Served(a, viewers, gate), NoStore } { listen(port, largest, patience)? }
 }
 
-priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random } fails { std.sys.IoError, Stopped } {
+priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.tasks.Tasks } fails { std.sys.IoError, Stopped } {
     a.check_database()?
     let .Some(port) = a.start()? else { return }
+    let mail = mail_settings()?
     make_private(file)?
     let db = bsqlite.Database.open_rw(file) catch { e => fail Stopped { why: "cannot open $file: $e" } }
     db.set_busy_timeout(std.time.Duration { ns: 3000000000 })
@@ -324,7 +328,25 @@ priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys
     let patience = a.patience_ms()
     let gate = std.sync.Shared.new_mutex(new_gate())
     defer std.sync.Shared.release_mutex(move gate)
-    provide { Served(a, viewers, gate), SqliteStore(shared, policy) } { listen(port, largest, patience)? }
+    let bell = std.sync.Shared.new_atomic<u64>(0)
+    defer std.sync.Shared.release_atomic(move bell)
+    scope {
+        let postman = fork { post_mail(shared, bell, mail) }
+        // When the server stops, so does the mail thread. A letter it was sending stays in the outbox.
+        defer std.tasks.Task.cancel(move postman)
+        provide { Served(a, viewers, gate), SqliteStore(shared, policy, bell) } { listen(port, largest, patience)? }
+    }
+}
+
+/// Without `SMTP_URL` letters are printed, so nothing leaves a laptop by accident.
+priv fn mail_settings() -> Option<MailServer> needs { std.sys.Env, std.sys.Fs } fails { Stopped } {
+    let .Some(url) = std.sys.Env.var_non_empty("SMTP_URL") else { return .None }
+    let server = mail_server(url, std.sys.Env.var_non_empty("MAIL_FROM") ?? "") catch { e => fail Stopped { why: e.why } }
+    if std.sys.Env.var_non_empty("SMTP_CA") is .Some(file) {
+        server.ca = std.sys.Fs.read(file) catch { _ => fail Stopped { why: "cannot read $file, which SMTP_CA names" } }
+        let _ = tls.TrustStore.from_pem(server.ca) catch { _ => fail Stopped { why: "$file, which SMTP_CA names, holds no certificate" } }
+    }
+    .Some(server)
 }
 
 /// For `check` and `export`: makes the tables in memory and tries every query a page can run.

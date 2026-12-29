@@ -38,6 +38,11 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   fixed amount of memory.
 - A slow phone gets more than a minute to send a file. A silent sender is dropped
   after 20 seconds.
+- Mail: `.mail(to, subject, text)` on an answer saves a letter with the change, and
+  another thread sends it over SMTP and tries again when it cannot. Set `SMTP_URL`
+  and `MAIL_FROM`. Without them letters are printed.
+- **Change your `main`:** an app with a database now says `provide { kakuzu.Host }`
+  instead of `provide { std.sys.Host }`, because it uses a second thread.
 - Date and password fields. The starter's sign-in pages use them.
 - The server runs on `epoll` or `kqueue`, no longer on `io_uring`.
 - The website has a sitemap, canonical addresses and a clearer title for search engines.

@@ -18,3 +18,4 @@ if grep -rn starter . ; then echo "FAIL the template's name is still in the app"
 blood test
 blood build -o "$tmp/app" --release
 STARTER_BIN="$tmp/app" "$here/check-accounts.sh"
+STARTER_BIN="$tmp/app" "$here/check-mail.sh"

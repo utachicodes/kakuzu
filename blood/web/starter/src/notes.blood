@@ -47,6 +47,7 @@ fn note_lines(move r: kakuzu.Request, move answers: Vec<kakuzu.Rows>) -> kakuzu.
             <p class="help">Saved ${kakuzu.when(found.int(i, "saved"), r.now)}</p>
             <div>${kakuzu.markdown(found.text(i, "body"))}</div>
             $photo
+            <form method="post" action="/notes/${found.text(i, "id")}/mail"><button class="link" aria-label="Email me $title">Email me this</button></form>
             <form method="post" action="/notes/${found.text(i, "id")}/delete"><button class="link" aria-label="Delete $title">Delete</button></form>
             </li>
             """)
@@ -73,6 +74,17 @@ fn title_taken(move r: kakuzu.Request) -> kakuzu.Response {
 /// `owner` is in the query, so nobody can delete a note that is not theirs.
 fn delete_note(move r: kakuzu.Request) -> kakuzu.Response {
     kakuzu.write([kakuzu.sql"delete from notes where id = ${r.param(0)} and owner = ${r.me()}"], "/notes").saying("Note deleted.")
+}
+
+fn mail_note(move r: kakuzu.Request) -> kakuzu.Response {
+    kakuzu.read(kakuzu.sql"select title, body from notes where id = ${r.param(0)} and owner = ${r.me()}", note_letter, r)
+}
+
+/// The letter waits in an outbox and is sent a moment later. Without SMTP_URL it is printed in the terminal.
+fn note_letter(move r: kakuzu.Request, move found: kakuzu.Rows) -> kakuzu.Response {
+    let .Some(user) = r.user else { return kakuzu.redirect("/login") }
+    if found.is_empty() { return kakuzu.not_found() }
+    kakuzu.redirect("/notes").saying("On its way to ${user.email}.").mail(user.email, "Your note: ${found.text(0, "title")}", found.text(0, "body"))
 }
 
 fn photo(move r: kakuzu.Request) -> kakuzu.Response {

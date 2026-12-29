@@ -28,6 +28,8 @@ pub fn build() -> kakuzu.App {
     app.post("/notes", add_note)
     app.get("/notes/{id}/photo", photo)
     app.post("/notes/{id}/delete", delete_note)
+    app.limit(.Post, "/notes/{id}/mail", 20, 3600)
+    app.post("/notes/{id}/mail", mail_note)
 
     app.not_found(lost)
     app.asset("/site.css", "public/site.css")
@@ -37,7 +39,7 @@ pub fn build() -> kakuzu.App {
 
 pub fn main() fails { std.sys.IoError, kakuzu.Stopped } {
     // Accounts and notes live in app.db. Use `run()` instead if you need neither.
-    provide { std.sys.Host } { build().run_with_database("app.db")? }
+    provide { kakuzu.Host } { build().run_with_database("app.db")? }
 }
 
 test "no dead links, unlabelled fields or missing alt text" {

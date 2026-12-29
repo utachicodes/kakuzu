@@ -82,6 +82,8 @@ service Store {
     fn session_secs() -> i64
     fn read(query: Sql) -> Option<Rows>
     fn write(changes: Vec<Sql>) -> Written
+    /// Wakes the thread that sends mail.
+    fn ring()
 }
 
 const NO_DATABASE: str = "a page asked for the database. Start the app with run_with_database"
@@ -92,9 +94,10 @@ layer NoStore: Store needs { std.sys.Stdio } {
     fn session_secs() -> i64 { 0 }
     fn read(query: Sql) -> Option<Rows> { std.sys.Stdio.eprintln("kakuzu: $NO_DATABASE"); .None }
     fn write(changes: Vec<Sql>) -> Written { std.sys.Stdio.eprintln("kakuzu: $NO_DATABASE"); .Failed }
+    fn ring() {}
 }
 
-layer SqliteStore(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, policy: Policy): Store needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
+layer SqliteStore(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, policy: Policy, bell: std.sync.Shared<std.sync.Atomic<u64>>): Store needs { std.sys.Fs, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
     fn who(token: str) -> Option<User> {
         let now = seconds()
         try { std.sync.Shared.with_mutex(db) { mut d => find_session(mut d, token, now)? } } catch {
@@ -120,6 +123,7 @@ layer SqliteStore(db: std.sync.Shared<std.sync.Mutex<bsqlite.Database>>, policy:
             e => { std.sys.Stdio.eprintln("kakuzu: ${e.why}"); .Failed }
         }
     }
+    fn ring() { std.sync.Shared.with(bell) { b => { let _ = b.fetch_add(1, .AcqRel) } } }
 }
 
 priv fn seconds() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
@@ -140,6 +144,7 @@ fn create_tables(mut d: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.E
     let _ = d.exec("create table if not exists kakuzu_users (id integer primary key autoincrement, email text not null unique, password text not null, created integer not null)")?
     let _ = d.exec("create table if not exists kakuzu_sessions (token blob primary key, user_id integer not null, expires integer not null)")?
     let _ = d.exec("create table if not exists kakuzu_failures (email text not null, at integer not null)")?
+    let _ = d.exec("create table if not exists kakuzu_mail (id integer primary key autoincrement, address text not null, subject text not null, body text not null, created integer not null, due integer not null, tries integer not null default 0, given_up text not null default '')")?
 }
 
 /// 256 random bits. The database keeps only their hash, so a leaked file holds no usable session.

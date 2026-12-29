@@ -1,0 +1,95 @@
+namespace kakuzu
+
+priv fn server() -> MailServer { MailServer { host: "smtp.example.com", port: 465, user: "ada", password: "p@ss", name: "My app", from: "hi@example.com" } }
+
+priv fn said(code: u64, lines: Vec<str>) -> Reply { Reply { code, lines: lines.clone() } }
+
+test "a stranger cannot add headers or commands" {
+    let ok = redirect("/")
+    for to in ["a@b.c\r\nBcc: x@y.z", "a@b.c\nRCPT TO:<x@y.z>", "a@b.c>", "<a@b.c", "a@b.c, x@y.z", "a b@c.d", "", "nobody", "\"a\"@b.c", "é@b.c"] {
+        let r = ok.clone().mail(to, "Hi", "x")
+        assert r.status == 400 && r.letters.is_empty()
+    }
+    for subject in ["Hi\r\nBcc: x@y.z", "Hi\nthere", "Hi\0"] {
+        assert ok.clone().mail("a@b.c", subject, "x").status == 400
+    }
+    let good = ok.clone().mail(" Ada@Example.com ", "Hi", "x")
+    assert good.status == 303 && good.letters[0].to == "ada@example.com"
+}
+
+test "a body cannot end the letter or add another" {
+    let l = Letter { to: "a@b.c", subject: "Hi", body: "one\n.\r\nMAIL FROM:<x@y.z>\n..two\n" }
+    let wire = write_letter(l, server(), "7.x", 0)
+    assert !wire.contains("\r\n.") && wire.ends_with("\r\n")
+    for i in 0..wire.len() { if wire.byte(i) == '\n' { assert wire.byte(i - 1) == '\r' } }
+}
+
+test "a letter" {
+    let wire = write_letter(Letter { to: "a@b.c", subject: "Héllo", body: "Hi = there" }, server(), "7.x", 1798543200)
+    assert wire.starts_with("From: \"My app\" <hi@example.com>\r\nTo: a@b.c\r\nSubject: =?UTF-8?B?SMOpbGxv?=\r\nDate: Tue, 29 Dec 2026 11:20:00 +0000\r\nMessage-ID: <7.x@example.com>\r\n")
+    assert wire.ends_with("\r\n\r\nHi =3D there\r\n")
+}
+
+test "long lines are wrapped and nothing is lost" {
+    let line = "https://example.com/reset?token=".repeat(9)
+    let out = quoted_printable(line)
+    for part in out.split("\r\n") { assert part.len() <= 76 && !part.starts_with(".") }
+    assert out.replace("=\r\n", "").replace("=3D", "=").replace("=2E", ".") == "$line\r\n"
+    assert quoted_printable("a \nb\t") == "a=20\r\nb=09\r\n"
+    let dots = quoted_printable(".".repeat(200))
+    for part in dots.split("\r\n") { assert !part.starts_with(".") && part.len() <= 76 }
+}
+
+test "replies come in pieces" {
+    assert read_reply("250-smtp.exam")? == .None && read_reply("250-one\r\n")? == .None
+    let .Some(r) = read_reply("250-one\r\n250-AUTH PLAIN\r\n250 end\r\nextra")? else { assert false; return }
+    assert r.0 == said(250, ["one", "AUTH PLAIN", "end"]) && r.1 == 34
+    assert (try { let _ = read_reply("HTTP/1.1 400 Bad\r\n")?; "" } catch { e => e.why }) == "that is not a mail server"
+}
+
+test "the conversation" {
+    let s = server()
+    let t = next_turn(.Greeting, said(220, ["hi"]), s, "a@b.c", "BODY\r\n", true)?
+    assert t.0 == .Hello && t.1 == Turn.Say { words: "EHLO example.com\r\n" }
+    t = next_turn(.Hello, said(250, ["x", "AUTH LOGIN PLAIN"]), s, "a@b.c", "BODY\r\n", true)?
+    assert t.0 == .SignIn && t.1 == Turn.Say { words: "AUTH PLAIN AGFkYQBwQHNz\r\n" }
+    t = next_turn(.Hello, said(250, ["x", "AUTH LOGIN"]), s, "a@b.c", "BODY\r\n", true)?
+    assert t.0 == .AskName
+    t = next_turn(.SignIn, said(235, []), s, "a@b.c", "BODY\r\n", true)?
+    assert t.1 == Turn.Say { words: "MAIL FROM:<hi@example.com>\r\n" }
+    t = next_turn(.From, said(250, []), s, "a@b.c", "BODY\r\n", true)?
+    assert t.1 == Turn.Say { words: "RCPT TO:<a@b.c>\r\n" }
+    t = next_turn(.Ready, said(354, []), s, "a@b.c", "BODY\r\n", true)?
+    assert t.1 == Turn.Say { words: "BODY\r\n.\r\n" }
+    assert next_turn(.Sent, said(250, []), s, "a@b.c", "BODY\r\n", true)?.1 == .Delivered
+}
+
+priv fn trouble(step: Step, code: u64, s: MailServer, safe: bool) -> Option<Whose> {
+    try { let _ = next_turn(step, said(code, ["x"]), s, "a@b.c", "", safe)?; .None } catch { e => .Some(e.whose) }
+}
+
+test "a password never goes over an open line" {
+    let far = MailServer { tls: false, ..server() }
+    assert trouble(.Hello, 250, far, false) == .Some(.Server)
+    let t = next_turn(.Hello, said(250, ["x", "starttls", "AUTH PLAIN"]), far, "a@b.c", "", false)?
+    assert t.0 == .Lock && t.1 == Turn.Say { words: "STARTTLS\r\n" }
+    assert next_turn(.Lock, said(220, []), far, "a@b.c", "", false)?.1 == .StartTls
+}
+
+test "who is to blame" {
+    assert trouble(.To, 550, server(), true) == .Some(.Letter) && trouble(.To, 450, server(), true) == .Some(.Later)
+    assert trouble(.SignIn, 535, server(), true) == .Some(.Server) && trouble(.Greeting, 554, server(), true) == .Some(.Server)
+    assert next_try(1, .Later) == .Some(60) && next_try(7, .Server) == .Some(86400) && next_try(8, .Later) == .None && next_try(1, .Letter) == .None
+}
+
+test "settings" {
+    let s = mail_server("smtps://ada%40x.y:p%2Bq%3A@smtp.example.com", "My app <hi@example.com>")?
+    assert s.user == "ada@x.y" && s.password == "p+q:" && s.port == 465 && s.tls && s.name == "My app" && s.from == "hi@example.com"
+    let t = mail_server("smtp://localhost:2525", "hi@example.com")?
+    assert !t.tls && t.port == 2525 && t.user.is_empty() && t.is_here()
+    for bad in ["https://x.y", "smtp.example.com", "smtps://", "smtps://ada:se%zzcret@x.y"] {
+        let why = try { let _ = mail_server(bad, "hi@example.com")?; "" } catch { e => e.why }
+        assert !why.is_empty() && !why.contains("cret")
+    }
+    assert !(try { let _ = mail_server("smtps://x.y", "")?; "" } catch { e => e.why }).is_empty()
+}
