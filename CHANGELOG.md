@@ -33,6 +33,11 @@ Format: newest first. Pre-1.0 policy lives in `docs/release.md`.
   file itself and removes where and when a photo was taken. Too large, from
   another site or from a stranger on a private path: refused before it arrives.
   The starter's notes take a photo.
+- Limits on how often someone may call a route, `app.limit(.Post, "/contact", 5, 60)`,
+  by account or by the address your proxy reports. Large files on their way share a
+  fixed amount of memory.
+- A slow phone gets more than a minute to send a file. A silent sender is dropped
+  after 20 seconds.
 - The server runs on `epoll` or `kqueue`, no longer on `io_uring`.
 - The website has a sitemap, canonical addresses and a clearer title for search engines.
 - `run_with_accounts` is now `run_with_database`.

@@ -111,6 +111,14 @@ kakuzu.field(&quot;photo&quot;, &quot;Photo&quot;).picture()</code></pre>
 <div class="result"><p>Someone sends a web page named <code>cat.png</code>. The form says:</p><p class="notice">Use a PNG, JPEG, GIF or WebP picture.</p></div>
 </div>
 </article><article>
+<h2>Someone in a hurry</h2>
+<p>Five tries a minute, then a wait. A made-up address does not start the count again.</p>
+<div class="two">
+<pre tabindex="0" role="region" aria-label="How to use it: Someone in a hurry"><code>app.visitor_from(&quot;X-Forwarded-For&quot;)
+app.limit(.Post, &quot;/contact&quot;, 5, 60)</code></pre>
+<div class="result"><pre tabindex="0" role="region" aria-label="The answer to the sixth try"><code>429 too many tries. Wait 12 seconds, then go back and try again.</code></pre></div>
+</div>
+</article><article>
 <h2>Spreadsheets</h2>
 <p>Any query becomes a file to download. Text that a spreadsheet would run as a formula is made harmless.</p>
 <div class="two">
@@ -133,7 +141,7 @@ let sent: Option&lt;Item&gt; = r.json()</code></pre>
 <div class="result"><pre tabindex="0" role="region" aria-label="The JSON answer"><code>{&quot;title&quot;:&quot;Oat milk&quot;,&quot;price&quot;:3}</code></pre></div>
 </div>
 </article>
-<p>Not in the box yet: sending email and limiting how often someone can call a route.</p>
+<p>Not in the box yet: sending email.</p>
 </div>
 </section>
 </main>

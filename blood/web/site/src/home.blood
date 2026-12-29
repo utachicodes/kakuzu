@@ -160,6 +160,7 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <li>Pages that update while they are open, with no script to do it</li>
         <li>Forms: one list of fields makes the page, the checks and the error messages</li>
         <li>A SQLite database for your own data, with every page's queries tried by <code>check</code></li>
+        <li>Limits: how often someone may call a route, and how much memory uploads may take</li>
         <li>Forms from other sites refused, with no token to remember</li>
         <li>File uploads: photos checked, and stripped of where they were taken</li>
         <li>A <a href="/library">standard library</a>: Markdown, dates, paging, notices, spreadsheets, JSON</li>
@@ -172,7 +173,6 @@ pub fn home(move _r: kakuzu.Request) -> kakuzu.Response {
         <h3>Not built yet</h3>
         <ul class="todo">
         <li>Password reset by email, and sign in with other services</li>
-        <li>Limits on how often someone can call a route</li>
         <li>Interactive islands compiled to WebAssembly</li>
         <li>The same interface in a native window</li>
         <li>Our own post-quantum TLS, after an audit</li>

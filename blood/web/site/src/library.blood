@@ -56,6 +56,8 @@ pub fn library(move _r: kakuzu.Request) -> kakuzu.Response {
             "app.allow_upload(\"/notes\", 10)\n\nkakuzu.field(\"photo\", \"Photo\").picture()", kakuzu.view"""
                 <p>Someone sends a web page named <code>cat.png</code>. The form says:</p><p class="notice">${tried.error("photo")}</p>
                 """),
+        entry("Someone in a hurry", "Five tries a minute, then a wait. A made-up address does not start the count again.",
+            "app.visitor_from(\"X-Forwarded-For\")\napp.limit(.Post, \"/contact\", 5, 60)", code("The answer to the sixth try", "429 too many tries. Wait 12 seconds, then go back and try again.")),
         entry("Spreadsheets", "Any query becomes a file to download. Text that a spreadsheet would run as a formula is made harmless.",
             "kakuzu.csv(found, \"prices.csv\")", code("The spreadsheet file", body_of(kakuzu.csv(found, "prices.csv")).replace("\r", ""))),
         entry("JSON", "For the phone app that wants your data. Reading it back checks the types.",
@@ -72,7 +74,7 @@ pub fn library(move _r: kakuzu.Request) -> kakuzu.Response {
         <section class="field">
         <div class="wrap shelf">
         $entries
-        <p>Not in the box yet: sending email and limiting how often someone can call a route.</p>
+        <p>Not in the box yet: sending email.</p>
         </div>
         </section>
         """)

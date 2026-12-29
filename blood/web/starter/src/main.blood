@@ -24,6 +24,7 @@ pub fn build() -> kakuzu.App {
     app.require_user("/notes.csv")
     app.get("/notes.csv", download_notes)
     app.allow_upload("/notes", 10)
+    app.limit(.Post, "/notes", 60, 60)
     app.post("/notes", add_note)
     app.get("/notes/{id}/photo", photo)
     app.post("/notes/{id}/delete", delete_note)
