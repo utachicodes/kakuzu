@@ -69,6 +69,20 @@ kakuzu.day_and_time(saved)</code></pre>
 <div class="result"><ul><li><time datetime="2026-12-28T21:03:00Z" title="28 December 2026 at 21:03 UTC">5 minutes ago</time></li><li>1 January 1970</li><li>28 December 2026 at 21:03 UTC</li></ul></div>
 </div>
 </article><article>
+<h2>In French too</h2>
+<p>One line, and dates, counts, form messages, sign-in problems and letters are in French. Another line sets the time zone, summer hours included.</p>
+<div class="two">
+<pre tabindex="0" role="region" aria-label="How to use it: In French too"><code>app.language(.French)
+app.time_zone(&quot;Africa/Dakar&quot;)
+
+r.when(saved)
+r.date(0)
+r.count(0, &quot;note&quot;)
+r.thousands(1234567)
+r.error(&quot;title&quot;)</code></pre>
+<div class="result"><ul lang="fr"><li><time datetime="2026-12-28T21:03:00Z" title="28 décembre 2026 à 21:03 UTC">il y a 5 minutes</time></li><li>1er janvier 1970</li><li>0 note</li><li>1 234 567</li><li>Remplissez ce champ.</li></ul></div>
+</div>
+</article><article>
 <h2>Words and numbers</h2>
 <p>Small jobs that usually arrive as four packages.</p>
 <div class="two">

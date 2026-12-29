@@ -13,6 +13,8 @@ blood run -- check    # also tries every query a page runs
 - `app.db`: accounts and notes, created on first start. Do not commit it. Back it up with
   `sqlite3 app.db ".backup copy.db"`: new data waits in `app.db-wal`, so a copy of `app.db` alone can miss some.
 
+For French or another time zone, turn on the two lines at the top of `build` in `src/main.blood`.
+
 To ship it, run `blood build -o ./starter-app --release`. Copy the program and `public/` to the
 server, start it there with `PORT` set, and put a proxy that does HTTPS, such as Caddy, in front.
 

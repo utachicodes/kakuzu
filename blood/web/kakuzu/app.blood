@@ -16,6 +16,10 @@ pub struct Request {
     pub now: i64 = 0
     /// What the last page asked this one to say. Show it with `kakuzu.notice(r)`.
     pub notice: str = ""
+    /// The app's language. `r.count`, `r.when` and every message follow it.
+    pub language: Language = .English
+    /// The app's time zone.
+    pub zone: Zone = Zone {}
 }
 
 /// The signed-in user's id, for queries. 0 for nobody, which no account has.
@@ -93,6 +97,9 @@ pub struct App {
     priv limits: Vec<Limit> = []
     priv visitor: str = ""
     priv proxies: u64 = 1
+    priv language: Language = .English
+    priv zone_name: str = ""
+    priv zone: Zone = Zone {}
 }
 
 pub fn app() -> App { App {} }
@@ -212,7 +219,8 @@ pub fn App.handle(a: App, method: Method, path: str, body: str) -> Response {
     a.answer(method, Request { path: path.clone(), body: body.clone() })
 }
 
-pub fn App.answer(a: App, method: Method, r0: Request) -> Response {
+pub fn App.answer(a: App, method: Method, asked: Request) -> Response {
+    let r0 = Request { language: a.language, zone: a.zone.clone(), ..asked.clone() }
     let path = r0.path.clone()
     if a.turned_away(path, r0.user) is .Some(page) { return redirect(page) }
     let other_method = false
@@ -229,14 +237,14 @@ pub fn App.answer(a: App, method: Method, r0: Request) -> Response {
     for f in a.loaded {
         if f.path == path { return Response { content_type: f.content_type.clone(), body: f.bytes.clone() } }
     }
-    if other_method { return text("405 method not allowed\n").with_status(405) }
+    if other_method { return text(a.language.say(.NotAllowed)).with_status(405) }
     a.lost(r0)
 }
 
 fn App.lost(a: App, asked: Request) -> Response {
     match a.missing {
-        .Some(run) => run(move asked.clone()).with_status(404)
-        .None => text("404 not found\n").with_status(404)
+        .Some(run) => run(move Request { language: a.language, zone: a.zone.clone(), ..asked.clone() }).with_status(404)
+        .None => text(a.language.say(.NotFound)).with_status(404)
     }
 }
 

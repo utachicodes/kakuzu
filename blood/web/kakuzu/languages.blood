@@ -1,0 +1,217 @@
+/// What Kakuzu itself says to visitors, in each language it knows, and the time zone it tells the time in.
+/// A new language is a line in `Language` and a function like `french`. Blood refuses to build while a sentence is missing.
+namespace kakuzu
+
+@derive(Copy, Eq, Show) pub enum Language { English, French }
+
+/// `en` or `fr`, for `<html lang="${r.language.code()}">`.
+pub fn Language.code(l: Language) -> str { match l { .English => "en", .French => "fr" } }
+
+/// The language of dates, counts, form messages, account messages and the letters Kakuzu writes. English without it.
+/// Your own words stay as you wrote them.
+pub fn App.language(mut a: App, l: Language) { a.language = l }
+
+/// The time zone of `r.date`, `r.date_and_time`, `r.when` and `r.day`, such as `Africa/Dakar`. UTC without it.
+/// It is read when the app starts, so tests that never start it see UTC.
+pub fn App.time_zone(mut a: App, name: str) { a.zone_name = name.clone() }
+
+/// The rules of one time zone. Every request carries the app's.
+pub struct Zone { priv rules: Option<time.TimeZone> = .None }
+
+/// How many seconds this zone is ahead of UTC at a moment, and what people call that.
+fn Zone.at(z: Zone, moment: i64) -> (i64, str) {
+    let .Some(rules) = z.rules else { return (0, "UTC") }
+    let i = rules.offset_at(moment)
+    // Many zones have a number and no name.
+    let name = if i.abbrev.starts_with("+") || i.abbrev.starts_with("-") { "UTC${i.abbrev}" } else { i.abbrev.clone() }
+    (i.offset_secs.to_i64(), name)
+}
+
+/// The moment a day starts here. `midnight` is when it starts in UTC. Clocks that skip midnight start the day right after.
+fn Zone.start_of(z: Zone, midnight: i64) -> i64 {
+    let .Some(rules) = z.rules else { return midnight }
+    let ahead = match rules.resolve_local(midnight) {
+        .Unique(i) => i.offset_secs
+        .Ambiguous { earlier, .. } => earlier.offset_secs
+        .Gap { before, .. } => before.offset_secs
+    }
+    midnight - ahead.to_i64()
+}
+
+fn read_zone(bytes: [u8]) -> Zone fails { time.TzError } { Zone { rules: .Some(time.TimeZone.parse(bytes)?) } }
+
+/// Finds the app's time zone on this computer.
+fn load_zone(mut a: App) needs { std.sys.Fs, std.sys.Env } fails { Stopped } {
+    if a.zone_name.is_empty() { return }
+    let dir = std.sys.Env.var_non_empty("TZDIR") ?? time.DEFAULT_ZONEINFO_DIR
+    let rules = time.load_from_dir(dir, a.zone_name) catch {
+        _ => fail Stopped { why: "cannot read the time zone '${a.zone_name}' in $dir. Names look like Africa/Dakar, and on Linux they come with the tzdata package" }
+    }
+    a.zone = Zone { rules: .Some(move rules) }
+}
+
+/// A sentence for a visitor.
+@derive(Eq) enum Say {
+    JustNow, Minutes(i64), Hours(i64), Days(i64), At { day: str, time: str }
+    ChooseFile, EmptyFile, HeavyFile { most: u64, this: u64 }, NotPicture, BadPicture, HugePicture, FileAgain
+    Tick, ChooseOne, FillIn, BadCharacter, WholeNumber, Between { low: i64, high: i64 }, NotAnOption, NotEmail
+    NotDate, From(str), Until(str), ShortPassword, TooLong { most: u64, this: u64 }, Choose
+    Previous, Next, Pages, PageOf { this: str, last: str }
+    Lost, StoppedUpdating, Gone, Unready
+    Refused(Problem)
+    ConfirmSubject, ConfirmNewSubject, ConfirmWords, ResetSubject, ResetWords, MovedSubject, MovedWords(str)
+    NotFound, NotAllowed, Broken, Already, Elsewhere, TooBig(u64), TooManyTries(i64), Busy, ManyFiles, NoFiles, Damaged
+}
+
+fn Language.say(l: Language, what: Say) -> str { match l { .English => english(what), .French => french(what) } }
+
+priv fn english(what: Say) -> str {
+    match what {
+        .JustNow => "just now"
+        .Minutes(n) => "${count(n, "minute")} ago"
+        .Hours(n) => "${count(n, "hour")} ago"
+        .Days(n) => "${count(n, "day")} ago"
+        .At { day, time } => "$day at $time"
+        .ChooseFile => "Choose a file."
+        .EmptyFile => "This file is empty."
+        .HeavyFile { most, this } => "Use a file of at most $most MB. This is $this MB."
+        .NotPicture => "Use a PNG, JPEG, GIF or WebP picture."
+        .BadPicture => "This picture is damaged. Try another one."
+        .HugePicture => "This picture has too many pixels. Use a smaller one."
+        .FileAgain => "Choose this file again. It was not kept."
+        .Tick => "Tick this to go on."
+        .ChooseOne => "Choose one."
+        .FillIn => "Fill this in."
+        .BadCharacter => "This has a character that cannot be saved."
+        .WholeNumber => "Use a whole number."
+        .Between { low, high } => "Use a number from $low to $high."
+        .NotAnOption => "Choose one of the options."
+        .NotEmail => "Use an email address, like ada@example.com."
+        .NotDate => "Use a date, like 2026-12-29."
+        .From(day) => "Use $day or later."
+        .Until(day) => "Use $day or earlier."
+        .ShortPassword => "Use at least 12 characters."
+        .TooLong { most, this } => "Use at most $most characters. This has $this."
+        .Choose => "Choose"
+        .Previous => "Previous"
+        .Next => "Next"
+        .Pages => "Pages"
+        .PageOf { this, last } => "Page $this of $last"
+        .Lost => "Connection lost. <a href=\"\">Reload</a> to see what is new."
+        .StoppedUpdating => "This page has stopped updating. <a href=\"\">Reload</a> to see what is new."
+        .Gone => "This is no longer available. <a href=\"\">Reload</a> to see why."
+        .Unready => "This cannot be shown right now. It will appear when it can."
+        .Refused(p) => match p {
+            .Email => "That does not look like an email address."
+            .Short => "Use at least 12 characters."
+            .Long => "That password is too long."
+            .Taken => "That email already has an account."
+            .Wrong => "Wrong email or password."
+            .Wait => "Too many attempts. Wait 15 minutes."
+            .Link => "That link was used already, or it is too old. Ask for a new one."
+            .Account => "Sign in to the account this link belongs to, then open it again."
+        }
+        .ConfirmSubject => "Confirm your address"
+        .ConfirmNewSubject => "Confirm your new address"
+        .ConfirmWords => "Open this link to confirm that this address is yours:\n\nLINK\n\nIt works once, for 30 minutes, while you are signed in. If you did not ask for this, do nothing."
+        .ResetSubject => "Reset your password"
+        .ResetWords => "Someone asked to reset the password of this account. If it was you, choose a new one here:\n\nLINK\n\nThe link works once, for 30 minutes. If it was not you, do nothing. Your password stays the same."
+        .MovedSubject => "Your address was changed"
+        .MovedWords(address) => "Your account now uses $address. Letters no longer come here.\n\nIf you did not do this, someone knows your password. Tell us right away."
+        .NotFound => "404 not found\n"
+        .NotAllowed => "405 method not allowed\n"
+        .Broken => "500 something went wrong on our side\n"
+        .Already => "409 that is already there\n"
+        .Elsewhere => "403 this form was sent from another site\n"
+        .TooBig(most) => "413 that is too big. The limit here is $most MB. Go back and choose a smaller file.\n"
+        .TooManyTries(wait) => "429 too many tries. Wait ${count(wait, "second")}, then go back and try again.\n"
+        .Busy => "503 too much is going on at once. Go back and try again.\n"
+        .ManyFiles => "503 too many large files are arriving at once. Go back and try again in a minute.\n"
+        .NoFiles => "415 this page does not take files\n"
+        .Damaged => "400 that form is damaged\n"
+    }
+}
+
+priv fn french(what: Say) -> str {
+    let l = Language.French
+    match what {
+        .JustNow => "à l’instant"
+        .Minutes(n) => "il y a ${l.count(n, "minute")}"
+        .Hours(n) => "il y a ${l.count(n, "heure")}"
+        .Days(n) => "il y a ${l.count(n, "jour")}"
+        .At { day, time } => "$day à $time"
+        .ChooseFile => "Choisissez un fichier."
+        .EmptyFile => "Ce fichier est vide."
+        .HeavyFile { most, this } => "Choisissez un fichier de $most Mo au plus. Celui-ci fait $this Mo."
+        .NotPicture => "Choisissez une image PNG, JPEG, GIF ou WebP."
+        .BadPicture => "Cette image est abîmée. Essayez-en une autre."
+        .HugePicture => "Cette image a trop de pixels. Choisissez-en une plus petite."
+        .FileAgain => "Choisissez ce fichier à nouveau. Il n’a pas été gardé."
+        .Tick => "Cochez cette case pour continuer."
+        .ChooseOne => "Choisissez une réponse."
+        .FillIn => "Remplissez ce champ."
+        .BadCharacter => "Ce texte contient un caractère qui ne peut pas être enregistré."
+        .WholeNumber => "Écrivez un nombre entier."
+        .Between { low, high } => "Écrivez un nombre de $low à $high."
+        .NotAnOption => "Choisissez une des réponses proposées."
+        .NotEmail => "Écrivez une adresse e-mail, comme ada@example.com."
+        .NotDate => "Écrivez une date, comme 2026-12-29."
+        .From(day) => "Choisissez le $day ou une date plus tardive."
+        .Until(day) => "Choisissez le $day ou une date plus ancienne."
+        .ShortPassword => "Utilisez au moins 12 caractères."
+        .TooLong { most, this } => "Utilisez $most caractères au plus. Il y en a $this."
+        .Choose => "Choisir"
+        .Previous => "Précédent"
+        .Next => "Suivant"
+        .Pages => "Pages"
+        .PageOf { this, last } => "Page $this sur $last"
+        .Lost => "Connexion perdue. <a href=\"\">Rechargez la page</a> pour voir les nouveautés."
+        .StoppedUpdating => "Cette page ne se met plus à jour. <a href=\"\">Rechargez-la</a> pour voir les nouveautés."
+        .Gone => "Ceci n’est plus disponible. <a href=\"\">Rechargez la page</a> pour savoir pourquoi."
+        .Unready => "Ceci ne peut pas être affiché pour le moment. Il apparaîtra dès que possible."
+        .Refused(p) => match p {
+            .Email => "Cela ne ressemble pas à une adresse e-mail."
+            .Short => "Utilisez au moins 12 caractères."
+            .Long => "Ce mot de passe est trop long."
+            .Taken => "Cette adresse e-mail a déjà un compte."
+            .Wrong => "Adresse e-mail ou mot de passe incorrect."
+            .Wait => "Trop d’essais. Attendez 15 minutes."
+            .Link => "Ce lien a déjà servi, ou il est trop ancien. Demandez-en un nouveau."
+            .Account => "Connectez-vous au compte lié à ce lien, puis ouvrez-le à nouveau."
+        }
+        .ConfirmSubject => "Confirmez votre adresse"
+        .ConfirmNewSubject => "Confirmez votre nouvelle adresse"
+        .ConfirmWords => "Ouvrez ce lien pour confirmer que cette adresse est la vôtre :\n\nLINK\n\nIl marche une seule fois, pendant 30 minutes, quand vous êtes connecté à votre compte. Si vous n’avez rien demandé, ne faites rien."
+        .ResetSubject => "Changez votre mot de passe"
+        .ResetWords => "Quelqu’un a demandé à changer le mot de passe de ce compte. Si c’était vous, choisissez-en un nouveau ici :\n\nLINK\n\nLe lien marche une seule fois, pendant 30 minutes. Si ce n’était pas vous, ne faites rien. Votre mot de passe reste le même."
+        .MovedSubject => "Votre adresse a été changée"
+        .MovedWords(address) => "Votre compte utilise maintenant $address. Les lettres n’arrivent plus ici.\n\nSi ce n’était pas vous, quelqu’un connaît votre mot de passe. Prévenez-nous tout de suite."
+        .NotFound => "404 page introuvable\n"
+        .NotAllowed => "405 cette page ne reçoit pas ce genre de demande\n"
+        .Broken => "500 quelque chose n’a pas marché de notre côté\n"
+        .Already => "409 cela existe déjà\n"
+        .Elsewhere => "403 ce formulaire a été envoyé depuis un autre site\n"
+        .TooBig(most) => "413 c’est trop lourd. La limite ici est de $most Mo. Revenez en arrière et choisissez un fichier plus petit.\n"
+        .TooManyTries(wait) => "429 trop d’essais. Attendez ${l.count(wait, "seconde")}, puis revenez en arrière et réessayez.\n"
+        .Busy => "503 il y a trop de demandes en même temps. Revenez en arrière et réessayez.\n"
+        .ManyFiles => "503 trop de gros fichiers arrivent en même temps. Revenez en arrière et réessayez dans une minute.\n"
+        .NoFiles => "415 cette page ne reçoit pas de fichiers\n"
+        .Damaged => "400 ce formulaire est abîmé\n"
+    }
+}
+
+/// `1,234,567` in English, `1 234 567` in French, with a thin space that never breaks the line.
+pub fn Language.thousands(l: Language, n: i64) -> str {
+    match l { .English => thousands(n), .French => thousands(n).replace(",", "\u{202f}") }
+}
+
+/// `0 notes` in English, `0 note` in French: French counts zero as one.
+pub fn Language.count(l: Language, n: i64, one: str, many: str = "") -> str {
+    match l {
+        .English => count(n, one, many)
+        .French => {
+            if n >= -1 && n <= 1 { return "$n $one" }
+            if many.is_empty() { "${l.thousands(n)} ${one}s" } else { "${l.thousands(n)} $many" }
+        }
+    }
+}

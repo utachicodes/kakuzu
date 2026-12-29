@@ -6,7 +6,7 @@ priv const QUICK: Policy = Policy { mem_kib: 64, passes: 1, session_secs: 100, m
 /// The three steps the server takes, with nothing in between.
 priv fn settle_task(mut d: bsqlite.Database, policy: Policy, task: Errand, user: Option<User>, token: str, now: i64, site: str = "http://localhost:3000") -> Outcome needs { std.sys.Fs, std.sys.Random } fails { bsqlite.Error, std.os.Errno, std.crypto.Argon2Error } {
     let proof = prepare(mut d, policy, task, user, now, [])?.prove(policy)?
-    d.transaction_immediate { mut t => finish_task(mut t, policy, task, user, token, now, site, proof)? }?
+    d.transaction_immediate { mut t => finish_task(mut t, policy, task, user, token, now, .English, site, proof)? }?
 }
 
 priv fn token_of(o: Outcome) -> str { match o { .SignedIn { token } => token.clone(), _ => "" } }
@@ -225,12 +225,12 @@ test "what changed while a password was hashed is noticed" {
         // Two people sign up with one address at once. The second one is told.
         let slow = prepare(mut d, QUICK, up, .None, 1000, [])?.prove(QUICK)?
         let first = token_of(settle_task(mut d, QUICK, up, .None, "", 1000)?)
-        assert finish_task(mut d, QUICK, up, .None, "", 1000, "", slow)? == .Refused(.Taken)
+        assert finish_task(mut d, QUICK, up, .None, "", 1000, .English, "", slow)? == .Refused(.Taken)
         // The password is changed while someone signs in with the old one.
         let old = Errand.SignIn { email: "di@example.com", password: good.clone() }
         let proof = prepare(mut d, QUICK, old, .None, 1001, [])?.prove(QUICK)?
         let di = find_session(mut d, first, 1001)?
         assert !token_of(settle_task(mut d, QUICK, .ChangePassword { current: good.clone(), next: "a much newer password" }, di, first, 1001)?).is_empty()
-        assert finish_task(mut d, QUICK, old, .None, "", 1001, "", proof)? == .Refused(.Wrong)
+        assert finish_task(mut d, QUICK, old, .None, "", 1001, .English, "", proof)? == .Refused(.Wrong)
     }
 }

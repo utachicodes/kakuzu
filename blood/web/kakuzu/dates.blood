@@ -1,47 +1,81 @@
 /// Dates as people read them. A moment is a number: seconds since 1970, what SQLite calls `unixepoch()`.
-/// `r.now` is the moment the request arrived.
+/// `r.now` is the moment the request arrived. `r.when` and its family use the app's language and time zone.
 namespace kakuzu
 
 /// Past these the year stops making sense, so a bad number becomes a far date and not a crash.
 priv const FAR: i64 = 9000000000
 
-priv fn moment(at: i64) -> std.time.DateTime {
-    let safe = if at > FAR { FAR } else if at < -FAR { -FAR } else { at }
-    std.time.utc(std.time.Timestamp { ns: safe * 1000000000 })
-}
+priv fn near(at: i64) -> i64 { if at > FAR { FAR } else if at < -FAR { -FAR } else { at } }
 
-/// `28 December 2026`, in UTC.
-pub fn day(at: i64) -> str {
+priv fn moment(at: i64) -> std.time.DateTime { std.time.utc(std.time.Timestamp { ns: near(at) * 1000000000 }) }
+
+priv const MOIS: [str; 12] = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+
+fn day_in(l: Language, at: i64) -> str {
     let d = moment(at).date
     let date = std.time.format_date(d)
     let number = std.num.parse_i64(date[date.len() - 2..date.len()]) catch { _ => 1 }
-    "$number ${std.time.month_long(d.month)} ${d.year}"
+    match l {
+        .English => "$number ${std.time.month_long(d.month)} ${d.year}"
+        .French => {
+            let month = std.num.parse_u64(date[date.len() - 5..date.len() - 3]) catch { _ => 1 }
+            "${if number == 1 { "1er" } else { "$number" }} ${MOIS[month - 1]} ${d.year}"
+        }
+    }
 }
 
-/// `28 December 2026 at 21:03 UTC`.
-pub fn day_and_time(at: i64) -> str {
-    let time = std.time.format_time(moment(at).time)
-    "${day(at)} at ${time[0..5]} UTC"
+fn time_in(l: Language, z: Zone, at: i64) -> str {
+    let (ahead, name) = z.at(near(at))
+    let there = near(at) + ahead
+    let clock = std.time.format_time(moment(there).time)
+    l.say(.At { day: day_in(l, there), time: "${clock[0..5]} $name" })
 }
 
-/// `just now`, `5 minutes ago`, `3 days ago`, then the date after a month. Inside a live part it keeps itself right.
-pub fn ago(at: i64, now: i64) -> str {
+priv fn ago_in(l: Language, z: Zone, at: i64, now: i64) -> str {
     let past = if at > now { 0 } else { now - at }
-    if past < 60 { return "just now" }
-    if past < 3600 { return "${count(past / 60, "minute")} ago" }
-    if past < 86400 { return "${count(past / 3600, "hour")} ago" }
-    if past < 30 * 86400 { return "${count(past / 86400, "day")} ago" }
-    day(at)
+    if past < 60 { return l.say(.JustNow) }
+    if past < 3600 { return l.say(.Minutes(past / 60)) }
+    if past < 86400 { return l.say(.Hours(past / 3600)) }
+    if past < 30 * 86400 { return l.say(.Days(past / 86400)) }
+    day_in(l, near(at) + z.at(near(at)).0)
 }
 
-/// `ago` in a `<time>` element: machines read the exact moment, and pointing at it shows the full date.
-pub fn when(at: i64, now: i64) -> Html {
+priv fn when_in(l: Language, z: Zone, at: i64, now: i64) -> Html {
     let t = moment(at)
     let exact = "${std.time.format_date(t.date)}T${std.time.format_time(t.time)[0..8]}Z"
     kakuzu.view"""
-        <time datetime="$exact" title="${day_and_time(at)}">${ago(at, now)}</time>
+        <time datetime="$exact" title="${time_in(l, z, at)}">${ago_in(l, z, at, now)}</time>
         """
 }
+
+/// `28 December 2026` or `28 décembre 2026`, in the app's language and time zone.
+pub fn Request.date(r: Request, at: i64) -> str { day_in(r.language, near(at) + r.zone.at(near(at)).0) }
+
+/// `28 December 2026 at 21:03 GMT` or `28 décembre 2026 à 21:03 GMT`.
+pub fn Request.date_and_time(r: Request, at: i64) -> str { time_in(r.language, r.zone, at) }
+
+/// `5 minutes ago` or `il y a 5 minutes`, then the date after a month. Inside a live part it keeps itself right.
+pub fn Request.ago(r: Request, at: i64) -> str { ago_in(r.language, r.zone, at, r.now) }
+
+/// `ago` in a `<time>` element: machines read the exact moment, and pointing at it shows the full date.
+pub fn Request.when(r: Request, at: i64) -> Html { when_in(r.language, r.zone, at, r.now) }
+
+/// `3 notes`, by the rules of the app's language. Give the plural when it is not just an s.
+pub fn Request.count(r: Request, n: i64, one: str, many: str = "") -> str { r.language.count(n, one, many) }
+
+/// `1,234,567` in English, `1 234 567` in French.
+pub fn Request.thousands(r: Request, n: i64) -> str { r.language.thousands(n) }
+
+/// `28 December 2026`. This one and the three below are always English and UTC, for when there is no request.
+pub fn day(at: i64) -> str { day_in(.English, at) }
+
+/// `28 December 2026 at 21:03 UTC`.
+pub fn day_and_time(at: i64) -> str { time_in(.English, Zone {}, at) }
+
+/// `just now`, `5 minutes ago`, `3 days ago`, then the date after a month.
+pub fn ago(at: i64, now: i64) -> str { ago_in(.English, Zone {}, at, now) }
+
+pub fn when(at: i64, now: i64) -> Html { when_in(.English, Zone {}, at, now) }
 
 test "days" {
     assert day(0) == "1 January 1970" && day(951782400) == "29 February 2000" && day(-1) == "31 December 1969"

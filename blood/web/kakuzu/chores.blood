@@ -97,7 +97,7 @@ layer FormLane(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: s
         }
         // Pictures that wait still take their room.
         if next is .Wait { form: .Pictures { .. }, .. } {} else { std.sync.Shared.with_mutex(gate) { mut g => g.arrived(conn.raw()) } }
-        settle(lane, desk, darkroom, conn, move next)
+        settle(app.language, lane, desk, darkroom, conn, move next)
         .Ok(())
     }
 
@@ -112,7 +112,7 @@ layer FormLane(lane: std.sync.Shared<std.sync.Mutex<Lane>>, app: App, viewers: s
                 .Pictures { meta, asked } => {
                     std.sync.Shared.with_mutex(gate) { mut g => g.arrived(conn.raw()) }
                     match move value { .Pictures(files) => { asked.files = move files }, .Password(_) => {} }
-                    settle(lane, desk, darkroom, conn, weigh(lane, app, viewers, meta, move asked))
+                    settle(app.language, lane, desk, darkroom, conn, weigh(lane, app, viewers, meta, move asked))
                 }
                 .Password { meta, errand, user, token, path, query, heard, checking: _, status, location, say, letters } => {
                     let outcome = match move value { .Password(proof) => Store.finish(errand, user, token, proof), .Pictures(_) => Outcome.Failed }
@@ -149,13 +149,13 @@ priv fn let_go(lane: std.sync.Shared<std.sync.Mutex<Lane>>, id: u64) {
 }
 
 /// Keeps an answer for the loop, or hands the work to a thread.
-priv fn settle(lane: std.sync.Shared<std.sync.Mutex<Lane>>, desk: std.sync.Channel<Chore>, darkroom: std.sync.Channel<Chore>, conn: http.ConnId, move next: Next) {
+priv fn settle(l: Language, lane: std.sync.Shared<std.sync.Mutex<Lane>>, desk: std.sync.Channel<Chore>, darkroom: std.sync.Channel<Chore>, conn: http.ConnId, move next: Next) {
     match move next {
         .Answer(answer) => std.sync.Shared.with_mutex(lane) { mut l => l.ready.push(http.OffloadResult { conn, value: move answer }) }
         .Wait { what, form } => {
             let place: Option<http.OffloadJob<Done>> = std.sync.Shared.with_mutex(lane) { mut l => match l.done { .Some(q) => try q.try_submit(conn), .None => .None } }
             let .Some(job) = move place else {
-                std.sync.Shared.with_mutex(lane) { mut l => l.ready.push(http.OffloadResult { conn, value: busy() }) }
+                std.sync.Shared.with_mutex(lane) { mut q => q.ready.push(http.OffloadResult { conn, value: busy(l) }) }
                 return
             }
             std.sync.Shared.with_mutex(lane) { mut l => { let _ = l.waiting.put(conn.raw(), move form) } }

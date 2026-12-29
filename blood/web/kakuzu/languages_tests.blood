@@ -1,0 +1,75 @@
+namespace kakuzu
+
+/// The shortest zone file there can be: no past, only a rule for now.
+priv const ZONE_FILE: str = "TZif2\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0\x04\0\0\0\0\0\0UTC\0TZif2\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0\x04\0\0\0\0\0\0UTC\0\nRULE\n"
+
+priv fn zone(rule: str) -> Zone fails { time.TzError } { read_zone(std.bytes.of_str(ZONE_FILE.replace("RULE", rule)))? }
+
+priv fn abroad(z: Zone, l: Language, now: i64) -> Request { Request { path: "/", language: l, zone: z.clone(), now } }
+
+test "French dates, counts and long numbers" {
+    let r = abroad(Zone {}, .French, 1798492980)
+    assert r.date(0) == "1er janvier 1970" && r.date(951782400) == "29 février 2000" && r.date(1786000000) == "6 août 2026"
+    assert r.date_and_time(1798492980) == "28 décembre 2026 à 21:23 UTC"
+    assert r.ago(r.now - 60) == "il y a 1 minute" && r.ago(r.now - 7200) == "il y a 2 heures" && r.ago(r.now) == "à l’instant"
+    assert r.count(0, "note") == "0 note" && r.count(1, "note") == "1 note" && r.count(2, "note") == "2 notes"
+    assert r.count(1200, "cheval", "chevaux") == "1\u{202f}200 chevaux" && r.thousands(-1234567) == "-1\u{202f}234\u{202f}567"
+}
+
+test "a time zone moves the clock, the day and the summer hour" {
+    let r = abroad(zone("CET-1CEST,M3.5.0,M10.5.0/3")?, .English, 1798492980)
+    assert r.date_and_time(1798492980) == "28 December 2026 at 22:23 CET"
+    // An hour before midnight in UTC is the next day in Paris, and two hours in summer.
+    assert r.date(1798498800) == "29 December 2026" && r.date_and_time(1782939600) == "1 July 2026 at 23:00 CEST"
+    assert r.when(1798492980).as_str().contains("datetime=\"2026-12-28T21:23:00Z\"")
+    assert abroad(zone("<-03>3")?, .English, 0).date_and_time(0) == "31 December 1969 at 21:00 UTC-03"
+    for far in [9223372036854775807i64, -9223372036854775807] { assert !r.date(far).is_empty() && !r.date_and_time(far).is_empty() }
+}
+
+test "a submitted day comes back as the same day in every zone" {
+    for rule in ["CET-1CEST,M3.5.0,M10.5.0/3", "<-03>3", "<+14>-14", "<-12>12", "EET-2EEST,M4.5.5/0,M10.5.4/24"] {
+        let z = zone(rule)?
+        // 24 April 2026 has no midnight in Cairo.
+        for d in ["2026-04-24", "2026-03-29", "2026-10-25", "2026-10-30", "2026-01-01"] {
+            let r = Request { body: "d=$d", ..abroad(z, .English, 0) }
+            let .Some(at) = r.day("d") else { assert false; return }
+            assert r.date(at) == day(std.time.days_from_civil(std.time.parse_date(d)?) * 86400)
+            assert r.date(at - 1) != r.date(at)
+        }
+    }
+}
+
+test "forms, paging and problems speak the app's language" {
+    let a = app()
+    a.language(.French)
+    a.get("/", { move r => page(kakuzu.view"${form(r.clone().validate([field("t", "Titre").required()]), "/", [field("t", "Titre").required(), field("c", "Choix").choice(["a"])], "Envoyer")}${r.paging(10).links(20)}${r.language.code()}") })
+    let made = std.text.from_utf8_slice(a.handle(.Get, "/", "").body)?
+    assert made.contains("Remplissez ce champ.") && made.contains("Choisir") && made.contains("Page 1 sur 2") && made.contains("Suivant")
+    assert !made.contains("Fill") && !made.contains("Next") && made.contains("fr")
+    assert std.text.from_utf8_slice(a.handle(.Get, "/no", "").body)? == "404 page introuvable\n"
+    assert Problem.Wrong.message() == "Wrong email or password." && Problem.Wrong.message(.French).contains("incorrect")
+}
+
+test "letters keep the place for their link in every language" {
+    for l in [Language.English, .French] {
+        assert l.say(.ConfirmWords).split("LINK").len() == 2 && l.say(.ResetWords).split("LINK").len() == 2
+        assert l.say(.MovedWords("a@b.co")).contains("a@b.co")
+    }
+}
+
+test "the time zone comes from this computer, and a wrong name stops the app" {
+    provide { std.sys.Host } {
+        let a = app()
+        a.time_zone("Africa/Dakar")
+        load_zone(mut a)?
+        a.get("/", { move r => text(r.date_and_time(0)) })
+        assert std.text.from_utf8_slice(a.handle(.Get, "/", "").body)? == "1 January 1970 at 00:00 GMT"
+        for name in ["Mars/Base", "../../../etc/passwd", "/etc/passwd"] {
+            let b = app()
+            b.time_zone(name)
+            let why = ""
+            load_zone(mut b) catch { e => { why = e.why } }
+            assert why.contains(name)
+        }
+    }
+}

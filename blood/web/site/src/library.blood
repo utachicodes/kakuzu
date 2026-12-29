@@ -36,6 +36,7 @@ priv fn body_of(r: kakuzu.Response) -> str { std.text.from_utf8_slice(r.body) ca
 pub fn library(move _r: kakuzu.Request) -> kakuzu.Response {
     let found = kakuzu.rows(["title", "price"], [["Oat milk", "3"], ["=HYPERLINK(\"http://evil.example\")", "0"]])
     let asked = kakuzu.Request { path: "/library", query: "q=milk&page=2", notice: "Note saved." }
+    let french = kakuzu.Request { path: "/notes", language: .French, now: 1798492080 }
     let tried = (kakuzu.Request { path: "/notes", files: [("photo", kakuzu.upload("cat.png", std.bytes.of_str("<script>")))] }).validate([kakuzu.field("photo", "Photo").picture()])
     let entries: Vec<kakuzu.Html> = [
         entry("Markdown from strangers", "Bold, lists, tables, links. Scripts and bad links do not survive it, so you can use it on comments.",
@@ -44,6 +45,11 @@ pub fn library(move _r: kakuzu.Request) -> kakuzu.Response {
             "kakuzu.when(saved, r.now)\nkakuzu.day(0)\nkakuzu.day_and_time(saved)",
             kakuzu.view"""
                 <ul><li>${kakuzu.when(1798491780, 1798492080)}</li><li>${kakuzu.day(0)}</li><li>${kakuzu.day_and_time(1798491780)}</li></ul>
+                """),
+        entry("In French too", "One line, and dates, counts, form messages, sign-in problems and letters are in French. Another line sets the time zone, summer hours included.",
+            "app.language(.French)\napp.time_zone(\"Africa/Dakar\")\n\nr.when(saved)\nr.date(0)\nr.count(0, \"note\")\nr.thousands(1234567)\nr.error(\"title\")",
+            kakuzu.view"""
+                <ul lang="fr"><li>${french.when(1798491780)}</li><li>${french.date(0)}</li><li>${french.count(0, "note")}</li><li>${french.thousands(1234567)}</li><li>${french.validate([kakuzu.field("title", "Titre").required()]).error("title")}</li></ul>
                 """),
         entry("Words and numbers", "Small jobs that usually arrive as four packages.",
             "kakuzu.slug(\"Crème brûlée, again!\")\nkakuzu.count(1, \"note\")\nkakuzu.count(1200, \"child\", \"children\")\nkakuzu.shorten(\"We do not hydrate here\", 15)",
