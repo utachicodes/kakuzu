@@ -4,7 +4,7 @@ namespace kakuzu
 /// Why a Kakuzu program stopped.
 @derive(Show) pub struct Stopped { pub why: str }
 
-priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, gate: std.sync.Shared<std.sync.Mutex<Gate>>): http.Exchange needs { Store, std.sys.Clock } {
+priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, gate: std.sync.Shared<std.sync.Mutex<Gate>>, kept: std.sync.Shared<std.sync.Mutex<Kept>>): http.Exchange needs { Store, std.sys.Clock } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/*rest", 2)?
@@ -49,7 +49,7 @@ priv layer Served(app: App, viewers: std.sync.Shared<std.sync.Mutex<Viewers>>, g
         let a = match read_request(app, req) { .Ready(answer) => return answer, .Asked(a) => move a }
         // Forms come here only in an app without a database. It has no other threads, and cannot do tasks.
         if picture_work(app, a) is .Some(sizes) { a.files = shrink_all(std.mem.take(mut a.files), sizes) }
-        let b = run_handler(app, move a)
+        let b = if a.is_plain() { visit(app, kept, move a) } else { run_handler(app, move a) }
         let failed: Option<Outcome> = if b.r.task() is .Nothing { .None } else { .Some(.Failed) }
         end_answer(app, viewers, meta, move b, failed)
     }
@@ -129,6 +129,23 @@ fn run_handler(app: App, move a: Asked) -> Begun needs { Store, std.sys.Clock } 
     let user = who_is(token)
     let r = app.respond(method, Request { path: path.clone(), body, files: move files, query: query.clone(), user: user.clone(), now: seconds_now(), notice: heard.clone() })
     Begun { r: move r, user, token, path, query, heard, plain }
+}
+
+/// The same for a plain visit, which may find the page already made.
+fn visit(app: App, kept: std.sync.Shared<std.sync.Mutex<Kept>>, move a: Asked) -> Begun needs { Store, std.sys.Clock } {
+    let Asked { path, query, plain, .. } = move a
+    let now = seconds_now()
+    let found = std.sync.Shared.with_mutex(kept) { mut k => k.find(path, query, now) }
+    let r = match move found {
+        .Some(page) => page
+        .None => {
+            let asked = Request { path: path.clone(), query: query.clone(), now }
+            let made = app.answer(.Get, asked)
+            if made.is_finished() { std.sync.Shared.with_mutex(kept) { mut k => k.keep(path, query, now, made) } }
+            app.carry_out(.Get, asked, move made)
+        }
+    }
+    Begun { r: move r, user: .None, token: "", path, query, heard: "", plain }
 }
 
 /// Turns what the handler said, and what became of its task, into the answer.
@@ -260,8 +277,9 @@ priv fn headers(location: str, cookies: Vec<str>, private_page: bool) -> Vec<(st
     out
 }
 
-priv fn dress(r: Response, extra: Vec<(str, str)>) -> http.Response {
-    let out = http.Response.bytes(r.status, r.body.clone()).with_content_type(r.content_type)
+priv fn dress(move r: Response, extra: Vec<(str, str)>) -> http.Response {
+    let Response { status, content_type, body, .. } = move r
+    let out = http.Response.bytes(status, move body).with_content_type(content_type)
     for h in extra { out = (move out).with_added_header(h.0, h.1) }
     out
 }
@@ -411,7 +429,9 @@ priv fn App.serve_plain(move a: App) needs { std.sys.Fs, std.sys.Net, std.sys.Po
     let patience = a.patience_ms()
     let gate = std.sync.Shared.new_mutex(new_gate())
     defer std.sync.Shared.release_mutex(move gate)
-    provide { Served(a, viewers, gate), NoStore, http.WorkerLane.None } { listen(port, largest, patience)? }
+    let kept = std.sync.Shared.new_mutex(nothing_kept())
+    defer std.sync.Shared.release_mutex(move kept)
+    provide { Served(a, viewers, gate, kept), NoStore, http.WorkerLane.None } { listen(port, largest, patience)? }
 }
 
 priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.sys.Random, std.sys.Dns, std.sys.TlsRoots, std.tasks.Tasks } fails { std.sys.IoError, Stopped } {
@@ -435,6 +455,8 @@ priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys
     let patience = a.patience_ms()
     let gate = std.sync.Shared.new_mutex(new_gate())
     defer std.sync.Shared.release_mutex(move gate)
+    let kept = std.sync.Shared.new_mutex(nothing_kept())
+    defer std.sync.Shared.release_mutex(move kept)
     let language = a.language
     let bell = std.sync.Shared.new_atomic<u64>(0)
     defer std.sync.Shared.release_atomic(move bell)
@@ -448,7 +470,7 @@ priv fn App.serve_stored(move a: App, file: str, policy: Policy) needs { std.sys
     let trips = std.sync.Channel.new<Chore>(MAX_CHORES)
     defer close_desk(move trips)
     provide { SqliteStore(shared, policy, language, site, bell) } {
-        provide { Served(a, viewers, gate), FormLane(lane, a, viewers, gate, desk, darkroom, trips, doors, site) } {
+        provide { Served(a, viewers, gate, kept), FormLane(lane, a, viewers, gate, desk, darkroom, trips, doors, site) } {
             scope {
                 let postman = fork { post_mail(shared, bell, mail) }
                 // When the server stops, so does the mail thread. A letter it was sending stays in the outbox.

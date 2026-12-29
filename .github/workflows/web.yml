@@ -27,6 +27,8 @@ jobs:
       - run: blood/web/check-new.sh
       - run: blood/web/check-services.sh
       - name: Live pages in Chrome, Firefox and WebKit
+        # Two minutes is normal. A browser download once hung for twenty.
+        timeout-minutes: 8
         run: |
           mkdir -p "$RUNNER_TEMP/browsers" && cd "$RUNNER_TEMP/browsers"
           npm init -y > /dev/null && npm install --silent playwright@1.66.1
